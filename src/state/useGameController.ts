@@ -1,0 +1,1449 @@
+/**
+ * React ViewModel controller hook (`useGameController`) uniting:
+ * - Passphrase Ward Gate (`src/auth/wardGate.ts`)
+ * - Solo / Local Pass-and-Play / PeerJS WebRTC Host-Authoritative transports (`src/net/`)
+ * - Paced Event Resolution Theater queue (`src/state/playback.ts`)
+ * - Procedural Web Audio sound engine (`src/state/sound.ts`)
+ * - Guest Snapshot Mirroring, One-Click "Claim Host & Resume", and Export/Import JSON Save
+ */
+
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  getDefaultStoragePair,
+  getWardStatus,
+  lockWard as lockWardStorage,
+  unlockWard as unlockWardStorage,
+  type StoragePair,
+  type WardStatus,
+  type WardUnlockResult,
+} from '../auth/wardGate';
+import { INVESTIGATOR_IDS } from '../engine/catalog';
+import type {
+  BlockedActionReason,
+  BoardVisualSnapshot,
+  Difficulty,
+  GameAction,
+  GameState,
+  InvestigatorId,
+  LegalAction,
+  LocationId,
+  PlayerCount,
+  ResolutionEvent,
+} from '../engine/types';
+import {
+  buildGithubIssueSubmission,
+  clearGithubUploadToken,
+  deleteRecordFromArchive,
+  exportArchiveJsonl as serializeArchiveJsonl,
+  exportRecordJson as serializeRecordJson,
+  GameTelemetryRecorder,
+  getGithubUploadToken,
+  hasGithubUploadToken,
+  loadTelemetryArchive,
+  markRecordSubmittedInArchive,
+  saveRecordToArchive,
+  setGithubUploadToken,
+  submitRecordToGithubApi,
+  type GameTelemetryRecord,
+  type GithubIssueSubmission,
+  type TelemetryUploadStatus,
+} from '../telemetry';
+import {
+  clearMirroredSnapshot,
+  createBoardVisualSnapshot,
+  createSavedGameBundle,
+  generateRoomCode,
+  getActionActorRequirement,
+  getActiveInvestigatorId,
+  getPendingPromptOwner,
+  isValidRoomCode,
+  liveEngineAdapter,
+  loadMirroredSnapshot,
+  loadOrCreatePlayerProfile,
+  LocalGameTransport,
+  normalizeRoomCode,
+  parseRoomCodeFromUrl,
+  parseSavedGameBundle,
+  PeerJsGuestTransport,
+  PeerJsHostTransport,
+  savePlayerProfile,
+  serializeSavedGameBundle,
+  type EngineAdapter,
+  type GameMode,
+  type GameTransport,
+  type LobbyState,
+  type LocalSeatDraft,
+  type PeerJsConfigOptions,
+  type RoomConnectionInfo,
+  type SavedGameBundle,
+  type SendActionResult,
+} from '../net';
+import {
+  arePlaybackInputsLocked,
+  isPlaybackPlayingSequence,
+  PlaybackRunner,
+  type PlaybackSpeed,
+  type PlaybackState,
+} from './playback';
+import { SoundEngine, type SoundEffectId } from './sound';
+
+export interface PlaybackViewModel {
+  readonly speed: PlaybackSpeed;
+  readonly isPaused: boolean;
+  readonly isPlayingSequence: boolean;
+  readonly inputsLocked: boolean;
+  readonly queueLength: number;
+  readonly eventHistory: readonly ResolutionEvent[];
+  readonly focusedEventSeq: number | null;
+  readonly focusedLocations: readonly LocationId[];
+  readonly setSpeed: (speed: PlaybackSpeed) => void;
+  readonly setPaused: (paused: boolean) => void;
+  readonly togglePaused: () => void;
+  readonly stepNext: () => void;
+  readonly skipRemaining: () => void;
+  readonly focusHistoryEvent: (eventSeq: number | null) => void;
+  readonly clearFocus: () => void;
+}
+
+export interface SoundViewModel {
+  readonly muted: boolean;
+  readonly volume: number;
+  readonly toggleMute: () => void;
+  readonly setMuted: (muted: boolean) => void;
+  readonly setVolume: (volume: number) => void;
+  readonly play: (effect: SoundEffectId) => void;
+}
+
+export type TelemetrySubmitResult =
+  | {
+      readonly ok: true;
+      readonly mode: 'api';
+      readonly issueNumber: number;
+      readonly issueUrl: string;
+      readonly alreadyUploaded: boolean;
+    }
+  | {
+      readonly ok: true;
+      readonly mode: 'issue_fallback';
+      readonly issueUrl: string;
+      readonly bodyText: string;
+      readonly needsClipboardCopy: boolean;
+    }
+  | {
+      readonly ok: false;
+      readonly error: string;
+    };
+
+export interface TelemetryViewModel {
+  readonly currentActionCount: number;
+  readonly lastCompletedRecord: GameTelemetryRecord | null;
+  readonly archive: readonly GameTelemetryRecord[];
+  readonly uploadStatus: TelemetryUploadStatus;
+  readonly lastIssueUrl: string | null;
+  readonly lastUploadError: string | null;
+  readonly submitToGithub: (record?: GameTelemetryRecord) => Promise<TelemetrySubmitResult>;
+  readonly openGithubIssueFallback: (record?: GameTelemetryRecord) => GithubIssueSubmission | null;
+  readonly exportCurrentJson: (record?: GameTelemetryRecord) => string | null;
+  readonly exportArchiveJsonl: () => string;
+  readonly deleteArchivedGame: (gameId: string) => void;
+  readonly hasAutoUploadToken: boolean;
+  readonly setAutoUploadToken: (token: string) => void;
+  readonly clearAutoUploadToken: () => void;
+}
+
+export type TakeOverHostResult =
+  | { readonly ok: true; readonly roomCode: string; readonly inviteUrl: string | null }
+  | { readonly ok: false; readonly reason: string };
+
+export type ImportSaveResult =
+  | { readonly ok: true; readonly mode: 'solo' | 'local' | 'online_host'; readonly roomCode: string | null }
+  | { readonly ok: false; readonly error: string };
+
+export interface UseGameControllerOptions {
+  readonly engine?: EngineAdapter;
+  readonly storage?: StoragePair;
+  readonly peerConfig?: PeerJsConfigOptions;
+  readonly expectedWardHash?: string;
+  readonly initialInviteSearch?: string;
+  readonly autoJoinInvite?: boolean;
+  readonly defaultPlaybackSpeed?: PlaybackSpeed;
+  readonly createTransportOverride?: (params: {
+    readonly kind: 'solo' | 'local' | 'online_host' | 'online_guest';
+    readonly playerId: string;
+    readonly playerName: string;
+    readonly roomCode?: string;
+    readonly difficulty?: Difficulty;
+    readonly targetPlayerCount?: PlayerCount;
+  }) => GameTransport;
+}
+
+export interface GameControllerViewModel {
+  // Ward Gate
+  readonly wardUnlocked: boolean;
+  readonly wardStatus: WardStatus;
+  readonly unlockWard: (passphrase: string, remember?: boolean) => Promise<WardUnlockResult>;
+  readonly lockWard: () => void;
+
+  // Room & Mode
+  readonly mode: GameMode | null;
+  readonly lobby: LobbyState | null;
+  readonly localSeats: readonly LocalSeatDraft[];
+  readonly roomStatus: RoomConnectionInfo;
+  readonly pendingInviteRoomCode: string | null;
+  readonly mirroredSnapshot: SavedGameBundle | null;
+
+  // Game & Playback State
+  readonly liveState: GameState | null;
+  readonly displaySnapshot: BoardVisualSnapshot | null;
+  readonly activeEvent: ResolutionEvent | null;
+  readonly playback: PlaybackViewModel;
+
+  // Player Authority & Legal Actions
+  readonly localPlayerId: string;
+  readonly playerName: string;
+  readonly setPlayerName: (name: string) => void;
+  readonly localInvestigatorIds: readonly InvestigatorId[];
+  readonly activeInvestigatorId: InvestigatorId | null;
+  readonly isMyTurn: boolean;
+  readonly canActNow: boolean;
+  readonly legalActions: readonly LegalAction[];
+  readonly blockedReasons: readonly BlockedActionReason[];
+  readonly dispatchAction: (action: GameAction) => Promise<SendActionResult>;
+
+  // Lobby & Session Controls
+  readonly openSoloLobby: (options?: {
+    readonly difficulty?: Difficulty;
+    readonly targetPlayerCount?: PlayerCount;
+  }) => void;
+  readonly startQuickSoloGame: (options?: {
+    readonly difficulty?: Difficulty;
+    readonly targetPlayerCount?: PlayerCount;
+    readonly seats?: readonly LocalSeatDraft[];
+    readonly seed?: number;
+  }) => { readonly ok: true } | { readonly ok: false; readonly reason: string };
+  readonly openLocalLobby: (options?: {
+    readonly difficulty?: Difficulty;
+    readonly targetPlayerCount?: PlayerCount;
+  }) => void;
+  readonly hostOnlineRoom: (options?: {
+    readonly playerName?: string;
+    readonly difficulty?: Difficulty;
+    readonly roomCode?: string;
+  }) => void;
+  readonly joinOnlineRoom: (roomCode: string, options?: { readonly playerName?: string }) => {
+    readonly ok: boolean;
+    readonly reason?: string;
+  };
+  readonly leaveRoom: () => void;
+  readonly updateLocalPlayer: (patch: {
+    readonly name?: string;
+    readonly ready?: boolean;
+    readonly selectedInvestigatorId?: InvestigatorId | null;
+  }) => void;
+  readonly updateLobbySettings: (patch: {
+    readonly difficulty?: Difficulty;
+    readonly targetPlayerCount?: PlayerCount;
+    readonly seed?: number | null;
+  }) => void;
+  readonly setLocalSeats: (seats: readonly LocalSeatDraft[]) => void;
+  readonly setSoloPartyCount: (count: PlayerCount) => void;
+  readonly randomizeLocalSeats: () => void;
+  readonly startGame: (options?: { readonly seed?: number; readonly force?: boolean }) =>
+    | { readonly ok: true }
+    | { readonly ok: false; readonly reason: string };
+  readonly requestResync: () => void;
+
+  // Resilience: Claim Host & Resume + JSON Save Export/Import
+  readonly takeOverHost: (options?: { readonly roomCode?: string }) => Promise<TakeOverHostResult>;
+  readonly resumeMirroredSnapshot: (
+    mode?: 'solo' | 'local' | 'online_host',
+  ) => ImportSaveResult;
+  readonly discardMirroredSnapshot: () => void;
+  readonly exportSave: () => string | null;
+  readonly importSave: (
+    json: string,
+    options?: { readonly mode?: 'solo' | 'local' | 'online_host'; readonly roomCode?: string },
+  ) => ImportSaveResult;
+
+  // Data-Science Telemetry & GitHub DB Archive
+  readonly telemetry: TelemetryViewModel;
+
+  // Procedural Web Audio
+  readonly sound: SoundViewModel;
+
+  // Diagnostics
+  readonly lastError: string | null;
+  readonly clearError: () => void;
+}
+
+function makeIdleConnectionInfo(localPlayerId: string): RoomConnectionInfo {
+  return {
+    mode: 'solo',
+    status: 'idle',
+    roomCode: null,
+    inviteUrl: null,
+    localPlayerId,
+    isHost: false,
+    latencyMs: null,
+    reconnectAttempt: 0,
+    lastSyncedAt: null,
+    errorMessage: null,
+  };
+}
+
+function isPlayerAuthorizedForAction(
+  state: GameState,
+  lobby: LobbyState | null,
+  localPlayerId: string,
+  localInvestigatorIds: readonly InvestigatorId[],
+  action: GameAction,
+): boolean {
+  if (!lobby || lobby.mode === 'solo' || lobby.mode === 'local') {
+    return true;
+  }
+  const req = getActionActorRequirement(state, action);
+  if (req.allowAnyAssignedPlayer) {
+    return lobby.players.some((p) => p.playerId === localPlayerId);
+  }
+  if (!req.requiredInvestigatorId) {
+    return false;
+  }
+  if (localInvestigatorIds.includes(req.requiredInvestigatorId)) {
+    return true;
+  }
+  // Host can act on behalf of a currently offline seat to avoid deadlocking the table.
+  const localPlayer = lobby.players.find((p) => p.playerId === localPlayerId);
+  if (localPlayer?.isHost) {
+    const owner = lobby.players.find((p) =>
+      p.assignedInvestigatorIds.includes(req.requiredInvestigatorId!),
+    );
+    if (!owner || owner.connectionStatus === 'offline') {
+      return true;
+    }
+  }
+  return false;
+}
+
+export function useGameController(
+  options: UseGameControllerOptions = {},
+): GameControllerViewModel {
+  const {
+    engine = liveEngineAdapter,
+    peerConfig,
+    expectedWardHash,
+    initialInviteSearch,
+    autoJoinInvite = true,
+    defaultPlaybackSpeed = 'normal',
+    createTransportOverride,
+  } = options;
+
+  const storageRef = useRef<StoragePair>(options.storage ?? getDefaultStoragePair());
+  const storage = storageRef.current;
+
+  const [wardStatus, setWardStatus] = useState<WardStatus>(() =>
+    getWardStatus(storage, expectedWardHash),
+  );
+
+  const [profile, setProfile] = useState(() => loadOrCreatePlayerProfile(storage.local));
+  const [pendingInviteRoomCode, setPendingInviteRoomCode] = useState<string | null>(() =>
+    parseRoomCodeFromUrl(initialInviteSearch),
+  );
+  const [mirroredSnapshot, setMirroredSnapshot] = useState<SavedGameBundle | null>(() =>
+    loadMirroredSnapshot(undefined, storage.local),
+  );
+
+  const [mode, setMode] = useState<GameMode | null>(null);
+  const [lobby, setLobby] = useState<LobbyState | null>(null);
+  const [localSeats, setLocalSeatsState] = useState<readonly LocalSeatDraft[]>([]);
+  const [liveState, setLiveState] = useState<GameState | null>(null);
+  const [stateSeq, setStateSeq] = useState<number>(0);
+  const [roomStatus, setRoomStatus] = useState<RoomConnectionInfo>(() =>
+    makeIdleConnectionInfo(profile.playerId),
+  );
+  const [lastError, setLastError] = useState<string | null>(null);
+
+  // Telemetry state & recorder
+  const telemetryRecorderRef = useRef<GameTelemetryRecorder | null>(null);
+  if (!telemetryRecorderRef.current) {
+    telemetryRecorderRef.current = new GameTelemetryRecorder();
+  }
+  const prevLiveStateRef = useRef<GameState | null>(null);
+  const finalizedGameIdRef = useRef<string | null>(null);
+
+  const [currentActionCount, setCurrentActionCount] = useState<number>(0);
+  const [lastCompletedRecord, setLastCompletedRecord] = useState<GameTelemetryRecord | null>(null);
+  const [telemetryArchive, setTelemetryArchive] = useState<readonly GameTelemetryRecord[]>(() =>
+    loadTelemetryArchive(storage.local),
+  );
+  const [uploadStatus, setUploadStatus] = useState<TelemetryUploadStatus>('idle');
+  const [lastIssueUrl, setLastIssueUrl] = useState<string | null>(null);
+  const [lastUploadError, setLastUploadError] = useState<string | null>(null);
+  const [hasAutoUploadToken, setHasAutoUploadToken] = useState<boolean>(() =>
+    hasGithubUploadToken(storage.local),
+  );
+
+  const soundRef = useRef<SoundEngine | null>(null);
+  if (!soundRef.current) {
+    soundRef.current = new SoundEngine({ storage: storage.local });
+  }
+  const [soundMuted, setSoundMutedState] = useState<boolean>(() => soundRef.current!.isMuted());
+  const [soundVolume, setSoundVolumeState] = useState<number>(() => soundRef.current!.getVolume());
+
+  const [playbackState, setPlaybackState] = useState<PlaybackState>(() => ({
+    displaySnapshot: null,
+    latestSnapshot: null,
+    activeEvent: null,
+    queue: [],
+    eventHistory: [],
+    seenEventSeqs: [],
+    speed: defaultPlaybackSpeed,
+    isPaused: false,
+    focusedEventSeq: null,
+    focusedLocations: [],
+  }));
+
+  const playbackRunnerRef = useRef<PlaybackRunner | null>(null);
+  if (!playbackRunnerRef.current) {
+    playbackRunnerRef.current = new PlaybackRunner({
+      speed: defaultPlaybackSpeed,
+      onChange: (next) => {
+        setPlaybackState(next);
+      },
+      onEventActivated: (event) => {
+        soundRef.current?.playForEvent(event);
+      },
+    });
+  }
+
+  const transportRef = useRef<GameTransport | null>(null);
+  const unsubsRef = useRef<(() => void)[]>([]);
+  const autoJoinAttemptedRef = useRef(false);
+
+  const detachTransport = useCallback(() => {
+    for (const unsub of unsubsRef.current) {
+      unsub();
+    }
+    unsubsRef.current = [];
+    if (transportRef.current) {
+      transportRef.current.dispose();
+      transportRef.current = null;
+    }
+    prevLiveStateRef.current = null;
+    telemetryRecorderRef.current?.reset();
+    setCurrentActionCount(0);
+  }, []);
+
+  const attachTransport = useCallback(
+    (transport: GameTransport) => {
+      detachTransport();
+      transportRef.current = transport;
+      setMode(transport.mode);
+      setRoomStatus(transport.getConnectionInfo());
+      const initialLobby = transport.getLobby();
+      setLobby(initialLobby);
+      setLocalSeatsState(transport.getLocalSeats ? transport.getLocalSeats() : []);
+      setLastError(null);
+
+      const unsubLobby = transport.subscribe('lobbyChanged', (nextLobby) => {
+        setLobby(nextLobby);
+        if (transport.getLocalSeats) {
+          setLocalSeatsState([...transport.getLocalSeats()]);
+        }
+      });
+
+      const unsubState = transport.subscribe('stateUpdated', (payload) => {
+        const prevState = prevLiveStateRef.current;
+        const recorder = telemetryRecorderRef.current!;
+
+        if (payload.stateSeq === 1 && !payload.appliedAction) {
+          recorder.beginGame({
+            mode: transport.mode,
+            initialState: payload.state,
+          });
+          finalizedGameIdRef.current = null;
+          setUploadStatus('idle');
+          setLastIssueUrl(null);
+          setLastUploadError(null);
+        } else if (payload.appliedAction) {
+          if (!recorder.isActive() && prevState) {
+            recorder.beginGame({
+              mode: transport.mode,
+              initialState: prevState,
+            });
+          }
+          if (prevState) {
+            recorder.recordAction({
+              preState: prevState,
+              postState: payload.state,
+              action: payload.appliedAction,
+            });
+          }
+        } else if (payload.isInitialSync && !recorder.isActive()) {
+          recorder.beginGame({
+            mode: transport.mode,
+            initialState: payload.state,
+          });
+        }
+
+        prevLiveStateRef.current = payload.state;
+        setCurrentActionCount(recorder.getActionCount());
+
+        if (
+          payload.state.outcome.status !== 'ongoing' &&
+          recorder.isActive() &&
+          finalizedGameIdRef.current !== recorder.getGameId()
+        ) {
+          const completed = recorder.finalize(payload.state);
+          if (completed) {
+            finalizedGameIdRef.current = completed.gameId;
+            setLastCompletedRecord(completed);
+            const updatedArchive = saveRecordToArchive(completed, storage.local);
+            setTelemetryArchive(updatedArchive);
+
+            // Auto-upload finished game when local PAT is configured (host / solo / local only
+            // to prevent multi-peer duplicate API calls).
+            const token = getGithubUploadToken(storage.local);
+            if (token && transport.mode !== 'online_guest') {
+              setUploadStatus('uploading');
+              setLastUploadError(null);
+              void submitRecordToGithubApi(completed, token, { storage: storage.local }).then(
+                (res) => {
+                  if (res.ok) {
+                    setUploadStatus('uploaded');
+                    setLastIssueUrl(res.issueUrl);
+                    setLastUploadError(null);
+                    const marked = markRecordSubmittedInArchive(
+                      completed.gameId,
+                      { issueNumber: res.issueNumber, issueUrl: res.issueUrl },
+                      storage.local,
+                    );
+                    setTelemetryArchive(marked);
+                    const refreshed = marked.find((r) => r.gameId === completed.gameId) ?? completed;
+                    setLastCompletedRecord(refreshed);
+                  } else {
+                    setUploadStatus('error');
+                    setLastUploadError(res.error);
+                  }
+                },
+              );
+            }
+          }
+        }
+
+        setLiveState(payload.state);
+        setStateSeq(payload.stateSeq);
+        const latestSnapshot = createBoardVisualSnapshot(payload.state);
+        if (payload.isInitialSync) {
+          playbackRunnerRef.current?.hydrate(
+            latestSnapshot,
+            payload.eventHistory ?? transport.getEventHistory(),
+          );
+        } else {
+          playbackRunnerRef.current?.enqueue(payload.events, latestSnapshot);
+        }
+        setMirroredSnapshot(loadMirroredSnapshot(undefined, storage.local));
+      });
+
+      const unsubRejected = transport.subscribe('actionRejected', (payload) => {
+        setLastError(payload.reason);
+      });
+
+      const unsubConn = transport.subscribe('connectionChanged', (conn) => {
+        setRoomStatus(conn);
+        if (conn.errorMessage) {
+          setLastError(conn.errorMessage);
+        }
+      });
+
+      const unsubError = transport.subscribe('error', (err) => {
+        setLastError(err.message);
+      });
+
+      const unsubMigrated = transport.subscribe('hostMigrated', (payload) => {
+        if (payload.newRoomCode) {
+          setPendingInviteRoomCode(payload.newRoomCode);
+        }
+      });
+
+      unsubsRef.current = [
+        unsubLobby,
+        unsubState,
+        unsubRejected,
+        unsubConn,
+        unsubError,
+        unsubMigrated,
+      ];
+    },
+    [detachTransport, storage.local],
+  );
+
+  useEffect(() => {
+    return () => {
+      detachTransport();
+      playbackRunnerRef.current?.dispose();
+      soundRef.current?.dispose();
+    };
+  }, [detachTransport]);
+
+  // -------------------------------------------------------------------------
+  // Ward Gate Actions
+  // -------------------------------------------------------------------------
+
+  const unlockWard = useCallback(
+    async (passphrase: string, remember = false): Promise<WardUnlockResult> => {
+      const result = await unlockWardStorage(passphrase, {
+        remember,
+        storage,
+        expectedHash: expectedWardHash,
+      });
+      setWardStatus(result.status);
+      if (result.ok) {
+        soundRef.current?.play('ward_unlock');
+      }
+      return result;
+    },
+    [storage, expectedWardHash],
+  );
+
+  const lockWard = useCallback(() => {
+    detachTransport();
+    lockWardStorage(storage);
+    setWardStatus(getWardStatus(storage, expectedWardHash));
+    setMode(null);
+    setLobby(null);
+    setLiveState(null);
+    setStateSeq(0);
+    playbackRunnerRef.current?.reset();
+    setRoomStatus(makeIdleConnectionInfo(profile.playerId));
+  }, [detachTransport, storage, expectedWardHash, profile.playerId]);
+
+  // -------------------------------------------------------------------------
+  // Profile & Room Lifecycle
+  // -------------------------------------------------------------------------
+
+  const setPlayerName = useCallback(
+    (name: string) => {
+      const trimmed = name.trim().slice(0, 24) || 'Investigator';
+      const updated = { ...profile, name: trimmed };
+      setProfile(updated);
+      savePlayerProfile(updated, storage.local);
+      transportRef.current?.updateLocalPlayer({ name: trimmed });
+    },
+    [profile, storage.local],
+  );
+
+  const openSoloLobby = useCallback(
+    (opts?: { readonly difficulty?: Difficulty; readonly targetPlayerCount?: PlayerCount }) => {
+      playbackRunnerRef.current?.reset();
+      setLiveState(null);
+      setStateSeq(0);
+      const transport = createTransportOverride
+        ? createTransportOverride({
+            kind: 'solo',
+            playerId: profile.playerId,
+            playerName: profile.name,
+            difficulty: opts?.difficulty,
+            targetPlayerCount: opts?.targetPlayerCount,
+          })
+        : new LocalGameTransport({
+            mode: 'solo',
+            playerId: profile.playerId,
+            playerName: profile.name,
+            engine,
+            difficulty: opts?.difficulty,
+            targetPlayerCount: opts?.targetPlayerCount,
+            storage: storage.local,
+          });
+      attachTransport(transport);
+    },
+    [attachTransport, createTransportOverride, engine, profile.name, profile.playerId, storage.local],
+  );
+
+  const startQuickSoloGame = useCallback(
+    (opts?: {
+      readonly difficulty?: Difficulty;
+      readonly targetPlayerCount?: PlayerCount;
+      readonly seats?: readonly LocalSeatDraft[];
+      readonly seed?: number;
+    }): { readonly ok: true } | { readonly ok: false; readonly reason: string } => {
+      playbackRunnerRef.current?.reset();
+      setLiveState(null);
+      setStateSeq(0);
+      const transport = createTransportOverride
+        ? createTransportOverride({
+            kind: 'solo',
+            playerId: profile.playerId,
+            playerName: profile.name,
+            difficulty: opts?.difficulty,
+            targetPlayerCount: opts?.targetPlayerCount,
+          })
+        : new LocalGameTransport({
+            mode: 'solo',
+            playerId: profile.playerId,
+            playerName: profile.name,
+            engine,
+            difficulty: opts?.difficulty,
+            targetPlayerCount: opts?.targetPlayerCount,
+            storage: storage.local,
+          });
+      attachTransport(transport);
+      if (opts?.seats && transport.setLocalSeats) {
+        transport.setLocalSeats(opts.seats);
+      }
+      const res = transport.startGame({ seed: opts?.seed });
+      if (!res.ok) {
+        setLastError(res.reason);
+      }
+      return res;
+    },
+    [attachTransport, createTransportOverride, engine, profile.name, profile.playerId, storage.local],
+  );
+
+  const openLocalLobby = useCallback(
+    (opts?: { readonly difficulty?: Difficulty; readonly targetPlayerCount?: PlayerCount }) => {
+      playbackRunnerRef.current?.reset();
+      setLiveState(null);
+      setStateSeq(0);
+      const transport = createTransportOverride
+        ? createTransportOverride({
+            kind: 'local',
+            playerId: profile.playerId,
+            playerName: profile.name,
+            difficulty: opts?.difficulty,
+            targetPlayerCount: opts?.targetPlayerCount,
+          })
+        : new LocalGameTransport({
+            mode: 'local',
+            playerId: profile.playerId,
+            playerName: profile.name,
+            engine,
+            difficulty: opts?.difficulty,
+            targetPlayerCount: opts?.targetPlayerCount,
+            storage: storage.local,
+          });
+      attachTransport(transport);
+    },
+    [attachTransport, createTransportOverride, engine, profile.name, profile.playerId, storage.local],
+  );
+
+  const hostOnlineRoom = useCallback(
+    (opts?: {
+      readonly playerName?: string;
+      readonly difficulty?: Difficulty;
+      readonly roomCode?: string;
+    }) => {
+      const effectiveName = opts?.playerName?.trim() || profile.name;
+      if (effectiveName !== profile.name) {
+        const nextProfile = { ...profile, name: effectiveName };
+        setProfile(nextProfile);
+        savePlayerProfile(nextProfile, storage.local);
+      }
+      playbackRunnerRef.current?.reset();
+      setLiveState(null);
+      setStateSeq(0);
+      const code = opts?.roomCode ? normalizeRoomCode(opts.roomCode) : generateRoomCode();
+      const transport = createTransportOverride
+        ? createTransportOverride({
+            kind: 'online_host',
+            playerId: profile.playerId,
+            playerName: effectiveName,
+            roomCode: code,
+            difficulty: opts?.difficulty,
+          })
+        : new PeerJsHostTransport({
+            playerId: profile.playerId,
+            playerName: effectiveName,
+            engine,
+            roomCode: code,
+            difficulty: opts?.difficulty,
+            peerConfig,
+            storage: storage.local,
+          });
+      attachTransport(transport);
+      setPendingInviteRoomCode(null);
+    },
+    [
+      attachTransport,
+      createTransportOverride,
+      engine,
+      peerConfig,
+      profile,
+      storage.local,
+    ],
+  );
+
+  const joinOnlineRoom = useCallback(
+    (
+      rawRoomCode: string,
+      opts?: { readonly playerName?: string },
+    ): { readonly ok: boolean; readonly reason?: string } => {
+      const normalized = normalizeRoomCode(rawRoomCode);
+      if (!isValidRoomCode(normalized)) {
+        const reason = 'Room code must follow the Maine coastal format (e.g. CASCO-4821).';
+        setLastError(reason);
+        return { ok: false, reason };
+      }
+      const effectiveName = opts?.playerName?.trim() || profile.name;
+      if (effectiveName !== profile.name) {
+        const nextProfile = { ...profile, name: effectiveName };
+        setProfile(nextProfile);
+        savePlayerProfile(nextProfile, storage.local);
+      }
+      playbackRunnerRef.current?.reset();
+      setLiveState(null);
+      setStateSeq(0);
+      const transport = createTransportOverride
+        ? createTransportOverride({
+            kind: 'online_guest',
+            playerId: profile.playerId,
+            playerName: effectiveName,
+            roomCode: normalized,
+          })
+        : new PeerJsGuestTransport({
+            roomCode: normalized,
+            playerId: profile.playerId,
+            playerName: effectiveName,
+            peerConfig,
+            storage: storage.local,
+          });
+      attachTransport(transport);
+      setPendingInviteRoomCode(null);
+      return { ok: true };
+    },
+    [attachTransport, createTransportOverride, peerConfig, profile, storage.local],
+  );
+
+  // Auto-join `?room=CASCO-4821` as soon as the Ward Gate unlocks.
+  useEffect(() => {
+    if (
+      autoJoinInvite &&
+      wardStatus.unlocked &&
+      pendingInviteRoomCode &&
+      !autoJoinAttemptedRef.current &&
+      transportRef.current === null
+    ) {
+      autoJoinAttemptedRef.current = true;
+      joinOnlineRoom(pendingInviteRoomCode);
+    }
+  }, [autoJoinInvite, wardStatus.unlocked, pendingInviteRoomCode, joinOnlineRoom]);
+
+  const leaveRoom = useCallback(() => {
+    detachTransport();
+    prevLiveStateRef.current = null;
+    telemetryRecorderRef.current?.reset();
+    setCurrentActionCount(0);
+    setMode(null);
+    setLobby(null);
+    setLocalSeatsState([]);
+    setLiveState(null);
+    setStateSeq(0);
+    setLastError(null);
+    playbackRunnerRef.current?.reset();
+    setRoomStatus(makeIdleConnectionInfo(profile.playerId));
+  }, [detachTransport, profile.playerId]);
+
+  const updateLocalPlayer = useCallback(
+    (patch: {
+      readonly name?: string;
+      readonly ready?: boolean;
+      readonly selectedInvestigatorId?: InvestigatorId | null;
+    }) => {
+      if (patch.name) {
+        const trimmed = patch.name.trim().slice(0, 24) || profile.name;
+        const nextProfile = { ...profile, name: trimmed };
+        setProfile(nextProfile);
+        savePlayerProfile(nextProfile, storage.local);
+      }
+      transportRef.current?.updateLocalPlayer(patch);
+    },
+    [profile, storage.local],
+  );
+
+  const updateLobbySettings = useCallback(
+    (patch: {
+      readonly difficulty?: Difficulty;
+      readonly targetPlayerCount?: PlayerCount;
+      readonly seed?: number | null;
+    }) => {
+      transportRef.current?.updateLobbySettings(patch);
+    },
+    [],
+  );
+
+  const setLocalSeats = useCallback((seats: readonly LocalSeatDraft[]) => {
+    transportRef.current?.setLocalSeats?.(seats);
+    if (transportRef.current?.getLocalSeats) {
+      setLocalSeatsState([...transportRef.current.getLocalSeats()]);
+    }
+  }, []);
+
+  const setSoloPartyCount = useCallback(
+    (count: PlayerCount) => {
+      const current = transportRef.current;
+      if (!current || (current.mode !== 'solo' && current.mode !== 'local')) {
+        openSoloLobby({ targetPlayerCount: count });
+        return;
+      }
+      current.updateLobbySettings({ targetPlayerCount: count });
+      if (current.getLocalSeats) {
+        setLocalSeatsState([...current.getLocalSeats()]);
+      }
+    },
+    [openSoloLobby],
+  );
+
+  const randomizeLocalSeats = useCallback(() => {
+    const current = transportRef.current;
+    if (!current || (current.mode !== 'solo' && current.mode !== 'local')) {
+      return;
+    }
+    const existing = current.getLocalSeats ? current.getLocalSeats() : [];
+    const targetCount = current.getLobby()?.targetPlayerCount ?? 2;
+    const pool = [...INVESTIGATOR_IDS];
+    for (let i = pool.length - 1; i > 0; i -= 1) {
+      const j = Math.floor(Math.random() * (i + 1));
+      const tmp = pool[i]!;
+      pool[i] = pool[j]!;
+      pool[j] = tmp;
+    }
+    const nextSeats: LocalSeatDraft[] = Array.from({ length: targetCount }, (_, i) => ({
+      name: existing[i]?.name ?? (current.mode === 'solo' ? `${profile.name} #${i + 1}` : `Investigator ${i + 1}`),
+      investigatorId: pool[i] ?? null,
+    }));
+    current.setLocalSeats?.(nextSeats);
+    if (current.getLocalSeats) {
+      setLocalSeatsState([...current.getLocalSeats()]);
+    }
+  }, [profile.name]);
+
+  const startGame = useCallback(
+    (opts?: { readonly seed?: number; readonly force?: boolean }) => {
+      if (!transportRef.current) {
+        return { ok: false as const, reason: 'Join or create a room first.' };
+      }
+      const res = transportRef.current.startGame(opts);
+      if (!res.ok) {
+        setLastError(res.reason);
+      }
+      return res;
+    },
+    [],
+  );
+
+  const requestResync = useCallback(() => {
+    transportRef.current?.requestResync();
+  }, []);
+
+  // -------------------------------------------------------------------------
+  // Save Export / Import & One-Click "Claim Host & Resume"
+  // -------------------------------------------------------------------------
+
+  const buildCurrentBundle = useCallback((): SavedGameBundle | null => {
+    if (liveState && lobby) {
+      return createSavedGameBundle({
+        roomCode: roomStatus.roomCode,
+        stateSeq: Math.max(1, stateSeq),
+        lobby,
+        state: liveState,
+        eventHistory: playbackState.eventHistory,
+      });
+    }
+    return mirroredSnapshot ?? loadMirroredSnapshot(undefined, storage.local);
+  }, [liveState, lobby, roomStatus.roomCode, stateSeq, playbackState.eventHistory, mirroredSnapshot, storage.local]);
+
+  const exportSave = useCallback((): string | null => {
+    const bundle = buildCurrentBundle();
+    if (!bundle) return null;
+    return serializeSavedGameBundle(bundle);
+  }, [buildCurrentBundle]);
+
+  const restoreBundleIntoTransport = useCallback(
+    (
+      bundle: SavedGameBundle,
+      targetMode: 'solo' | 'local' | 'online_host',
+      roomCode?: string,
+    ): ImportSaveResult => {
+      const code =
+        targetMode === 'online_host'
+          ? roomCode
+            ? normalizeRoomCode(roomCode)
+            : generateRoomCode()
+          : null;
+
+      const transport = createTransportOverride
+        ? createTransportOverride({
+            kind: targetMode,
+            playerId: profile.playerId,
+            playerName: profile.name,
+            roomCode: code ?? undefined,
+            difficulty: bundle.state.difficulty,
+          })
+        : targetMode === 'online_host'
+          ? new PeerJsHostTransport({
+              playerId: profile.playerId,
+              playerName: profile.name,
+              engine,
+              roomCode: code!,
+              difficulty: bundle.state.difficulty,
+              peerConfig,
+              storage: storage.local,
+            })
+          : new LocalGameTransport({
+              mode: targetMode,
+              playerId: profile.playerId,
+              playerName: profile.name,
+              engine,
+              difficulty: bundle.state.difficulty,
+              storage: storage.local,
+            });
+
+      attachTransport(transport);
+      const restored = transport.restoreFromBundle(bundle);
+      if (!restored.ok) {
+        setLastError(restored.reason);
+        return { ok: false, error: restored.reason };
+      }
+      return { ok: true, mode: targetMode, roomCode: code };
+    },
+    [attachTransport, createTransportOverride, engine, peerConfig, profile.name, profile.playerId, storage.local],
+  );
+
+  const importSave = useCallback(
+    (
+      json: string,
+      opts?: { readonly mode?: 'solo' | 'local' | 'online_host'; readonly roomCode?: string },
+    ): ImportSaveResult => {
+      const parsed = parseSavedGameBundle(json);
+      if (!parsed.ok) {
+        setLastError(parsed.error);
+        return parsed;
+      }
+      const targetMode =
+        opts?.mode ??
+        (parsed.bundle.lobby.mode === 'online_host' || parsed.bundle.lobby.mode === 'online_guest'
+          ? 'online_host'
+          : parsed.bundle.lobby.mode);
+      return restoreBundleIntoTransport(parsed.bundle, targetMode, opts?.roomCode);
+    },
+    [restoreBundleIntoTransport],
+  );
+
+  const takeOverHost = useCallback(
+    async (opts?: { readonly roomCode?: string }): Promise<TakeOverHostResult> => {
+      const bundle = buildCurrentBundle();
+      if (!bundle) {
+        const reason = 'No active or mirrored game snapshot is available to resume.';
+        setLastError(reason);
+        return { ok: false, reason };
+      }
+      const result = restoreBundleIntoTransport(bundle, 'online_host', opts?.roomCode);
+      if (!result.ok) {
+        return { ok: false, reason: result.error };
+      }
+      const info = transportRef.current?.getConnectionInfo();
+      return {
+        ok: true,
+        roomCode: info?.roomCode ?? result.roomCode ?? '',
+        inviteUrl: info?.inviteUrl ?? null,
+      };
+    },
+    [buildCurrentBundle, restoreBundleIntoTransport],
+  );
+
+  const resumeMirroredSnapshot = useCallback(
+    (targetMode: 'solo' | 'local' | 'online_host' = 'solo'): ImportSaveResult => {
+      const bundle = mirroredSnapshot ?? loadMirroredSnapshot(undefined, storage.local);
+      if (!bundle) {
+        return { ok: false, error: 'No saved snapshot found on this browser.' };
+      }
+      return restoreBundleIntoTransport(bundle, targetMode);
+    },
+    [mirroredSnapshot, restoreBundleIntoTransport, storage.local],
+  );
+
+  const discardMirroredSnapshot = useCallback(() => {
+    clearMirroredSnapshot(undefined, storage.local);
+    setMirroredSnapshot(null);
+  }, [storage.local]);
+
+  // -------------------------------------------------------------------------
+  // Turn Authority, Legal Actions, Blocked Reasons, and Dispatch
+  // -------------------------------------------------------------------------
+
+  const localInvestigatorIds = useMemo<readonly InvestigatorId[]>(() => {
+    if (!liveState) return [];
+    if (!lobby || lobby.mode === 'solo' || lobby.mode === 'local') {
+      return liveState.investigators.map((inv) => inv.id);
+    }
+    const me = lobby.players.find((p) => p.playerId === profile.playerId);
+    return me ? me.assignedInvestigatorIds : [];
+  }, [liveState, lobby, profile.playerId]);
+
+  const activeInvestigatorId = useMemo<InvestigatorId | null>(
+    () => (liveState ? getActiveInvestigatorId(liveState) : null),
+    [liveState],
+  );
+
+  const isMyTurn = useMemo<boolean>(() => {
+    if (!liveState || liveState.outcome.status !== 'ongoing') {
+      return false;
+    }
+    if (!lobby || lobby.mode === 'solo' || lobby.mode === 'local') {
+      return true;
+    }
+    const promptOwner = getPendingPromptOwner(liveState);
+    if (promptOwner === 'any') {
+      return lobby.players.some((p) => p.playerId === profile.playerId);
+    }
+    const targetId = promptOwner ?? activeInvestigatorId;
+    if (!targetId) return false;
+    if (localInvestigatorIds.includes(targetId)) {
+      return true;
+    }
+    const me = lobby.players.find((p) => p.playerId === profile.playerId);
+    if (me?.isHost) {
+      const owner = lobby.players.find((p) => p.assignedInvestigatorIds.includes(targetId));
+      if (!owner || owner.connectionStatus === 'offline') {
+        return true;
+      }
+    }
+    return false;
+  }, [liveState, lobby, profile.playerId, activeInvestigatorId, localInvestigatorIds]);
+
+  const legalActions = useMemo<readonly LegalAction[]>(() => {
+    if (!liveState || liveState.outcome.status !== 'ongoing') {
+      return [];
+    }
+    const rawLegal = engine.getLegalActions(liveState);
+    return rawLegal.filter((entry) =>
+      isPlayerAuthorizedForAction(
+        liveState,
+        lobby,
+        profile.playerId,
+        localInvestigatorIds,
+        entry.action,
+      ),
+    );
+  }, [engine, liveState, lobby, profile.playerId, localInvestigatorIds]);
+
+  const blockedReasons = useMemo<readonly BlockedActionReason[]>(() => {
+    if (!liveState) {
+      return [];
+    }
+    const promptOwner = getPendingPromptOwner(liveState);
+    const targetActor =
+      (promptOwner && promptOwner !== 'any' ? promptOwner : null) ??
+      activeInvestigatorId ??
+      localInvestigatorIds[0] ??
+      liveState.investigators[0]?.id;
+    return engine.getBlockedReasons(liveState, targetActor);
+  }, [engine, liveState, activeInvestigatorId, localInvestigatorIds]);
+
+  const inputsLocked = arePlaybackInputsLocked(playbackState);
+  const canActNow =
+    liveState !== null &&
+    liveState.outcome.status === 'ongoing' &&
+    !inputsLocked &&
+    (isMyTurn || legalActions.length > 0);
+
+  const dispatchAction = useCallback(
+    async (action: GameAction): Promise<SendActionResult> => {
+      if (!transportRef.current) {
+        return {
+          ok: false,
+          requestId: 'none',
+          code: 'not_in_game',
+          reason: 'No active game session.',
+        };
+      }
+      if (arePlaybackInputsLocked(playbackRunnerRef.current!.getState())) {
+        return {
+          ok: false,
+          requestId: 'locked',
+          code: 'illegal_action',
+          reason: 'Wait for the current event sequence to finish (or click Skip Remaining).',
+        };
+      }
+      const res = await transportRef.current.sendAction(action);
+      if (!res.ok) {
+        setLastError(res.reason);
+      } else {
+        setLastError(null);
+      }
+      return res;
+    },
+    [],
+  );
+
+  // -------------------------------------------------------------------------
+  // Data-Science Telemetry & GitHub DB Submission Controls
+  // -------------------------------------------------------------------------
+
+  const resolveTelemetryTarget = useCallback(
+    (explicit?: GameTelemetryRecord): GameTelemetryRecord | null => {
+      if (explicit) return explicit;
+      if (lastCompletedRecord) return lastCompletedRecord;
+      return telemetryRecorderRef.current?.buildRecord() ?? null;
+    },
+    [lastCompletedRecord],
+  );
+
+  const openGithubIssueFallback = useCallback(
+    (explicit?: GameTelemetryRecord): GithubIssueSubmission | null => {
+      const target = resolveTelemetryTarget(explicit);
+      if (!target) return null;
+      const submission = buildGithubIssueSubmission(target);
+      if (
+        submission.needsClipboardCopy &&
+        typeof navigator !== 'undefined' &&
+        navigator.clipboard?.writeText
+      ) {
+        void navigator.clipboard.writeText(submission.bodyText).catch(() => {});
+      }
+      if (typeof window !== 'undefined' && typeof window.open === 'function') {
+        window.open(submission.issueUrl, '_blank', 'noopener,noreferrer');
+      }
+      setLastIssueUrl(submission.issueUrl);
+      return submission;
+    },
+    [resolveTelemetryTarget],
+  );
+
+  const submitToGithub = useCallback(
+    async (explicit?: GameTelemetryRecord): Promise<TelemetrySubmitResult> => {
+      const target = resolveTelemetryTarget(explicit);
+      if (!target) {
+        const error = 'No expedition telemetry record is available to submit.';
+        setLastUploadError(error);
+        setUploadStatus('error');
+        return { ok: false, error };
+      }
+
+      const token = getGithubUploadToken(storage.local);
+      if (!token) {
+        const submission = openGithubIssueFallback(target);
+        if (!submission) {
+          return { ok: false, error: 'Failed to prepare GitHub Issue submission.' };
+        }
+        return {
+          ok: true,
+          mode: 'issue_fallback',
+          issueUrl: submission.issueUrl,
+          bodyText: submission.bodyText,
+          needsClipboardCopy: submission.needsClipboardCopy,
+        };
+      }
+
+      setUploadStatus('uploading');
+      setLastUploadError(null);
+      const res = await submitRecordToGithubApi(target, token, { storage: storage.local });
+      if (!res.ok) {
+        setUploadStatus('error');
+        setLastUploadError(res.error);
+        return { ok: false, error: res.error };
+      }
+
+      setUploadStatus('uploaded');
+      setLastIssueUrl(res.issueUrl);
+      setLastUploadError(null);
+      const marked = markRecordSubmittedInArchive(
+        target.gameId,
+        { issueNumber: res.issueNumber, issueUrl: res.issueUrl },
+        storage.local,
+      );
+      setTelemetryArchive(marked);
+      if (lastCompletedRecord && lastCompletedRecord.gameId === target.gameId) {
+        const refreshed = marked.find((r) => r.gameId === target.gameId) ?? lastCompletedRecord;
+        setLastCompletedRecord(refreshed);
+      }
+
+      return {
+        ok: true,
+        mode: 'api',
+        issueNumber: res.issueNumber,
+        issueUrl: res.issueUrl,
+        alreadyUploaded: res.alreadyUploaded,
+      };
+    },
+    [lastCompletedRecord, openGithubIssueFallback, resolveTelemetryTarget, storage.local],
+  );
+
+  const exportCurrentJson = useCallback(
+    (explicit?: GameTelemetryRecord): string | null => {
+      const target = resolveTelemetryTarget(explicit);
+      return target ? serializeRecordJson(target) : null;
+    },
+    [resolveTelemetryTarget],
+  );
+
+  const exportArchiveJsonl = useCallback((): string => {
+    return serializeArchiveJsonl(telemetryArchive);
+  }, [telemetryArchive]);
+
+  const deleteArchivedGame = useCallback(
+    (gameId: string) => {
+      const next = deleteRecordFromArchive(gameId, storage.local);
+      setTelemetryArchive(next);
+      if (lastCompletedRecord?.gameId === gameId) {
+        setLastCompletedRecord(null);
+      }
+    },
+    [lastCompletedRecord, storage.local],
+  );
+
+  const setAutoUploadToken = useCallback(
+    (token: string) => {
+      setGithubUploadToken(token, storage.local);
+      setHasAutoUploadToken(hasGithubUploadToken(storage.local));
+      setLastUploadError(null);
+    },
+    [storage.local],
+  );
+
+  const clearAutoUploadToken = useCallback(() => {
+    clearGithubUploadToken(storage.local);
+    setHasAutoUploadToken(false);
+    setLastUploadError(null);
+  }, [storage.local]);
+
+  const telemetry = useMemo<TelemetryViewModel>(
+    () => ({
+      currentActionCount,
+      lastCompletedRecord,
+      archive: telemetryArchive,
+      uploadStatus,
+      lastIssueUrl,
+      lastUploadError,
+      submitToGithub,
+      openGithubIssueFallback,
+      exportCurrentJson,
+      exportArchiveJsonl,
+      deleteArchivedGame,
+      hasAutoUploadToken,
+      setAutoUploadToken,
+      clearAutoUploadToken,
+    }),
+    [
+      currentActionCount,
+      lastCompletedRecord,
+      telemetryArchive,
+      uploadStatus,
+      lastIssueUrl,
+      lastUploadError,
+      submitToGithub,
+      openGithubIssueFallback,
+      exportCurrentJson,
+      exportArchiveJsonl,
+      deleteArchivedGame,
+      hasAutoUploadToken,
+      setAutoUploadToken,
+      clearAutoUploadToken,
+    ],
+  );
+
+  // -------------------------------------------------------------------------
+  // Playback & Sound ViewModels
+  // -------------------------------------------------------------------------
+
+  const playback = useMemo<PlaybackViewModel>(
+    () => ({
+      speed: playbackState.speed,
+      isPaused: playbackState.isPaused,
+      isPlayingSequence: isPlaybackPlayingSequence(playbackState),
+      inputsLocked,
+      queueLength: playbackState.queue.length,
+      eventHistory: playbackState.eventHistory,
+      focusedEventSeq: playbackState.focusedEventSeq,
+      focusedLocations: playbackState.focusedLocations,
+      setSpeed: (speed) => playbackRunnerRef.current?.setSpeed(speed),
+      setPaused: (paused) => playbackRunnerRef.current?.setPaused(paused),
+      togglePaused: () => playbackRunnerRef.current?.togglePaused(),
+      stepNext: () => playbackRunnerRef.current?.stepNext(),
+      skipRemaining: () => playbackRunnerRef.current?.skipRemaining(),
+      focusHistoryEvent: (seq) => playbackRunnerRef.current?.focusHistoryEvent(seq),
+      clearFocus: () => playbackRunnerRef.current?.focusHistoryEvent(null),
+    }),
+    [playbackState, inputsLocked],
+  );
+
+  const sound = useMemo<SoundViewModel>(
+    () => ({
+      muted: soundMuted,
+      volume: soundVolume,
+      toggleMute: () => {
+        const nextMuted = soundRef.current!.toggleMute();
+        setSoundMutedState(nextMuted);
+      },
+      setMuted: (muted) => {
+        soundRef.current!.setMuted(muted);
+        setSoundMutedState(muted);
+      },
+      setVolume: (vol) => {
+        soundRef.current!.setVolume(vol);
+        setSoundVolumeState(soundRef.current!.getVolume());
+      },
+      play: (effect) => {
+        soundRef.current?.play(effect);
+      },
+    }),
+    [soundMuted, soundVolume],
+  );
+
+  const clearError = useCallback(() => setLastError(null), []);
+
+  const displaySnapshot = useMemo<BoardVisualSnapshot | null>(() => {
+    if (playbackState.displaySnapshot) {
+      return playbackState.displaySnapshot;
+    }
+    return liveState ? createBoardVisualSnapshot(liveState) : null;
+  }, [playbackState.displaySnapshot, liveState]);
+
+  return {
+    wardUnlocked: wardStatus.unlocked,
+    wardStatus,
+    unlockWard,
+    lockWard,
+    mode,
+    lobby,
+    localSeats,
+    roomStatus,
+    pendingInviteRoomCode,
+    mirroredSnapshot,
+    liveState,
+    displaySnapshot,
+    activeEvent: playbackState.activeEvent,
+    playback,
+    localPlayerId: profile.playerId,
+    playerName: profile.name,
+    setPlayerName,
+    localInvestigatorIds,
+    activeInvestigatorId,
+    isMyTurn,
+    canActNow,
+    legalActions,
+    blockedReasons,
+    dispatchAction,
+    openSoloLobby,
+    startQuickSoloGame,
+    openLocalLobby,
+    hostOnlineRoom,
+    joinOnlineRoom,
+    leaveRoom,
+    updateLocalPlayer,
+    updateLobbySettings,
+    setLocalSeats,
+    setSoloPartyCount,
+    randomizeLocalSeats,
+    startGame,
+    requestResync,
+    takeOverHost,
+    resumeMirroredSnapshot,
+    discardMirroredSnapshot,
+    exportSave,
+    importSave,
+    telemetry,
+    sound,
+    lastError,
+    clearError,
+  };
+}

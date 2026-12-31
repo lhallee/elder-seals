@@ -1,0 +1,79 @@
+name: Ingest Verified Game Log
+
+on:
+  issues:
+    types: [opened, labeled]
+
+permissions:
+  contents: write
+  issues: write
+
+concurrency:
+  group: game-log-ingest
+  cancel-in-progress: false
+
+jobs:
+  ingest:
+    if: github.event.issue.state == 'open' && contains(github.event.issue.labels.*.name, 'game-log')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout main branch
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Replay and verify game log through rules engine
+        id: verify
+        env:
+          GITHUB_EVENT_PATH: ${{ github.event_path }}
+          INGEST_RESULT_PATH: ${{ runner.temp }}/ingest-result.json
+          INGEST_COMMENT_PATH: ${{ runner.temp }}/ingest-comment.md
+        run: |
+          ./node_modules/.bin/esbuild scripts/ingest-game-log.ts \
+            --bundle \
+            --platform=node \
+            --format=esm \
+            --outfile="${RUNNER_TEMP}/ingest-game-log.mjs"
+          node "${RUNNER_TEMP}/ingest-game-log.mjs" --github-event "${GITHUB_EVENT_PATH}" --result-out "${INGEST_RESULT_PATH}" --comment-out "${INGEST_COMMENT_PATH}"
+
+      - name: Commit verified game record to data archive
+        if: steps.verify.outputs.status == 'ingested'
+        env:
+          GAME_ID: ${{ steps.verify.outputs.game_id }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/games.jsonl data/replays/
+          if git diff --cached --quiet; then
+            echo "No staged changes to commit."
+            exit 0
+          fi
+          git commit -m "data(telemetry): ingest verified game ${GAME_ID} (#${ISSUE_NUMBER})"
+          git pull --rebase origin main
+          git push origin main
+
+      - name: Comment verification stats and close issue
+        if: always() && steps.verify.outputs.comment_ready == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+          CLOSE_REASON: ${{ steps.verify.outputs.close_reason }}
+          INGEST_COMMENT_PATH: ${{ runner.temp }}/ingest-comment.md
+        run: |
+          gh issue comment "${ISSUE_NUMBER}" --body-file "${INGEST_COMMENT_PATH}"
+          if [ "${CLOSE_REASON}" = "not_planned" ]; then
+            gh issue close "${ISSUE_NUMBER}" --reason "not planned"
+          else
+            gh issue close "${ISSUE_NUMBER}" --reason "completed"
+          fi

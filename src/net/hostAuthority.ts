@@ -1,0 +1,920 @@
+/**
+ * Host-Authoritative room & game state controller for Elder Seals.
+ *
+ * Pure and transport-agnostic: drives Local/Solo/Pass-and-Play, PeerJS WebRTC
+ * hosts, and deterministic in-memory mock transports identically.
+ */
+
+import { INVESTIGATOR_IDS } from '../engine/catalog';
+import type {
+  Difficulty,
+  GameState,
+  InvestigatorId,
+  PlayerCount,
+  ResolutionEvent,
+  SetupConfig,
+  SetupPlayerConfig,
+} from '../engine/types';
+import {
+  getActionActorRequirement,
+  isActionInLegalList,
+  type EngineAdapter,
+} from './engineAdapter';
+import {
+  PROTOCOL_VERSION,
+  type ActionRejectedMessage,
+  type ActionRejectionCode,
+  type ActionRequestMessage,
+  type ErrorNoticeMessage,
+  type GameMode,
+  type JoinRequestMessage,
+  type LobbyPlayer,
+  type LobbyState,
+  type LobbyStateMessage,
+  type LobbyUpdateRequestMessage,
+  type PeerQuality,
+  type PingMessage,
+  type PongMessage,
+  type ResyncRequestMessage,
+  type SavedGameBundle,
+  type StateUpdateMessage,
+  type WelcomeMessage,
+} from './protocol';
+
+export interface HostAuthorityOptions {
+  readonly roomCode: string;
+  readonly mode: Extract<GameMode, 'solo' | 'local' | 'online_host'>;
+  readonly hostPlayerId: string;
+  readonly hostName: string;
+  readonly engine: EngineAdapter;
+  readonly difficulty?: Difficulty;
+  readonly targetPlayerCount?: PlayerCount;
+  readonly now?: () => number;
+}
+
+export interface LocalSeatDraft {
+  readonly name: string;
+  readonly investigatorId: InvestigatorId | null;
+}
+
+export type JoinHandlingResult =
+  | {
+      readonly ok: true;
+      readonly welcome: WelcomeMessage;
+      readonly broadcastLobby: LobbyStateMessage;
+    }
+  | {
+      readonly ok: false;
+      readonly error: ErrorNoticeMessage;
+    };
+
+export type StartGameResult =
+  | {
+      readonly ok: true;
+      readonly lobbyMessage: LobbyStateMessage;
+      readonly stateUpdate: StateUpdateMessage;
+    }
+  | {
+      readonly ok: false;
+      readonly reason: string;
+    };
+
+export type ActionHandlingResult =
+  | {
+      readonly ok: true;
+      readonly stateUpdate: StateUpdateMessage;
+    }
+  | {
+      readonly ok: false;
+      readonly rejected: ActionRejectedMessage;
+    };
+
+function sanitizePlayerName(raw: string, fallback = 'Investigator'): string {
+  const cleaned = raw.trim().replace(/\s+/g, ' ').slice(0, 24);
+  return cleaned.length > 0 ? cleaned : fallback;
+}
+
+function clampPlayerCount(n: number): PlayerCount {
+  if (n <= 2) return 2;
+  if (n === 3) return 3;
+  return 4;
+}
+
+/**
+ * Deterministic mulberry32 helper solely for resolving `null` ("Random")
+ * investigator picks in lobby setup from the game seed.
+ */
+function seededNext(seedBox: { value: number }): number {
+  seedBox.value = (seedBox.value + 0x6d2b79f5) >>> 0;
+  let t = seedBox.value;
+  t = Math.imul(t ^ (t >>> 15), t | 1);
+  t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+}
+
+function pickDistinctInvestigators(
+  desired: readonly (InvestigatorId | null)[],
+  seed: number,
+): readonly InvestigatorId[] {
+  const used = new Set<InvestigatorId>();
+  const resolved: (InvestigatorId | null)[] = desired.map((pick) => {
+    if (pick && !used.has(pick)) {
+      used.add(pick);
+      return pick;
+    }
+    return null;
+  });
+
+  const pool = INVESTIGATOR_IDS.filter((id) => !used.has(id));
+  const seedBox = { value: (seed ^ 0x9e3779b9) >>> 0 };
+  for (let i = pool.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(seededNext(seedBox) * (i + 1));
+    const tmp = pool[i]!;
+    pool[i] = pool[j]!;
+    pool[j] = tmp;
+  }
+
+  let poolIdx = 0;
+  return resolved.map((pick) => {
+    if (pick !== null) {
+      return pick;
+    }
+    const chosen = pool[poolIdx] ?? INVESTIGATOR_IDS[0]!;
+    poolIdx += 1;
+    return chosen;
+  });
+}
+
+export class HostAuthority {
+  private readonly engine: EngineAdapter;
+  private readonly now: () => number;
+  private lobby: LobbyState;
+  private stateSeq = 0;
+  private state: GameState | null = null;
+  private eventHistory: ResolutionEvent[] = [];
+  private localSeats: LocalSeatDraft[] = [];
+
+  constructor(options: HostAuthorityOptions) {
+    this.engine = options.engine;
+    this.now = options.now ?? (() => Date.now());
+    const timestamp = this.now();
+    const hostName = sanitizePlayerName(options.hostName, 'Host');
+    const targetCount = options.targetPlayerCount ?? 2;
+
+    const hostPlayer: LobbyPlayer = {
+      playerId: options.hostPlayerId,
+      peerId: null,
+      name: hostName,
+      isHost: true,
+      ready: true,
+      selectedInvestigatorId: null,
+      assignedInvestigatorIds: [],
+      connectionStatus: 'connected',
+      lastSeenAt: timestamp,
+      latencyMs: 0,
+    };
+
+    this.lobby = {
+      roomCode: options.roomCode,
+      hostPlayerId: options.hostPlayerId,
+      mode: options.mode,
+      phase: 'lobby',
+      difficulty: options.difficulty ?? 'standard',
+      targetPlayerCount: targetCount,
+      seed: null,
+      players: [hostPlayer],
+      updatedAt: timestamp,
+    };
+
+    if (options.mode === 'solo' || options.mode === 'local') {
+      this.localSeats = Array.from({ length: targetCount }, (_, i) => ({
+        name: options.mode === 'solo' ? `${hostName} #${i + 1}` : `Investigator ${i + 1}`,
+        investigatorId: null,
+      }));
+    }
+  }
+
+  getLobby(): LobbyState {
+    return this.lobby;
+  }
+
+  getState(): GameState | null {
+    return this.state;
+  }
+
+  getStateSeq(): number {
+    return this.stateSeq;
+  }
+
+  getEventHistory(): readonly ResolutionEvent[] {
+    return this.eventHistory;
+  }
+
+  getLocalSeats(): readonly LocalSeatDraft[] {
+    return this.localSeats;
+  }
+
+  private touchLobby(patch: Partial<LobbyState>): LobbyState {
+    this.lobby = {
+      ...this.lobby,
+      ...patch,
+      updatedAt: this.now(),
+    };
+    return this.lobby;
+  }
+
+  handleJoin(peerId: string, msg: JoinRequestMessage): JoinHandlingResult {
+    const timestamp = this.now();
+    const sanitizedName = sanitizePlayerName(msg.name, 'Guest');
+    const existingIdx = this.lobby.players.findIndex((p) => p.playerId === msg.playerId);
+
+    if (existingIdx >= 0) {
+      const existing = this.lobby.players[existingIdx]!;
+      const updatedPlayer: LobbyPlayer = {
+        ...existing,
+        peerId,
+        name: sanitizedName,
+        connectionStatus: 'connected',
+        lastSeenAt: timestamp,
+      };
+      const nextPlayers = [...this.lobby.players];
+      nextPlayers[existingIdx] = updatedPlayer;
+      this.touchLobby({ players: nextPlayers });
+      return {
+        ok: true,
+        welcome: this.buildWelcome(updatedPlayer.playerId),
+        broadcastLobby: this.buildLobbyMessage(),
+      };
+    }
+
+    // If a game is already in progress (e.g. after Host Takeover), allow rebinding
+    // into an offline non-host seat matching the player's name, or the first offline seat.
+    if (this.lobby.phase === 'in_game') {
+      const lowerName = sanitizedName.toLowerCase();
+      let offlineIdx = this.lobby.players.findIndex(
+        (p) => !p.isHost && p.connectionStatus === 'offline' && p.name.toLowerCase() === lowerName,
+      );
+      if (offlineIdx < 0) {
+        offlineIdx = this.lobby.players.findIndex(
+          (p) => !p.isHost && p.connectionStatus === 'offline',
+        );
+      }
+      if (offlineIdx < 0) {
+        return {
+          ok: false,
+          error: {
+            protocolVersion: PROTOCOL_VERSION,
+            type: 'ERROR_NOTICE',
+            code: 'room_in_progress',
+            message: 'This expedition is already underway and all investigator seats are occupied.',
+          },
+        };
+      }
+      const seat = this.lobby.players[offlineIdx]!;
+      const rebound: LobbyPlayer = {
+        ...seat,
+        playerId: msg.playerId,
+        peerId,
+        name: sanitizedName,
+        connectionStatus: 'connected',
+        lastSeenAt: timestamp,
+      };
+      const nextPlayers = [...this.lobby.players];
+      nextPlayers[offlineIdx] = rebound;
+      this.touchLobby({ players: nextPlayers });
+      return {
+        ok: true,
+        welcome: this.buildWelcome(rebound.playerId),
+        broadcastLobby: this.buildLobbyMessage(),
+      };
+    }
+
+    if (this.lobby.players.length >= 4) {
+      return {
+        ok: false,
+        error: {
+          protocolVersion: PROTOCOL_VERSION,
+          type: 'ERROR_NOTICE',
+          code: 'room_full',
+          message: 'This room already has the maximum of 4 investigators.',
+        },
+      };
+    }
+
+    const claimedRoles = new Set(
+      this.lobby.players
+        .map((p) => p.selectedInvestigatorId)
+        .filter((id): id is InvestigatorId => id !== null),
+    );
+    const desiredRole =
+      msg.desiredInvestigatorId && !claimedRoles.has(msg.desiredInvestigatorId)
+        ? msg.desiredInvestigatorId
+        : null;
+
+    const joined: LobbyPlayer = {
+      playerId: msg.playerId,
+      peerId,
+      name: sanitizedName,
+      isHost: false,
+      ready: false,
+      selectedInvestigatorId: desiredRole,
+      assignedInvestigatorIds: [],
+      connectionStatus: 'connected',
+      lastSeenAt: timestamp,
+      latencyMs: null,
+    };
+
+    const nextPlayers = [...this.lobby.players, joined];
+    const nextTargetCount = clampPlayerCount(Math.max(this.lobby.targetPlayerCount, nextPlayers.length));
+    this.touchLobby({
+      players: nextPlayers,
+      targetPlayerCount: nextTargetCount,
+    });
+
+    return {
+      ok: true,
+      welcome: this.buildWelcome(joined.playerId),
+      broadcastLobby: this.buildLobbyMessage(),
+    };
+  }
+
+  handleLobbyUpdate(msg: LobbyUpdateRequestMessage): LobbyStateMessage | null {
+    if (this.lobby.phase !== 'lobby') {
+      return null;
+    }
+    const idx = this.lobby.players.findIndex((p) => p.playerId === msg.playerId);
+    if (idx < 0) {
+      return null;
+    }
+    const current = this.lobby.players[idx]!;
+    let nextSelected = current.selectedInvestigatorId;
+
+    if (msg.selectedInvestigatorId !== undefined) {
+      if (msg.selectedInvestigatorId === null) {
+        nextSelected = null;
+      } else {
+        const takenByOther = this.lobby.players.some(
+          (p) => p.playerId !== msg.playerId && p.selectedInvestigatorId === msg.selectedInvestigatorId,
+        );
+        if (!takenByOther) {
+          nextSelected = msg.selectedInvestigatorId;
+        }
+      }
+    }
+
+    const updated: LobbyPlayer = {
+      ...current,
+      name: msg.name !== undefined ? sanitizePlayerName(msg.name, current.name) : current.name,
+      ready: msg.ready !== undefined ? (current.isHost ? true : msg.ready) : current.ready,
+      selectedInvestigatorId: nextSelected,
+      lastSeenAt: this.now(),
+    };
+
+    const nextPlayers = [...this.lobby.players];
+    nextPlayers[idx] = updated;
+    this.touchLobby({ players: nextPlayers });
+    return this.buildLobbyMessage();
+  }
+
+  updateSettings(
+    actorPlayerId: string,
+    patch: {
+      readonly difficulty?: Difficulty;
+      readonly targetPlayerCount?: PlayerCount;
+      readonly seed?: number | null;
+    },
+  ): LobbyStateMessage | null {
+    if (actorPlayerId !== this.lobby.hostPlayerId || this.lobby.phase !== 'lobby') {
+      return null;
+    }
+    const nextCount =
+      patch.targetPlayerCount !== undefined
+        ? clampPlayerCount(Math.max(patch.targetPlayerCount, this.lobby.players.length))
+        : this.lobby.targetPlayerCount;
+
+    if (this.lobby.mode === 'solo' || this.lobby.mode === 'local') {
+      this.resizeLocalSeats(nextCount);
+    }
+
+    this.touchLobby({
+      difficulty: patch.difficulty ?? this.lobby.difficulty,
+      targetPlayerCount: nextCount,
+      seed: patch.seed !== undefined ? patch.seed : this.lobby.seed,
+    });
+    return this.buildLobbyMessage();
+  }
+
+  setLocalSeats(seats: readonly LocalSeatDraft[]): LobbyStateMessage | null {
+    if (this.lobby.mode !== 'solo' && this.lobby.mode !== 'local') {
+      return null;
+    }
+    if (this.lobby.phase !== 'lobby') {
+      return null;
+    }
+    const count = clampPlayerCount(seats.length);
+    const trimmed: LocalSeatDraft[] = [];
+    const seen = new Set<InvestigatorId>();
+    for (let i = 0; i < count; i += 1) {
+      const seat = seats[i];
+      const inv = seat?.investigatorId && !seen.has(seat.investigatorId) ? seat.investigatorId : null;
+      if (inv) {
+        seen.add(inv);
+      }
+      trimmed.push({
+        name: sanitizePlayerName(seat?.name ?? `Investigator ${i + 1}`, `Investigator ${i + 1}`),
+        investigatorId: inv,
+      });
+    }
+    this.localSeats = trimmed;
+    this.touchLobby({ targetPlayerCount: count });
+    return this.buildLobbyMessage();
+  }
+
+  private resizeLocalSeats(targetCount: PlayerCount): void {
+    const next: LocalSeatDraft[] = [];
+    const hostName = this.lobby.players[0]?.name ?? 'Investigator';
+    for (let i = 0; i < targetCount; i += 1) {
+      const existing = this.localSeats[i];
+      if (existing) {
+        next.push(existing);
+      } else {
+        next.push({
+          name: this.lobby.mode === 'solo' ? `${hostName} #${i + 1}` : `Investigator ${i + 1}`,
+          investigatorId: null,
+        });
+      }
+    }
+    this.localSeats = next;
+  }
+
+  startGame(
+    actorPlayerId: string,
+    options: { readonly seed?: number; readonly force?: boolean } = {},
+  ): StartGameResult {
+    if (actorPlayerId !== this.lobby.hostPlayerId) {
+      return { ok: false, reason: 'Only the host can begin the expedition.' };
+    }
+    if (this.lobby.phase !== 'lobby') {
+      return { ok: false, reason: 'A game is already underway in this room.' };
+    }
+
+    const seed =
+      options.seed ??
+      this.lobby.seed ??
+      ((this.now() ^ Math.floor(Math.random() * 0xffffffff)) >>> 0 || 1926);
+
+    let setupPlayers: SetupPlayerConfig[];
+    let nextLobbyPlayers: LobbyPlayer[];
+
+    if (this.lobby.mode === 'solo' || this.lobby.mode === 'local') {
+      const count = this.lobby.targetPlayerCount;
+      if (this.localSeats.length !== count) {
+        this.resizeLocalSeats(count);
+      }
+      const chosenIds = pickDistinctInvestigators(
+        this.localSeats.map((s) => s.investigatorId),
+        seed,
+      );
+      setupPlayers = chosenIds.map((investigatorId, idx) => ({
+        investigatorId,
+        displayName: this.localSeats[idx]?.name ?? `Investigator ${idx + 1}`,
+      }));
+      const host = this.lobby.players[0]!;
+      nextLobbyPlayers = [
+        {
+          ...host,
+          ready: true,
+          assignedInvestigatorIds: chosenIds,
+        },
+      ];
+    } else {
+      const connectedPlayers = this.lobby.players.filter((p) => p.connectionStatus !== 'offline');
+      if (connectedPlayers.length < 2) {
+        return {
+          ok: false,
+          reason: 'At least 2 connected players are required for an online room (or choose Solo mode).',
+        };
+      }
+      if (!options.force) {
+        const unready = connectedPlayers.filter((p) => !p.isHost && !p.ready);
+        if (unready.length > 0) {
+          return {
+            ok: false,
+            reason: `Waiting for ${unready.map((p) => p.name).join(', ')} to mark ready.`,
+          };
+        }
+      }
+
+      const investigatorCount = clampPlayerCount(
+        Math.max(connectedPlayers.length, this.lobby.targetPlayerCount),
+      );
+      const desiredSlots: (InvestigatorId | null)[] = [];
+      for (let i = 0; i < investigatorCount; i += 1) {
+        const owner = connectedPlayers[i];
+        desiredSlots.push(owner ? owner.selectedInvestigatorId : null);
+      }
+      const chosenIds = pickDistinctInvestigators(desiredSlots, seed);
+      const assignmentsByPlayer = new Map<string, InvestigatorId[]>();
+      for (const p of connectedPlayers) {
+        assignmentsByPlayer.set(p.playerId, []);
+      }
+
+      setupPlayers = chosenIds.map((investigatorId, idx) => {
+        const owner = connectedPlayers[idx % connectedPlayers.length]!;
+        assignmentsByPlayer.get(owner.playerId)!.push(investigatorId);
+        const multiCount = assignmentsByPlayer.get(owner.playerId)!.length;
+        const displayName =
+          investigatorCount > connectedPlayers.length && multiCount > 1
+            ? `${owner.name} (${multiCount})`
+            : owner.name;
+        return { investigatorId, displayName };
+      });
+
+      nextLobbyPlayers = connectedPlayers.map((p) => ({
+        ...p,
+        assignedInvestigatorIds: assignmentsByPlayer.get(p.playerId) ?? [],
+      }));
+    }
+
+    const setupConfig: SetupConfig = {
+      seed,
+      difficulty: this.lobby.difficulty,
+      players: setupPlayers,
+    };
+
+    const stepResult = this.engine.createGame(setupConfig);
+    this.state = stepResult.state;
+    this.stateSeq = 1;
+    this.eventHistory = [...stepResult.events];
+
+    this.touchLobby({
+      phase: 'in_game',
+      seed,
+      players: nextLobbyPlayers,
+    });
+
+    return {
+      ok: true,
+      lobbyMessage: this.buildLobbyMessage(),
+      stateUpdate: {
+        protocolVersion: PROTOCOL_VERSION,
+        type: 'STATE_UPDATE',
+        stateSeq: this.stateSeq,
+        state: this.state,
+        events: stepResult.events,
+        actedByPlayerId: actorPlayerId,
+      },
+    };
+  }
+
+  handleActionRequest(msg: ActionRequestMessage): ActionHandlingResult {
+    const reject = (code: ActionRejectionCode, reason: string): ActionHandlingResult => ({
+      ok: false,
+      rejected: {
+        protocolVersion: PROTOCOL_VERSION,
+        type: 'ACTION_REJECTED',
+        requestId: msg.requestId,
+        seq: msg.seq,
+        code,
+        reason,
+        authoritativeStateSeq: this.stateSeq,
+      },
+    });
+
+    if (this.lobby.phase !== 'in_game' || this.state === null) {
+      return reject('not_in_game', 'No active game is currently in progress.');
+    }
+
+    if (msg.seq !== this.stateSeq) {
+      return reject(
+        'stale_sequence',
+        `Action targeted state #${msg.seq}, but host is at state #${this.stateSeq}.`,
+      );
+    }
+
+    const sender = this.lobby.players.find((p) => p.playerId === msg.playerId);
+    if (!sender) {
+      return reject('unauthorized_player', 'Unknown player cannot submit actions in this room.');
+    }
+
+    const actorReq = getActionActorRequirement(this.state, msg.action);
+
+    if (this.lobby.mode === 'online_host' && !actorReq.allowAnyAssignedPlayer) {
+      const requiredId = actorReq.requiredInvestigatorId;
+      if (requiredId && !sender.assignedInvestigatorIds.includes(requiredId)) {
+        // Allow host to step in ONLY if the owning peer is currently offline so a dropped
+        // teammate cannot permanently deadlock a cooperative session.
+        const seatOwner = this.lobby.players.find((p) =>
+          p.assignedInvestigatorIds.includes(requiredId),
+        );
+        const hostProxyAllowed =
+          sender.isHost && (!seatOwner || seatOwner.connectionStatus === 'offline');
+        if (!hostProxyAllowed) {
+          return reject(
+            'unauthorized_player',
+            `Action belongs to ${requiredId}, which is controlled by another investigator.`,
+          );
+        }
+      }
+    }
+
+    if (this.engine.validateAction) {
+      const validationError = this.engine.validateAction(this.state, msg.action);
+      if (validationError !== null) {
+        return reject('illegal_action', validationError);
+      }
+    } else {
+      const legalActorId = actorReq.requiredInvestigatorId ?? undefined;
+      const legalActions = this.engine.getLegalActions(this.state, legalActorId);
+      if (legalActions.length > 0 && !isActionInLegalList(msg.action, legalActions)) {
+        return reject(
+          'illegal_action',
+          `Action '${msg.action.type}' is not currently legal under the Elder Seals rules.`,
+        );
+      }
+    }
+
+    try {
+      const result = this.engine.applyAction(this.state, msg.action);
+      this.state = result.state;
+      this.stateSeq += 1;
+      if (result.events.length > 0) {
+        this.eventHistory.push(...result.events);
+      }
+
+      return {
+        ok: true,
+        stateUpdate: {
+          protocolVersion: PROTOCOL_VERSION,
+          type: 'STATE_UPDATE',
+          stateSeq: this.stateSeq,
+          state: this.state,
+          events: result.events,
+          appliedAction: msg.action,
+          lastRequestId: msg.requestId,
+          actedByPlayerId: msg.playerId,
+        },
+      };
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Engine rejected action.';
+      return reject('engine_error', message);
+    }
+  }
+
+  handleResync(msg: ResyncRequestMessage): WelcomeMessage | null {
+    const player = this.lobby.players.find((p) => p.playerId === msg.playerId);
+    if (!player) {
+      return null;
+    }
+    return this.buildWelcome(player.playerId);
+  }
+
+  handlePing(msg: PingMessage, peerId?: string): PongMessage {
+    const now = this.now();
+    const idx = this.lobby.players.findIndex(
+      (p) => p.playerId === msg.playerId || (peerId !== undefined && p.peerId === peerId),
+    );
+    if (idx >= 0) {
+      const current = this.lobby.players[idx]!;
+      const nextPlayers = [...this.lobby.players];
+      nextPlayers[idx] = {
+        ...current,
+        lastSeenAt: now,
+        connectionStatus: 'connected',
+      };
+      this.lobby = { ...this.lobby, players: nextPlayers };
+    }
+    return {
+      protocolVersion: PROTOCOL_VERSION,
+      type: 'PONG',
+      sentAt: msg.sentAt,
+      serverTime: now,
+      nonce: msg.nonce,
+    };
+  }
+
+  handleLeave(playerId: string): LobbyStateMessage | null {
+    const idx = this.lobby.players.findIndex((p) => p.playerId === playerId);
+    if (idx < 0) {
+      return null;
+    }
+    if (this.lobby.phase === 'lobby') {
+      const remaining = this.lobby.players.filter((p) => p.playerId !== playerId);
+      this.touchLobby({ players: remaining });
+      return this.buildLobbyMessage();
+    }
+    return this.markPlayerConnectionStatus(playerId, 'offline');
+  }
+
+  markPeerDisconnected(peerId: string): LobbyStateMessage | null {
+    const player = this.lobby.players.find((p) => p.peerId === peerId);
+    if (!player) {
+      return null;
+    }
+    return this.markPlayerConnectionStatus(player.playerId, 'reconnecting');
+  }
+
+  markPlayerConnectionStatus(playerId: string, status: PeerQuality): LobbyStateMessage | null {
+    const idx = this.lobby.players.findIndex((p) => p.playerId === playerId);
+    if (idx < 0) {
+      return null;
+    }
+    const current = this.lobby.players[idx]!;
+    if (current.connectionStatus === status) {
+      return null;
+    }
+    const nextPlayers = [...this.lobby.players];
+    nextPlayers[idx] = {
+      ...current,
+      connectionStatus: status,
+      peerId: status === 'offline' ? null : current.peerId,
+    };
+    this.touchLobby({ players: nextPlayers });
+    return this.buildLobbyMessage();
+  }
+
+  sweepPeerHeartbeats(reconnectAfterMs = 7000, offlineAfterMs = 16000): LobbyStateMessage | null {
+    const now = this.now();
+    let changed = false;
+    const nextPlayers = this.lobby.players.map((p) => {
+      if (p.isHost) {
+        return p;
+      }
+      const age = now - p.lastSeenAt;
+      let targetStatus: PeerQuality = p.connectionStatus;
+      if (age >= offlineAfterMs) {
+        targetStatus = 'offline';
+      } else if (age >= reconnectAfterMs && p.connectionStatus === 'connected') {
+        targetStatus = 'reconnecting';
+      }
+      if (targetStatus !== p.connectionStatus) {
+        changed = true;
+        return {
+          ...p,
+          connectionStatus: targetStatus,
+          peerId: targetStatus === 'offline' ? null : p.peerId,
+        };
+      }
+      return p;
+    });
+    if (!changed) {
+      return null;
+    }
+    this.touchLobby({ players: nextPlayers });
+    return this.buildLobbyMessage();
+  }
+
+  /**
+   * Restores authoritative state from a `SavedGameBundle` (used for both JSON
+   * Save Import and One-Click "Claim Host & Resume" takeover).
+   */
+  restoreFromBundle(
+    bundle: SavedGameBundle,
+    options: {
+      readonly newRoomCode: string;
+      readonly newHostPlayerId: string;
+      readonly newHostName: string;
+      readonly mode: Extract<GameMode, 'solo' | 'local' | 'online_host'>;
+    },
+  ): { readonly lobbyMessage: LobbyStateMessage; readonly stateUpdate: StateUpdateMessage } {
+    const timestamp = this.now();
+    const hostName = sanitizePlayerName(options.newHostName, 'Host');
+    const allInvestigatorIds = bundle.state.investigators.map((inv) => inv.id);
+
+    let nextPlayers: LobbyPlayer[];
+    if (options.mode === 'solo' || options.mode === 'local') {
+      nextPlayers = [
+        {
+          playerId: options.newHostPlayerId,
+          peerId: null,
+          name: hostName,
+          isHost: true,
+          ready: true,
+          selectedInvestigatorId: allInvestigatorIds[0] ?? null,
+          assignedInvestigatorIds: allInvestigatorIds,
+          connectionStatus: 'connected',
+          lastSeenAt: timestamp,
+          latencyMs: 0,
+        },
+      ];
+    } else {
+      const existingIdx = bundle.lobby.players.findIndex(
+        (p) => p.playerId === options.newHostPlayerId,
+      );
+      if (existingIdx >= 0) {
+        nextPlayers = bundle.lobby.players.map((p, idx) =>
+          idx === existingIdx
+            ? {
+                ...p,
+                name: hostName,
+                isHost: true,
+                ready: true,
+                peerId: null,
+                connectionStatus: 'connected' as const,
+                lastSeenAt: timestamp,
+                latencyMs: 0,
+              }
+            : {
+                ...p,
+                isHost: false,
+                peerId: null,
+                connectionStatus: 'offline' as const,
+                latencyMs: null,
+              },
+        );
+      } else if (bundle.lobby.players.length > 0) {
+        // Take over the original host's seat when importing onto a fresh browser identity.
+        const hostIdx = Math.max(
+          0,
+          bundle.lobby.players.findIndex((p) => p.isHost),
+        );
+        nextPlayers = bundle.lobby.players.map((p, idx) =>
+          idx === hostIdx
+            ? {
+                ...p,
+                playerId: options.newHostPlayerId,
+                name: hostName,
+                isHost: true,
+                ready: true,
+                peerId: null,
+                connectionStatus: 'connected' as const,
+                lastSeenAt: timestamp,
+                latencyMs: 0,
+              }
+            : {
+                ...p,
+                isHost: false,
+                peerId: null,
+                connectionStatus: 'offline' as const,
+                latencyMs: null,
+              },
+        );
+      } else {
+        nextPlayers = [
+          {
+            playerId: options.newHostPlayerId,
+            peerId: null,
+            name: hostName,
+            isHost: true,
+            ready: true,
+            selectedInvestigatorId: allInvestigatorIds[0] ?? null,
+            assignedInvestigatorIds: allInvestigatorIds,
+            connectionStatus: 'connected',
+            lastSeenAt: timestamp,
+            latencyMs: 0,
+          },
+        ];
+      }
+    }
+
+    this.state = bundle.state;
+    this.stateSeq = Math.max(1, bundle.stateSeq);
+    this.eventHistory = [...bundle.eventHistory];
+
+    this.lobby = {
+      roomCode: options.newRoomCode,
+      hostPlayerId: options.newHostPlayerId,
+      mode: options.mode,
+      phase: 'in_game',
+      difficulty: bundle.state.difficulty,
+      targetPlayerCount: clampPlayerCount(bundle.state.investigators.length),
+      seed: bundle.state.seed,
+      players: nextPlayers,
+      updatedAt: timestamp,
+    };
+
+    return {
+      lobbyMessage: this.buildLobbyMessage(),
+      stateUpdate: {
+        protocolVersion: PROTOCOL_VERSION,
+        type: 'STATE_UPDATE',
+        stateSeq: this.stateSeq,
+        state: this.state,
+        events: [],
+        actedByPlayerId: options.newHostPlayerId,
+      },
+    };
+  }
+
+  buildWelcome(assignedPlayerId: string): WelcomeMessage {
+    return {
+      protocolVersion: PROTOCOL_VERSION,
+      type: 'WELCOME',
+      roomCode: this.lobby.roomCode,
+      hostPlayerId: this.lobby.hostPlayerId,
+      assignedPlayerId,
+      lobby: this.lobby,
+      stateSeq: this.stateSeq,
+      state: this.state,
+      eventHistory: this.eventHistory,
+    };
+  }
+
+  buildLobbyMessage(): LobbyStateMessage {
+    return {
+      protocolVersion: PROTOCOL_VERSION,
+      type: 'LOBBY_STATE',
+      lobby: this.lobby,
+    };
+  }
+}

@@ -1,0 +1,531 @@
+/**
+ * Wire protocol types, runtime message validators, and versioned save/mirror
+ * bundle serialization for Elder Seals host-authoritative multiplayer.
+ */
+
+import { DIFFICULTIES, INVESTIGATOR_IDS, LOCATION_IDS, TOWN_IDS } from '../engine/catalog';
+import type {
+  Difficulty,
+  GameAction,
+  GameState,
+  InvestigatorId,
+  PlayerCount,
+  ResolutionEvent,
+} from '../engine/types';
+
+export const PROTOCOL_VERSION = 1 as const;
+export const SAVE_BUNDLE_FORMAT = 'elder_seals_save' as const;
+export const SAVE_SCHEMA_VERSION = 1 as const;
+
+export type GameMode = 'solo' | 'local' | 'online_host' | 'online_guest';
+
+export type ConnectionStatus =
+  | 'idle'
+  | 'connecting'
+  | 'connected'
+  | 'reconnecting'
+  | 'offline'
+  | 'error';
+
+export type PeerQuality = 'connected' | 'reconnecting' | 'offline';
+
+export type LobbyPhase = 'lobby' | 'in_game';
+
+export type ActionRejectionCode =
+  | 'not_in_game'
+  | 'stale_sequence'
+  | 'unauthorized_player'
+  | 'illegal_action'
+  | 'engine_error'
+  | 'disconnected';
+
+export interface LobbyPlayer {
+  readonly playerId: string;
+  readonly peerId: string | null;
+  readonly name: string;
+  readonly isHost: boolean;
+  readonly ready: boolean;
+  /** `null` means Random Investigator until game start. */
+  readonly selectedInvestigatorId: InvestigatorId | null;
+  readonly assignedInvestigatorIds: readonly InvestigatorId[];
+  readonly connectionStatus: PeerQuality;
+  readonly lastSeenAt: number;
+  readonly latencyMs: number | null;
+}
+
+export interface LobbyState {
+  readonly roomCode: string;
+  readonly hostPlayerId: string;
+  readonly mode: GameMode;
+  readonly phase: LobbyPhase;
+  readonly difficulty: Difficulty;
+  readonly targetPlayerCount: PlayerCount;
+  readonly seed: number | null;
+  readonly players: readonly LobbyPlayer[];
+  readonly updatedAt: number;
+}
+
+// ---------------------------------------------------------------------------
+// Wire Messages (Host <-> Guest)
+// ---------------------------------------------------------------------------
+
+export interface JoinRequestMessage {
+  readonly protocolVersion: typeof PROTOCOL_VERSION;
+  readonly type: 'JOIN_REQUEST';
+  readonly playerId: string;
+  readonly name: string;
+  readonly desiredInvestigatorId?: InvestigatorId | null;
+  readonly resumeStateSeq?: number;
+}
+
+export interface LobbyUpdateRequestMessage {
+  readonly protocolVersion: typeof PROTOCOL_VERSION;
+  readonly type: 'LOBBY_UPDATE_REQUEST';
+  readonly playerId: string;
+  readonly name?: string;
+  readonly ready?: boolean;
+  readonly selectedInvestigatorId?: InvestigatorId | null;
+}
+
+export interface ActionRequestMessage {
+  readonly protocolVersion: typeof PROTOCOL_VERSION;
+  readonly type: 'ACTION_REQUEST';
+  readonly seq: number;
+  readonly requestId: string;
+  readonly playerId: string;
+  readonly action: GameAction;
+}
+
+export interface ResyncRequestMessage {
+  readonly protocolVersion: typeof PROTOCOL_VERSION;
+  readonly type: 'RESYNC_REQUEST';
+  readonly playerId: string;
+  readonly lastStateSeq: number;
+}
+
+export interface PingMessage {
+  readonly protocolVersion: typeof PROTOCOL_VERSION;
+  readonly type: 'PING';
+  readonly playerId: string;
+  readonly sentAt: number;
+  readonly nonce: number;
+}
+
+export interface LeaveNoticeMessage {
+  readonly protocolVersion: typeof PROTOCOL_VERSION;
+  readonly type: 'LEAVE_NOTICE';
+  readonly playerId: string;
+}
+
+export interface WelcomeMessage {
+  readonly protocolVersion: typeof PROTOCOL_VERSION;
+  readonly type: 'WELCOME';
+  readonly roomCode: string;
+  readonly hostPlayerId: string;
+  readonly assignedPlayerId: string;
+  readonly lobby: LobbyState;
+  readonly stateSeq: number;
+  readonly state: GameState | null;
+  readonly eventHistory: readonly ResolutionEvent[];
+}
+
+export interface LobbyStateMessage {
+  readonly protocolVersion: typeof PROTOCOL_VERSION;
+  readonly type: 'LOBBY_STATE';
+  readonly lobby: LobbyState;
+}
+
+export interface StateUpdateMessage {
+  readonly protocolVersion: typeof PROTOCOL_VERSION;
+  readonly type: 'STATE_UPDATE';
+  readonly stateSeq: number;
+  readonly state: GameState;
+  readonly events: readonly ResolutionEvent[];
+  readonly appliedAction?: GameAction;
+  readonly lastRequestId?: string;
+  readonly actedByPlayerId?: string;
+}
+
+export interface ActionRejectedMessage {
+  readonly protocolVersion: typeof PROTOCOL_VERSION;
+  readonly type: 'ACTION_REJECTED';
+  readonly requestId: string;
+  readonly seq: number;
+  readonly code: ActionRejectionCode;
+  readonly reason: string;
+  readonly authoritativeStateSeq: number;
+}
+
+export interface PongMessage {
+  readonly protocolVersion: typeof PROTOCOL_VERSION;
+  readonly type: 'PONG';
+  readonly sentAt: number;
+  readonly serverTime: number;
+  readonly nonce: number;
+}
+
+export interface HostMigrationNoticeMessage {
+  readonly protocolVersion: typeof PROTOCOL_VERSION;
+  readonly type: 'HOST_MIGRATION_NOTICE';
+  readonly newRoomCode: string;
+  readonly newHostPlayerId: string;
+  readonly stateSeq: number;
+}
+
+export interface ErrorNoticeMessage {
+  readonly protocolVersion: typeof PROTOCOL_VERSION;
+  readonly type: 'ERROR_NOTICE';
+  readonly code: string;
+  readonly message: string;
+}
+
+export type GuestToHostMessage =
+  | JoinRequestMessage
+  | LobbyUpdateRequestMessage
+  | ActionRequestMessage
+  | ResyncRequestMessage
+  | PingMessage
+  | LeaveNoticeMessage;
+
+export type HostToGuestMessage =
+  | WelcomeMessage
+  | LobbyStateMessage
+  | StateUpdateMessage
+  | ActionRejectedMessage
+  | PongMessage
+  | HostMigrationNoticeMessage
+  | ErrorNoticeMessage;
+
+export type NetMessage = GuestToHostMessage | HostToGuestMessage;
+
+// ---------------------------------------------------------------------------
+// Saved Game / Guest Snapshot Mirror Bundle
+// ---------------------------------------------------------------------------
+
+export interface SavedGameBundle {
+  readonly format: typeof SAVE_BUNDLE_FORMAT;
+  readonly schemaVersion: typeof SAVE_SCHEMA_VERSION;
+  readonly savedAt: number;
+  readonly roomCode: string | null;
+  readonly stateSeq: number;
+  readonly lobby: LobbyState;
+  readonly state: GameState;
+  readonly eventHistory: readonly ResolutionEvent[];
+  readonly checksum: string;
+}
+
+// ---------------------------------------------------------------------------
+// Runtime Validation & Checksums
+// ---------------------------------------------------------------------------
+
+const VALID_INVESTIGATORS = new Set<string>(INVESTIGATOR_IDS);
+const VALID_DIFFICULTIES = new Set<string>(Object.keys(DIFFICULTIES));
+const VALID_MODES = new Set<string>(['solo', 'local', 'online_host', 'online_guest']);
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+export function isValidInvestigatorId(value: unknown): value is InvestigatorId {
+  return typeof value === 'string' && VALID_INVESTIGATORS.has(value);
+}
+
+export function isValidDifficulty(value: unknown): value is Difficulty {
+  return typeof value === 'string' && VALID_DIFFICULTIES.has(value);
+}
+
+/**
+ * Deterministic 64-bit FNV-1a (split 2x32) hex checksum for state integrity verification.
+ */
+export function computeStateChecksum(state: GameState, stateSeq: number): string {
+  const payload = `${stateSeq}:${JSON.stringify(state)}`;
+  let h1 = 0x811c9dc5;
+  let h2 = 0x01000193;
+  for (let i = 0; i < payload.length; i += 1) {
+    const ch = payload.charCodeAt(i);
+    h1 ^= ch;
+    h1 = Math.imul(h1, 0x01000193) >>> 0;
+    h2 ^= (ch + (i & 0xff)) & 0xffff;
+    h2 = Math.imul(h2, 0x85ebca6b) >>> 0;
+  }
+  return `${h1.toString(16).padStart(8, '0')}${h2.toString(16).padStart(8, '0')}`;
+}
+
+export function validateGameStateShape(raw: unknown): raw is GameState {
+  if (!isRecord(raw)) {
+    return false;
+  }
+  if (raw.version !== 1) {
+    return false;
+  }
+  if (
+    typeof raw.seed !== 'number' ||
+    typeof raw.rngState !== 'number' ||
+    !isValidDifficulty(raw.difficulty) ||
+    typeof raw.turnNumber !== 'number' ||
+    typeof raw.activePlayerIndex !== 'number' ||
+    typeof raw.turnPhase !== 'string' ||
+    typeof raw.actionsRemaining !== 'number' ||
+    typeof raw.cultistSupply !== 'number' ||
+    typeof raw.shoggothSupply !== 'number' ||
+    typeof raw.eventSeq !== 'number'
+  ) {
+    return false;
+  }
+  if (!isRecord(raw.locations) || !isRecord(raw.gates) || !isRecord(raw.outcome)) {
+    return false;
+  }
+  for (const locId of LOCATION_IDS) {
+    const loc = raw.locations[locId];
+    if (
+      !isRecord(loc) ||
+      loc.id !== locId ||
+      typeof loc.cultists !== 'number' ||
+      typeof loc.shoggoths !== 'number'
+    ) {
+      return false;
+    }
+  }
+  for (const townId of TOWN_IDS) {
+    const gate = raw.gates[townId];
+    if (
+      !isRecord(gate) ||
+      gate.town !== townId ||
+      typeof gate.sealed !== 'boolean' ||
+      typeof gate.warded !== 'boolean'
+    ) {
+      return false;
+    }
+  }
+  if (
+    !Array.isArray(raw.investigators) ||
+    raw.investigators.length < 2 ||
+    raw.investigators.length > 4
+  ) {
+    return false;
+  }
+  for (const inv of raw.investigators) {
+    if (
+      !isRecord(inv) ||
+      !isValidInvestigatorId(inv.id) ||
+      typeof inv.locationId !== 'string' ||
+      typeof inv.sanity !== 'number' ||
+      typeof inv.isInsane !== 'boolean' ||
+      !Array.isArray(inv.hand)
+    ) {
+      return false;
+    }
+  }
+  if (
+    !Array.isArray(raw.oldOneTrack) ||
+    raw.oldOneTrack.length !== 7 ||
+    !Array.isArray(raw.playerDeck) ||
+    !Array.isArray(raw.playerDiscard) ||
+    !Array.isArray(raw.relicReserve) ||
+    !Array.isArray(raw.summoningDeck) ||
+    !Array.isArray(raw.summoningDiscard) ||
+    !Array.isArray(raw.pendingPromptQueue) ||
+    !Array.isArray(raw.continuationStack)
+  ) {
+    return false;
+  }
+  return true;
+}
+
+export function validateLobbyStateShape(raw: unknown): raw is LobbyState {
+  if (!isRecord(raw)) {
+    return false;
+  }
+  if (
+    typeof raw.roomCode !== 'string' ||
+    typeof raw.hostPlayerId !== 'string' ||
+    typeof raw.mode !== 'string' ||
+    !VALID_MODES.has(raw.mode) ||
+    (raw.phase !== 'lobby' && raw.phase !== 'in_game') ||
+    !isValidDifficulty(raw.difficulty) ||
+    (raw.targetPlayerCount !== 2 && raw.targetPlayerCount !== 3 && raw.targetPlayerCount !== 4) ||
+    !Array.isArray(raw.players)
+  ) {
+    return false;
+  }
+  for (const player of raw.players) {
+    if (
+      !isRecord(player) ||
+      typeof player.playerId !== 'string' ||
+      typeof player.name !== 'string' ||
+      typeof player.isHost !== 'boolean' ||
+      typeof player.ready !== 'boolean' ||
+      !Array.isArray(player.assignedInvestigatorIds)
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
+export function isNetMessage(raw: unknown): raw is NetMessage {
+  if (!isRecord(raw) || raw.protocolVersion !== PROTOCOL_VERSION || typeof raw.type !== 'string') {
+    return false;
+  }
+  switch (raw.type) {
+    case 'JOIN_REQUEST':
+      return typeof raw.playerId === 'string' && typeof raw.name === 'string';
+    case 'LOBBY_UPDATE_REQUEST':
+      return typeof raw.playerId === 'string';
+    case 'ACTION_REQUEST':
+      return (
+        typeof raw.seq === 'number' &&
+        typeof raw.requestId === 'string' &&
+        typeof raw.playerId === 'string' &&
+        isRecord(raw.action) &&
+        typeof raw.action.type === 'string'
+      );
+    case 'RESYNC_REQUEST':
+      return typeof raw.playerId === 'string' && typeof raw.lastStateSeq === 'number';
+    case 'PING':
+      return (
+        typeof raw.playerId === 'string' &&
+        typeof raw.sentAt === 'number' &&
+        typeof raw.nonce === 'number'
+      );
+    case 'LEAVE_NOTICE':
+      return typeof raw.playerId === 'string';
+    case 'WELCOME':
+      return (
+        typeof raw.roomCode === 'string' &&
+        typeof raw.hostPlayerId === 'string' &&
+        typeof raw.assignedPlayerId === 'string' &&
+        validateLobbyStateShape(raw.lobby) &&
+        typeof raw.stateSeq === 'number' &&
+        (raw.state === null || validateGameStateShape(raw.state)) &&
+        Array.isArray(raw.eventHistory)
+      );
+    case 'LOBBY_STATE':
+      return validateLobbyStateShape(raw.lobby);
+    case 'STATE_UPDATE':
+      return (
+        typeof raw.stateSeq === 'number' &&
+        validateGameStateShape(raw.state) &&
+        Array.isArray(raw.events)
+      );
+    case 'ACTION_REJECTED':
+      return (
+        typeof raw.requestId === 'string' &&
+        typeof raw.seq === 'number' &&
+        typeof raw.code === 'string' &&
+        typeof raw.reason === 'string' &&
+        typeof raw.authoritativeStateSeq === 'number'
+      );
+    case 'PONG':
+      return (
+        typeof raw.sentAt === 'number' &&
+        typeof raw.serverTime === 'number' &&
+        typeof raw.nonce === 'number'
+      );
+    case 'HOST_MIGRATION_NOTICE':
+      return (
+        typeof raw.newRoomCode === 'string' &&
+        typeof raw.newHostPlayerId === 'string' &&
+        typeof raw.stateSeq === 'number'
+      );
+    case 'ERROR_NOTICE':
+      return typeof raw.code === 'string' && typeof raw.message === 'string';
+    default:
+      return false;
+  }
+}
+
+export function serializeNetMessage(message: NetMessage): string {
+  return JSON.stringify(message);
+}
+
+export function parseNetMessage(raw: unknown): NetMessage | null {
+  let candidate: unknown = raw;
+  if (typeof raw === 'string') {
+    try {
+      candidate = JSON.parse(raw);
+    } catch {
+      return null;
+    }
+  }
+  return isNetMessage(candidate) ? candidate : null;
+}
+
+export function createSavedGameBundle(params: {
+  readonly roomCode: string | null;
+  readonly stateSeq: number;
+  readonly lobby: LobbyState;
+  readonly state: GameState;
+  readonly eventHistory: readonly ResolutionEvent[];
+  readonly savedAt?: number;
+}): SavedGameBundle {
+  return {
+    format: SAVE_BUNDLE_FORMAT,
+    schemaVersion: SAVE_SCHEMA_VERSION,
+    savedAt: params.savedAt ?? Date.now(),
+    roomCode: params.roomCode,
+    stateSeq: params.stateSeq,
+    lobby: params.lobby,
+    state: params.state,
+    eventHistory: params.eventHistory,
+    checksum: computeStateChecksum(params.state, params.stateSeq),
+  };
+}
+
+export function serializeSavedGameBundle(bundle: SavedGameBundle): string {
+  return JSON.stringify(bundle, null, 2);
+}
+
+export type ParseSavedGameResult =
+  | { readonly ok: true; readonly bundle: SavedGameBundle }
+  | { readonly ok: false; readonly error: string };
+
+export function parseSavedGameBundle(json: string): ParseSavedGameResult {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(json);
+  } catch {
+    return { ok: false, error: 'Save file is not valid JSON.' };
+  }
+  if (!isRecord(parsed)) {
+    return { ok: false, error: 'Save file root must be a JSON object.' };
+  }
+  if (parsed.format !== SAVE_BUNDLE_FORMAT) {
+    return { ok: false, error: 'Unrecognized save file format (expected Elder Seals save).' };
+  }
+  if (parsed.schemaVersion !== SAVE_SCHEMA_VERSION) {
+    return { ok: false, error: `Unsupported save schema version: ${String(parsed.schemaVersion)}.` };
+  }
+  if (typeof parsed.stateSeq !== 'number' || !Number.isInteger(parsed.stateSeq) || parsed.stateSeq < 0) {
+    return { ok: false, error: 'Invalid state sequence number in save file.' };
+  }
+  if (typeof parsed.savedAt !== 'number') {
+    return { ok: false, error: 'Missing save timestamp.' };
+  }
+  if (parsed.roomCode !== null && typeof parsed.roomCode !== 'string') {
+    return { ok: false, error: 'Invalid roomCode in save file.' };
+  }
+  if (!validateLobbyStateShape(parsed.lobby)) {
+    return { ok: false, error: 'Corrupted or incomplete lobby metadata in save file.' };
+  }
+  if (!validateGameStateShape(parsed.state)) {
+    return { ok: false, error: 'Corrupted or incomplete Elder Seals game state in save file.' };
+  }
+  if (!Array.isArray(parsed.eventHistory)) {
+    return { ok: false, error: 'Missing event history array in save file.' };
+  }
+  if (typeof parsed.checksum !== 'string') {
+    return { ok: false, error: 'Missing state checksum in save file.' };
+  }
+  const expectedChecksum = computeStateChecksum(parsed.state, parsed.stateSeq);
+  if (parsed.checksum !== expectedChecksum) {
+    return {
+      ok: false,
+      error: 'Save file integrity checksum mismatch (file was altered or truncated).',
+    };
+  }
+  return {
+    ok: true,
+    bundle: parsed as unknown as SavedGameBundle,
+  };
+}

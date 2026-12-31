@@ -1,0 +1,720 @@
+/**
+ * Deterministic in-memory Mock WebRTC Network Bus & Transports for automated
+ * 2-4 player Host/Guest sync, rejection, reconnect, and Host Takeover tests.
+ *
+ * Uses full JSON wire serialization (`serializeNetMessage` / `parseNetMessage`)
+ * and `HostAuthority` so tests verify exact wire fidelity.
+ */
+
+import type { StorageLike } from '../auth/wardGate';
+import type {
+  Difficulty,
+  GameAction,
+  GameState,
+  InvestigatorId,
+  PlayerCount,
+  ResolutionEvent,
+} from '../engine/types';
+import type { EngineAdapter } from './engineAdapter';
+import { HostAuthority } from './hostAuthority';
+import {
+  createSavedGameBundle,
+  parseNetMessage,
+  PROTOCOL_VERSION,
+  serializeNetMessage,
+  type ConnectionStatus,
+  type LobbyState,
+  type NetMessage,
+  type SavedGameBundle,
+} from './protocol';
+import { buildInviteUrl, normalizeRoomCode } from './roomCodes';
+import { saveMirroredSnapshot } from './storage';
+import {
+  TypedTransportEmitter,
+  type GameTransport,
+  type RoomConnectionInfo,
+  type SendActionResult,
+  type TransportEventMap,
+} from './transport';
+
+export class MockNetworkBus {
+  private readonly hosts = new Map<string, MockHostTransport>();
+  private readonly guests = new Map<string, MockGuestTransport>();
+  private readonly disconnectedLinks = new Set<string>();
+  public readonly wireLog: { readonly from: string; readonly to: string; readonly payload: string }[] = [];
+
+  registerHost(roomCode: string, host: MockHostTransport): void {
+    this.hosts.set(normalizeRoomCode(roomCode), host);
+  }
+
+  unregisterHost(roomCode: string): void {
+    this.hosts.delete(normalizeRoomCode(roomCode));
+  }
+
+  registerGuest(peerId: string, guest: MockGuestTransport): void {
+    this.guests.set(peerId, guest);
+  }
+
+  unregisterGuest(peerId: string): void {
+    this.guests.delete(peerId);
+  }
+
+  setLinkDisconnected(guestPeerId: string, disconnected: boolean): void {
+    if (disconnected) {
+      this.disconnectedLinks.add(guestPeerId);
+    } else {
+      this.disconnectedLinks.delete(guestPeerId);
+    }
+  }
+
+  sendToHost(roomCode: string, fromGuestPeerId: string, msg: NetMessage): boolean {
+    if (this.disconnectedLinks.has(fromGuestPeerId)) {
+      return false;
+    }
+    const normalized = normalizeRoomCode(roomCode);
+    const host = this.hosts.get(normalized);
+    if (!host) {
+      return false;
+    }
+    const wire = serializeNetMessage(msg);
+    this.wireLog.push({ from: fromGuestPeerId, to: normalized, payload: wire });
+    const parsed = parseNetMessage(wire);
+    if (!parsed) {
+      return false;
+    }
+    host.receiveWireMessage(fromGuestPeerId, parsed);
+    return true;
+  }
+
+  sendToGuest(fromRoomCode: string, toGuestPeerId: string, msg: NetMessage): boolean {
+    if (this.disconnectedLinks.has(toGuestPeerId)) {
+      return false;
+    }
+    const guest = this.guests.get(toGuestPeerId);
+    if (!guest) {
+      return false;
+    }
+    const wire = serializeNetMessage(msg);
+    this.wireLog.push({ from: fromRoomCode, to: toGuestPeerId, payload: wire });
+    const parsed = parseNetMessage(wire);
+    if (!parsed) {
+      return false;
+    }
+    guest.receiveWireMessage(parsed);
+    return true;
+  }
+}
+
+export interface MockHostOptions {
+  readonly bus: MockNetworkBus;
+  readonly roomCode: string;
+  readonly playerId: string;
+  readonly playerName: string;
+  readonly engine: EngineAdapter;
+  readonly difficulty?: Difficulty;
+  readonly targetPlayerCount?: PlayerCount;
+  readonly storage?: StorageLike | null;
+  readonly now?: () => number;
+}
+
+export class MockHostTransport implements GameTransport {
+  readonly mode = 'online_host' as const;
+  private readonly bus: MockNetworkBus;
+  private readonly roomCode: string;
+  private readonly inviteUrl: string;
+  private readonly localPlayerId: string;
+  private readonly authority: HostAuthority;
+  private readonly emitter = new TypedTransportEmitter();
+  private readonly connectedGuestPeerIds = new Set<string>();
+  private readonly storage: StorageLike | null | undefined;
+  private readonly now: () => number;
+  private requestCounter = 0;
+  private lastSyncedAt: number;
+  private disposed = false;
+
+  constructor(options: MockHostOptions) {
+    this.bus = options.bus;
+    this.roomCode = normalizeRoomCode(options.roomCode);
+    this.inviteUrl = buildInviteUrl(this.roomCode);
+    this.localPlayerId = options.playerId;
+    this.storage = options.storage;
+    this.now = options.now ?? (() => Date.now());
+    this.lastSyncedAt = this.now();
+
+    this.authority = new HostAuthority({
+      roomCode: this.roomCode,
+      mode: 'online_host',
+      hostPlayerId: options.playerId,
+      hostName: options.playerName,
+      engine: options.engine,
+      difficulty: options.difficulty,
+      targetPlayerCount: options.targetPlayerCount,
+      now: this.now,
+    });
+
+    this.bus.registerHost(this.roomCode, this);
+  }
+
+  receiveWireMessage(fromPeerId: string, msg: NetMessage): void {
+    if (this.disposed) return;
+    switch (msg.type) {
+      case 'JOIN_REQUEST': {
+        const result = this.authority.handleJoin(fromPeerId, msg);
+        if (!result.ok) {
+          this.bus.sendToGuest(this.roomCode, fromPeerId, result.error);
+          return;
+        }
+        this.connectedGuestPeerIds.add(fromPeerId);
+        this.bus.sendToGuest(this.roomCode, fromPeerId, result.welcome);
+        this.broadcast(result.broadcastLobby, fromPeerId);
+        this.emitter.emit('lobbyChanged', result.broadcastLobby.lobby);
+        break;
+      }
+      case 'LOBBY_UPDATE_REQUEST': {
+        const lobbyMsg = this.authority.handleLobbyUpdate(msg);
+        if (lobbyMsg) {
+          this.broadcast(lobbyMsg);
+          this.emitter.emit('lobbyChanged', lobbyMsg.lobby);
+        }
+        break;
+      }
+      case 'ACTION_REQUEST': {
+        const result = this.authority.handleActionRequest(msg);
+        if (!result.ok) {
+          this.bus.sendToGuest(this.roomCode, fromPeerId, result.rejected);
+          return;
+        }
+        this.lastSyncedAt = this.now();
+        this.mirrorSnapshot();
+        this.broadcast(result.stateUpdate);
+        this.emitter.emit('stateUpdated', {
+          stateSeq: result.stateUpdate.stateSeq,
+          state: result.stateUpdate.state,
+          events: result.stateUpdate.events,
+          eventHistory: this.authority.getEventHistory(),
+          isInitialSync: false,
+          appliedAction: result.stateUpdate.appliedAction,
+          actedByPlayerId: result.stateUpdate.actedByPlayerId,
+        });
+        break;
+      }
+      case 'RESYNC_REQUEST': {
+        const welcome = this.authority.handleResync(msg);
+        if (welcome) {
+          this.bus.sendToGuest(this.roomCode, fromPeerId, welcome);
+        }
+        break;
+      }
+      case 'PING': {
+        const pong = this.authority.handlePing(msg, fromPeerId);
+        this.bus.sendToGuest(this.roomCode, fromPeerId, pong);
+        break;
+      }
+      case 'LEAVE_NOTICE': {
+        this.connectedGuestPeerIds.delete(fromPeerId);
+        const lobbyMsg = this.authority.handleLeave(msg.playerId);
+        if (lobbyMsg) {
+          this.broadcast(lobbyMsg);
+          this.emitter.emit('lobbyChanged', lobbyMsg.lobby);
+        }
+        break;
+      }
+      default:
+        break;
+    }
+  }
+
+  simulatePeerHeartbeatSweep(reconnectAfterMs?: number, offlineAfterMs?: number): void {
+    const lobbyMsg = this.authority.sweepPeerHeartbeats(reconnectAfterMs, offlineAfterMs);
+    if (lobbyMsg) {
+      this.broadcast(lobbyMsg);
+      this.emitter.emit('lobbyChanged', lobbyMsg.lobby);
+    }
+  }
+
+  private broadcast(msg: NetMessage, excludePeerId?: string): void {
+    for (const peerId of this.connectedGuestPeerIds) {
+      if (excludePeerId && peerId === excludePeerId) continue;
+      this.bus.sendToGuest(this.roomCode, peerId, msg);
+    }
+  }
+
+  getConnectionInfo(): RoomConnectionInfo {
+    return {
+      mode: this.mode,
+      status: this.disposed ? 'offline' : 'connected',
+      roomCode: this.roomCode,
+      inviteUrl: this.inviteUrl,
+      localPlayerId: this.localPlayerId,
+      isHost: true,
+      latencyMs: 0,
+      reconnectAttempt: 0,
+      lastSyncedAt: this.lastSyncedAt,
+      errorMessage: null,
+    };
+  }
+
+  getLobby(): LobbyState {
+    return this.authority.getLobby();
+  }
+
+  getLatestState(): { readonly stateSeq: number; readonly state: GameState } | null {
+    const state = this.authority.getState();
+    return state ? { stateSeq: this.authority.getStateSeq(), state } : null;
+  }
+
+  getEventHistory(): readonly ResolutionEvent[] {
+    return this.authority.getEventHistory();
+  }
+
+  subscribe<K extends keyof TransportEventMap>(
+    event: K,
+    listener: TransportEventMap[K],
+  ): () => void {
+    return this.emitter.subscribe(event, listener);
+  }
+
+  updateLocalPlayer(patch: {
+    readonly name?: string;
+    readonly ready?: boolean;
+    readonly selectedInvestigatorId?: InvestigatorId | null;
+  }): void {
+    const msg = this.authority.handleLobbyUpdate({
+      protocolVersion: PROTOCOL_VERSION,
+      type: 'LOBBY_UPDATE_REQUEST',
+      playerId: this.localPlayerId,
+      ...patch,
+    });
+    if (msg) {
+      this.broadcast(msg);
+      this.emitter.emit('lobbyChanged', msg.lobby);
+    }
+  }
+
+  updateLobbySettings(patch: {
+    readonly difficulty?: Difficulty;
+    readonly targetPlayerCount?: PlayerCount;
+    readonly seed?: number | null;
+  }): void {
+    const msg = this.authority.updateSettings(this.localPlayerId, patch);
+    if (msg) {
+      this.broadcast(msg);
+      this.emitter.emit('lobbyChanged', msg.lobby);
+    }
+  }
+
+  startGame(options?: { readonly seed?: number; readonly force?: boolean }):
+    | { readonly ok: true }
+    | { readonly ok: false; readonly reason: string } {
+    const result = this.authority.startGame(this.localPlayerId, options);
+    if (!result.ok) {
+      return result;
+    }
+    this.lastSyncedAt = this.now();
+    this.mirrorSnapshot();
+    this.broadcast(result.lobbyMessage);
+    this.broadcast(result.stateUpdate);
+    this.emitter.emit('lobbyChanged', result.lobbyMessage.lobby);
+    this.emitter.emit('stateUpdated', {
+      stateSeq: result.stateUpdate.stateSeq,
+      state: result.stateUpdate.state,
+      events: result.stateUpdate.events,
+      eventHistory: this.authority.getEventHistory(),
+      isInitialSync: false,
+      appliedAction: result.stateUpdate.appliedAction,
+      actedByPlayerId: this.localPlayerId,
+    });
+    return { ok: true };
+  }
+
+  async sendAction(action: GameAction): Promise<SendActionResult> {
+    this.requestCounter += 1;
+    const requestId = `mhost_${this.requestCounter}`;
+    const result = this.authority.handleActionRequest({
+      protocolVersion: PROTOCOL_VERSION,
+      type: 'ACTION_REQUEST',
+      seq: this.authority.getStateSeq(),
+      requestId,
+      playerId: this.localPlayerId,
+      action,
+    });
+    if (!result.ok) {
+      this.emitter.emit('actionRejected', {
+        requestId: result.rejected.requestId,
+        code: result.rejected.code,
+        reason: result.rejected.reason,
+        authoritativeStateSeq: result.rejected.authoritativeStateSeq,
+      });
+      return {
+        ok: false,
+        requestId,
+        code: result.rejected.code,
+        reason: result.rejected.reason,
+      };
+    }
+    this.lastSyncedAt = this.now();
+    this.mirrorSnapshot();
+    this.broadcast(result.stateUpdate);
+    this.emitter.emit('stateUpdated', {
+      stateSeq: result.stateUpdate.stateSeq,
+      state: result.stateUpdate.state,
+      events: result.stateUpdate.events,
+      eventHistory: this.authority.getEventHistory(),
+      isInitialSync: false,
+      appliedAction: result.stateUpdate.appliedAction,
+      actedByPlayerId: this.localPlayerId,
+    });
+    return { ok: true, requestId };
+  }
+
+  requestResync(): void {
+    const lobbyMsg = this.authority.buildLobbyMessage();
+    this.broadcast(lobbyMsg);
+    this.emitter.emit('lobbyChanged', lobbyMsg.lobby);
+  }
+
+  restoreFromBundle(bundle: SavedGameBundle):
+    | { readonly ok: true }
+    | { readonly ok: false; readonly reason: string } {
+    const hostName = this.authority.getLobby().players[0]?.name ?? 'Host';
+    const restored = this.authority.restoreFromBundle(bundle, {
+      newRoomCode: this.roomCode,
+      newHostPlayerId: this.localPlayerId,
+      newHostName: hostName,
+      mode: 'online_host',
+    });
+    this.lastSyncedAt = this.now();
+    this.mirrorSnapshot();
+    this.broadcast(restored.lobbyMessage);
+    this.broadcast(restored.stateUpdate);
+    this.emitter.emit('lobbyChanged', restored.lobbyMessage.lobby);
+    this.emitter.emit('stateUpdated', {
+      stateSeq: restored.stateUpdate.stateSeq,
+      state: restored.stateUpdate.state,
+      events: [],
+      eventHistory: this.authority.getEventHistory(),
+      isInitialSync: true,
+    });
+    return { ok: true };
+  }
+
+  private mirrorSnapshot(): void {
+    const state = this.authority.getState();
+    if (!state) return;
+    const bundle = createSavedGameBundle({
+      roomCode: this.roomCode,
+      stateSeq: this.authority.getStateSeq(),
+      lobby: this.authority.getLobby(),
+      state,
+      eventHistory: this.authority.getEventHistory(),
+      savedAt: this.now(),
+    });
+    saveMirroredSnapshot(bundle, this.storage);
+  }
+
+  dispose(): void {
+    this.disposed = true;
+    this.bus.unregisterHost(this.roomCode);
+    this.connectedGuestPeerIds.clear();
+    this.emitter.clear();
+  }
+}
+
+export interface MockGuestOptions {
+  readonly bus: MockNetworkBus;
+  readonly roomCode: string;
+  readonly playerId: string;
+  readonly playerName: string;
+  readonly peerId?: string;
+  readonly storage?: StorageLike | null;
+  readonly now?: () => number;
+}
+
+export class MockGuestTransport implements GameTransport {
+  readonly mode = 'online_guest' as const;
+  private readonly bus: MockNetworkBus;
+  private readonly roomCode: string;
+  private readonly inviteUrl: string;
+  private readonly localPlayerId: string;
+  private readonly peerId: string;
+  private playerName: string;
+  private readonly storage: StorageLike | null | undefined;
+  private readonly now: () => number;
+  private readonly emitter = new TypedTransportEmitter();
+
+  private lobby: LobbyState | null = null;
+  private stateSeq = 0;
+  private state: GameState | null = null;
+  private eventHistory: ResolutionEvent[] = [];
+  private status: ConnectionStatus = 'connecting';
+  private latencyMs: number | null = null;
+  private lastSyncedAt: number | null = null;
+  private errorMessage: string | null = null;
+  private requestCounter = 0;
+  private readonly pending = new Map<string, (res: SendActionResult) => void>();
+  private disposed = false;
+
+  constructor(options: MockGuestOptions) {
+    this.bus = options.bus;
+    this.roomCode = normalizeRoomCode(options.roomCode);
+    this.inviteUrl = buildInviteUrl(this.roomCode);
+    this.localPlayerId = options.playerId;
+    this.peerId = options.peerId ?? `mock_peer_${options.playerId}`;
+    this.playerName = options.playerName;
+    this.storage = options.storage;
+    this.now = options.now ?? (() => Date.now());
+
+    this.bus.registerGuest(this.peerId, this);
+    this.connect();
+  }
+
+  getPeerId(): string {
+    return this.peerId;
+  }
+
+  connect(): void {
+    const sent = this.bus.sendToHost(this.roomCode, this.peerId, {
+      protocolVersion: PROTOCOL_VERSION,
+      type: 'JOIN_REQUEST',
+      playerId: this.localPlayerId,
+      name: this.playerName,
+      resumeStateSeq: this.stateSeq > 0 ? this.stateSeq : undefined,
+    });
+    if (!sent) {
+      this.status = 'offline';
+      this.errorMessage = `Room ${this.roomCode} unavailable.`;
+      this.emitter.emit('connectionChanged', this.getConnectionInfo());
+    }
+  }
+
+  sendPing(nonce = 1): void {
+    this.bus.sendToHost(this.roomCode, this.peerId, {
+      protocolVersion: PROTOCOL_VERSION,
+      type: 'PING',
+      playerId: this.localPlayerId,
+      sentAt: this.now(),
+      nonce,
+    });
+  }
+
+  receiveWireMessage(msg: NetMessage): void {
+    if (this.disposed) return;
+    const now = this.now();
+    switch (msg.type) {
+      case 'WELCOME': {
+        this.status = 'connected';
+        this.lastSyncedAt = now;
+        this.errorMessage = null;
+        this.lobby = msg.lobby;
+        this.emitter.emit('connectionChanged', this.getConnectionInfo());
+        this.emitter.emit('lobbyChanged', msg.lobby);
+        if (msg.state !== null) {
+          this.state = msg.state;
+          this.stateSeq = msg.stateSeq;
+          this.eventHistory = [...msg.eventHistory];
+          this.mirrorSnapshot();
+          this.emitter.emit('stateUpdated', {
+            stateSeq: msg.stateSeq,
+            state: msg.state,
+            events: [],
+            eventHistory: this.eventHistory,
+            isInitialSync: true,
+          });
+        }
+        break;
+      }
+      case 'LOBBY_STATE': {
+        this.lobby = msg.lobby;
+        this.emitter.emit('lobbyChanged', msg.lobby);
+        break;
+      }
+      case 'STATE_UPDATE': {
+        this.state = msg.state;
+        this.stateSeq = msg.stateSeq;
+        if (msg.events.length > 0) {
+          this.eventHistory.push(...msg.events);
+        }
+        this.lastSyncedAt = now;
+        this.mirrorSnapshot();
+        if (msg.lastRequestId) {
+          const resolver = this.pending.get(msg.lastRequestId);
+          if (resolver) {
+            this.pending.delete(msg.lastRequestId);
+            resolver({ ok: true, requestId: msg.lastRequestId });
+          }
+        }
+        this.emitter.emit('stateUpdated', {
+          stateSeq: msg.stateSeq,
+          state: msg.state,
+          events: msg.events,
+          eventHistory: this.eventHistory,
+          isInitialSync: false,
+          appliedAction: msg.appliedAction,
+          actedByPlayerId: msg.actedByPlayerId,
+        });
+        break;
+      }
+      case 'ACTION_REJECTED': {
+        const resolver = this.pending.get(msg.requestId);
+        if (resolver) {
+          this.pending.delete(msg.requestId);
+          resolver({
+            ok: false,
+            requestId: msg.requestId,
+            code: msg.code,
+            reason: msg.reason,
+          });
+        }
+        this.emitter.emit('actionRejected', {
+          requestId: msg.requestId,
+          code: msg.code,
+          reason: msg.reason,
+          authoritativeStateSeq: msg.authoritativeStateSeq,
+        });
+        break;
+      }
+      case 'PONG': {
+        this.latencyMs = Math.max(0, now - msg.sentAt);
+        this.status = 'connected';
+        this.emitter.emit('connectionChanged', this.getConnectionInfo());
+        break;
+      }
+      case 'ERROR_NOTICE': {
+        this.errorMessage = msg.message;
+        this.emitter.emit('error', { code: msg.code, message: msg.message });
+        break;
+      }
+      default:
+        break;
+    }
+  }
+
+  getConnectionInfo(): RoomConnectionInfo {
+    return {
+      mode: this.mode,
+      status: this.disposed ? 'offline' : this.status,
+      roomCode: this.roomCode,
+      inviteUrl: this.inviteUrl,
+      localPlayerId: this.localPlayerId,
+      isHost: false,
+      latencyMs: this.latencyMs,
+      reconnectAttempt: 0,
+      lastSyncedAt: this.lastSyncedAt,
+      errorMessage: this.errorMessage,
+    };
+  }
+
+  getLobby(): LobbyState | null {
+    return this.lobby;
+  }
+
+  getLatestState(): { readonly stateSeq: number; readonly state: GameState } | null {
+    return this.state ? { stateSeq: this.stateSeq, state: this.state } : null;
+  }
+
+  getEventHistory(): readonly ResolutionEvent[] {
+    return this.eventHistory;
+  }
+
+  subscribe<K extends keyof TransportEventMap>(
+    event: K,
+    listener: TransportEventMap[K],
+  ): () => void {
+    return this.emitter.subscribe(event, listener);
+  }
+
+  updateLocalPlayer(patch: {
+    readonly name?: string;
+    readonly ready?: boolean;
+    readonly selectedInvestigatorId?: InvestigatorId | null;
+  }): void {
+    if (patch.name) this.playerName = patch.name;
+    this.bus.sendToHost(this.roomCode, this.peerId, {
+      protocolVersion: PROTOCOL_VERSION,
+      type: 'LOBBY_UPDATE_REQUEST',
+      playerId: this.localPlayerId,
+      ...patch,
+    });
+  }
+
+  updateLobbySettings(): void {
+    // Guests cannot edit host settings.
+  }
+
+  startGame(): { readonly ok: false; readonly reason: string } {
+    return { ok: false, reason: 'Only the host can start the expedition.' };
+  }
+
+  sendAction(action: GameAction, overrideSeq?: number): Promise<SendActionResult> {
+    this.requestCounter += 1;
+    const requestId = `mgst_${this.localPlayerId}_${this.requestCounter}`;
+    let immediateResult: SendActionResult | null = null;
+    this.pending.set(requestId, (res) => {
+      immediateResult = res;
+    });
+
+    const sent = this.bus.sendToHost(this.roomCode, this.peerId, {
+      protocolVersion: PROTOCOL_VERSION,
+      type: 'ACTION_REQUEST',
+      seq: overrideSeq ?? this.stateSeq,
+      requestId,
+      playerId: this.localPlayerId,
+      action,
+    });
+
+    if (!sent) {
+      this.pending.delete(requestId);
+      return Promise.resolve({
+        ok: false,
+        requestId,
+        code: 'disconnected',
+        reason: 'Host unreachable.',
+      });
+    }
+
+    if (immediateResult !== null) {
+      return Promise.resolve(immediateResult);
+    }
+
+    return new Promise<SendActionResult>((resolve) => {
+      this.pending.set(requestId, resolve);
+    });
+  }
+
+  requestResync(): void {
+    this.bus.sendToHost(this.roomCode, this.peerId, {
+      protocolVersion: PROTOCOL_VERSION,
+      type: 'RESYNC_REQUEST',
+      playerId: this.localPlayerId,
+      lastStateSeq: this.stateSeq,
+    });
+  }
+
+  restoreFromBundle(): { readonly ok: false; readonly reason: string } {
+    return { ok: false, reason: 'Claim Host & Resume first.' };
+  }
+
+  private mirrorSnapshot(): void {
+    if (!this.state || !this.lobby) return;
+    const bundle = createSavedGameBundle({
+      roomCode: this.roomCode,
+      stateSeq: this.stateSeq,
+      lobby: this.lobby,
+      state: this.state,
+      eventHistory: this.eventHistory,
+      savedAt: this.now(),
+    });
+    saveMirroredSnapshot(bundle, this.storage);
+  }
+
+  dispose(): void {
+    this.disposed = true;
+    this.bus.sendToHost(this.roomCode, this.peerId, {
+      protocolVersion: PROTOCOL_VERSION,
+      type: 'LEAVE_NOTICE',
+      playerId: this.localPlayerId,
+    });
+    this.bus.unregisterGuest(this.peerId);
+    this.emitter.clear();
+  }
+}

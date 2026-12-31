@@ -1,0 +1,246 @@
+import { Check, Copy, Dices, FileUp, History, LibraryBig, RotateCw, Shuffle, Users, Wifi, WifiOff } from 'lucide-react';
+import { useEffect, useState, type ReactNode } from 'react';
+import { ElderCrestSvg, InvestigatorPawnSvg } from '../assets/svgArtwork';
+import { DIFFICULTIES, INVESTIGATOR_IDS, INVESTIGATORS } from '../engine/catalog';
+import type { InvestigatorId, PlayerCount } from '../engine/types';
+import type { LobbyPlayer, LocalSeatDraft } from '../net';
+import type { GameControllerViewModel } from '../state/useGameController';
+import { ArchiveModal } from './ArchiveModal';
+import { Filigree } from './Cards';
+import { CONNECTION, ErrorToast, useCopied } from './SessionMenu';
+import { useGithubSubmit } from './telemetryUi';
+
+type LobbyMode = 'online' | 'local' | 'solo';
+
+const MODES: readonly { id: LobbyMode; label: string; note: string }[] = [
+  { id: 'online', label: 'Online Room (WebRTC)', note: 'Each player on their own screen' },
+  { id: 'local', label: 'Local Pass-and-Play', note: 'One screen, passed at each turn' },
+  { id: 'solo', label: 'Solo Multi-Hand', note: 'One player runs every investigator' },
+];
+
+const H = ({ children }: { children: ReactNode }) => <h2 className="mb-1.5 whitespace-nowrap font-display text-[15.500px] font-bold text-[#f3dda0]">{children}</h2>;
+
+/** Commits on blur or Enter, so a name can hold spaces while it is being typed. */
+function NameField({ value, label, onCommit, className = '' }: { value: string; label: string; onCommit: (name: string) => void; className?: string }) {
+  const [draft, setDraft] = useState(value);
+  useEffect(() => setDraft(value), [value]);
+  const commit = () => { if (draft.trim() && draft.trim() !== value) onCommit(draft.trim()); else setDraft(value); };
+  return <input aria-label={label} maxLength={24} value={draft} onChange={(e) => setDraft(e.target.value)} onBlur={commit} onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }} className={`field h-8 text-[15.5px] font-semibold ${className}`} style={{ padding: '2px 8px' }} />;
+}
+
+interface CardClaim { readonly label: string; readonly mine: boolean; readonly locked: boolean }
+
+function InvestigatorCard({ id, claim, idleLabel, onChoose }: { id: InvestigatorId; claim: CardClaim | null; idleLabel: string | null; onChoose: () => void }) {
+  const [insane, setInsane] = useState(false);
+  const def = INVESTIGATORS[id];
+  const side = def[insane ? 'insane' : 'sane'];
+  const mine = claim?.mine ?? false;
+  return (
+    <article className="parchment relative flex min-h-0 min-w-0 flex-col rounded-[4px] p-3 narrow:p-2.5" style={{ ...(insane ? { background: 'var(--grain), linear-gradient(170deg,#dccff0,#ac95d2)' } : {}), boxShadow: mine ? '0 0 0 3px #ffe08a, 0 0 22px rgb(255 214 110 / .55)' : 'inset 0 0 0 1px rgb(90 62 28 / .5), 0 4px 12px rgb(0 0 0 / .5)', opacity: claim && !mine ? 0.86 : 1 }}>
+      <Filigree size={15} />
+      <div className="flex items-center gap-2 narrow:gap-1.5">
+        <InvestigatorPawnSvg id={id} size={50} isInsane={insane} className="flex-none narrow:h-[40px] narrow:w-[40px]" />
+        <div className="min-w-0"><h3 className="font-display text-[12.25px] font-bold leading-[15px] tracking-[-0.015em] narrow:text-[11.5px] narrow:leading-[14px]">{def.name}</h3><p className="mt-0.5 text-[14px] italic leading-[15px] narrow:text-[13px]">{def.personaName}</p><p className="text-[11.5px] leading-[13.5px] text-[#55432f] short:hidden">{def.hometown}</p></div>
+      </div>
+      <div className="mt-2 flex items-center justify-between whitespace-nowrap text-[13px] short:mt-1">
+        <span><span className="num text-[14px] font-semibold">{side.maxActions}</span> <span className="narrow:hidden">actions</span><span className="hidden narrow:inline">acts</span>, hand <span className="num text-[14px] font-semibold">{side.handLimit}</span></span>
+        <button type="button" onClick={() => setInsane((v) => !v)} aria-pressed={insane} className="flex items-center gap-1 rounded-[2px] border border-[#241b13]/60 px-1.5 py-px text-[12.500px] font-semibold hover:bg-white/50"><RotateCw size={11} />{insane ? 'Insane' : 'Sane'}</button>
+      </div>
+      <div className="rule-ink my-1.5 flex-none short:my-1" />
+      <ul className="scroll-brass min-h-0 flex-1 space-y-1 overflow-y-auto text-[13.500px] leading-[15.500px]">{side.rulesBullets.map((b) => <li key={b}>{b}</li>)}</ul>
+      <p className="mt-1.5 flex-none border-t border-[#241b13]/30 pt-1.5 text-[13px] leading-[15px] short:hidden" style={{ color: insane ? '#1f4a3a' : '#4b2a7c' }}><span className="font-semibold">{insane ? 'When sane: ' : 'When insane: '}</span>{def[insane ? 'sane' : 'insane'].summary}</p>
+      <button type="button" data-choose={id} onClick={onChoose} disabled={(claim?.locked ?? false) || (!claim && idleLabel === null)} className={`${claim ? 'gilt-btn' : 'brass-btn'} mt-2 h-[30px] flex-none truncate short:mt-1.5 px-2 text-[13.500px] font-semibold`}>{claim?.label ?? idleLabel ?? 'Join a room first'}</button>
+    </article>
+  );
+}
+
+function RecoveryBar({ controller: c }: { controller: GameControllerViewModel }) {
+  const saved = c.mirroredSnapshot!;
+  const b = 'h-9 whitespace-nowrap px-3.5 text-[14.5px] font-semibold';
+  return (
+    <div className="parchment relative z-10 flex h-[54px] flex-none items-center gap-3 px-6" style={{ borderBottom: '3px solid #8d6d30' }} role="region" aria-label="Saved expedition">
+      <History size={22} className="flex-none text-[#7a2c24]" />
+      <p className="mr-auto text-[16px] leading-tight"><b>An expedition is still under way.</b> Turn <span className="num">{saved.state.turnNumber}</span>, {saved.state.investigators.map((i) => i.displayName).join(', ')}{saved.roomCode && <>, room <span className="num">{saved.roomCode}</span></>}.</p>
+      <button type="button" className={`gilt-btn ${b}`} onClick={() => c.resumeMirroredSnapshot('solo')}>Resume Solo</button>
+      <button type="button" className={`brass-btn ${b}`} onClick={() => c.resumeMirroredSnapshot('online_host')}>Resume as Online Host</button>
+      <button type="button" className={`${b} text-[#7a2c24] underline underline-offset-2`} onClick={c.discardMirroredSnapshot}>Discard</button>
+    </div>
+  );
+}
+
+function RoomPanel({ controller: c, onNotice }: { controller: GameControllerViewModel; onNotice: (text: string | null) => void }) {
+  const [code, setCode] = useState(c.pendingInviteRoomCode ?? '');
+  const [notice, setNotice] = useState<string | null>(null);
+  const [copied, copy] = useCopied();
+  const online = c.mode === 'online_host' || c.mode === 'online_guest';
+  const { roomCode, inviteUrl, status, errorMessage } = c.roomStatus;
+  const join = () => {
+    const result = c.joinOnlineRoom(code);
+    setNotice(result.ok ? null : result.reason ?? 'That room code was not recognized.');
+    c.clearError();
+    if (result.ok) onNotice(null);
+  };
+  return (
+    <div><H>Room</H>
+      <div className="parchment rounded-[3px] p-3">
+        {online && roomCode ? (
+          <div className="space-y-1.5">
+            <span className="num block text-center text-[23px] font-semibold tracking-wide">{roomCode}</span>
+            <span className="mx-auto flex w-fit items-center gap-1.5 rounded-[2px] bg-[#1a1814] px-2 py-0.5 text-[13.5px] font-semibold" style={{ color: CONNECTION[status].ink }} role="status">{status === 'connected' ? <Wifi size={13} /> : <WifiOff size={13} />}{CONNECTION[status].label}</span>
+            {inviteUrl && <button type="button" onClick={() => copy(inviteUrl)} className="flex h-8 w-full items-center justify-center gap-1.5 whitespace-nowrap rounded-[2px] border border-[#241b13]/60 bg-white/30 px-2 text-[13.500px] font-semibold hover:bg-white/70">{copied ? <Check size={14} /> : <Copy size={14} />}{copied ? 'Copied' : 'Copy Invite Link'}</button>}
+          </div>
+        ) : <button type="button" onClick={() => c.hostOnlineRoom({ difficulty: c.lobby?.difficulty })} className="gilt-btn h-10 w-full font-display text-[15px] font-bold">Host a New Room</button>}
+        <form className="mt-2.5 flex gap-1.5" onSubmit={(e) => { e.preventDefault(); join(); }}><input className="field num h-9 text-[14px] uppercase" placeholder="CASCO-4821" aria-label="Room code" aria-invalid={notice !== null} value={code} onChange={(e) => { setCode(e.target.value.toUpperCase()); setNotice(null); }} /><button type="submit" disabled={!code.trim()} className="brass-btn h-9 px-3 text-[14px] font-semibold disabled:opacity-60">Join</button></form>
+        {(notice ?? (online ? errorMessage : null)) && <p role="alert" className="mt-1.5 text-[14px] font-medium leading-[17px] text-[#8d1f31]">{notice ?? errorMessage}</p>}
+        {online && <button type="button" onClick={() => c.hostOnlineRoom({ difficulty: c.lobby?.difficulty })} className="mt-1.5 text-[14px] font-semibold text-[#7a2c24] underline underline-offset-2">Open a new room instead</button>}
+      </div>
+    </div>
+  );
+}
+
+function SeatPortrait({ id }: { id: InvestigatorId | null }) {
+  return id ? <InvestigatorPawnSvg id={id} size={44} /> : <span className="flex h-[44px] w-[44px] flex-none items-center justify-center rounded-full border-2 border-dashed border-[#785c26]" title="Drawn at random"><Dices size={18} /></span>;
+}
+
+const seatTag = 'rounded-[2px] px-2 py-0.5 text-[13px] font-semibold';
+
+function PlayerRow({ player: p, isMe, controller: c }: { player: LobbyPlayer; isMe: boolean; controller: GameControllerViewModel }) {
+  const connected = p.connectionStatus === 'connected';
+  return (
+    <div className="parchment flex items-center gap-2.5 rounded-[3px] p-2.5">
+      <SeatPortrait id={p.selectedInvestigatorId} />
+      <div className="min-w-0 flex-1 leading-tight">
+        {isMe ? <NameField label="Your name" value={p.name} onCommit={(name) => c.updateLocalPlayer({ name })} /> : <span className="flex items-center gap-1.5"><span className="truncate text-[16px] font-semibold">{p.name}</span>{connected ? <Wifi size={13} className="flex-none text-[#1f6a55]" aria-label="Connected" /> : <WifiOff size={13} className="flex-none text-[#a12b3d]" aria-label="Disconnected" />}</span>}
+        <div className="mt-0.5 flex items-center justify-between gap-1 text-[13.500px] italic text-[#55432f]"><span className="truncate">{p.selectedInvestigatorId ? INVESTIGATORS[p.selectedInvestigatorId].name : 'Random investigator'}{p.isHost ? ', host' : ''}</span></div>
+        <div className="mt-1 flex gap-1.5">
+          <button type="button" disabled={!isMe || p.isHost} onClick={() => c.updateLocalPlayer({ ready: !p.ready })} className={seatTag} style={p.ready ? { background: '#1f5a47', color: '#dcffef' } : { background: '#cbb68a', color: '#4a3517' }}>{p.ready ? 'Ready' : 'Not ready'}</button>
+          {isMe && p.selectedInvestigatorId && <button type="button" onClick={() => c.updateLocalPlayer({ selectedInvestigatorId: null })} className={`${seatTag} flex items-center gap-1 border border-[#241b13]/50 hover:bg-white/50`}><Dices size={12} />Random</button>}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function SeatRow({ seat, index, selected, onSelect, onChange }: { seat: LocalSeatDraft; index: number; selected: boolean; onSelect: () => void; onChange: (patch: Partial<LocalSeatDraft>) => void }) {
+  return (
+    <div className="parchment flex items-center gap-2.5 rounded-[3px] p-2.5 short:py-1.5" style={selected ? { boxShadow: '0 0 0 3px #ffe08a, 0 0 16px rgb(255 214 110 / .5)' } : undefined} data-seat={index}>
+      <button type="button" onClick={onSelect} aria-pressed={selected} aria-label={`Choose for seat ${index + 1}`} className="flex-none rounded-full"><SeatPortrait id={seat.investigatorId} /></button>
+      <div className="min-w-0 flex-1 leading-tight" onFocus={onSelect}>
+        <NameField label={`Name for seat ${index + 1}`} value={seat.name} onCommit={(name) => onChange({ name })} />
+        <div className="mt-1 flex items-center justify-between gap-1">
+          <button type="button" onClick={onSelect} className="truncate text-left text-[13.5px] italic text-[#55432f]">{seat.investigatorId ? INVESTIGATORS[seat.investigatorId].name : 'Random investigator'}</button>
+          {seat.investigatorId && <button type="button" onClick={() => onChange({ investigatorId: null })} title="Draw at random instead" aria-label="Random investigator" className="flex h-[21px] w-[24px] flex-none items-center justify-center rounded-[2px] border border-[#241b13]/50 hover:bg-white/50"><Dices size={13} /></button>}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export function RoomLobby({ controller: c, initialArchive = false }: { controller: GameControllerViewModel; initialArchive?: boolean }) {
+  const online = c.mode === 'online_host' || c.mode === 'online_guest';
+  // A room the player was called to, but has not joined, opens ready to join.
+  const [wantsOnline, setWantsOnline] = useState(c.mode === null && c.pendingInviteRoomCode !== null);
+  const mode: LobbyMode = online || wantsOnline ? 'online' : c.mode === 'local' ? 'local' : 'solo';
+  const [archive, setArchive] = useState(initialArchive);
+  const github = useGithubSubmit(c.telemetry);
+  const [seat, setSeat] = useState(0);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [importError, setImportError] = useState<string | null>(null);
+
+  const lobby = c.lobby;
+  const isHost = c.mode !== 'online_guest';
+  const difficulty = lobby?.difficulty ?? 'standard';
+  const count = lobby?.targetPlayerCount ?? 2;
+  const seatIndex = Math.min(seat, c.localSeats.length - 1);
+  const players = online ? lobby?.players ?? [] : [];
+
+  const chooseMode = (next: LobbyMode) => {
+    setNotice(null);
+    setWantsOnline(next === 'online');
+    if (next === 'local') c.openLocalLobby({ difficulty, targetPlayerCount: count });
+    if (next === 'solo') c.openSoloLobby({ difficulty, targetPlayerCount: count });
+  };
+  const patchSeat = (index: number, patch: Partial<LocalSeatDraft>) => c.setLocalSeats(c.localSeats.map((s, i) => (i === index ? { ...s, ...patch } : patch.investigatorId && s.investigatorId === patch.investigatorId ? { ...s, investigatorId: null } : s)));
+  const assign = (id: InvestigatorId) => {
+    patchSeat(seatIndex, { investigatorId: id });
+    // Move on to the next seat still waiting for an investigator.
+    const open = c.localSeats.findIndex((s, i) => i !== seatIndex && s.investigatorId === null);
+    if (open >= 0) setSeat(open);
+  };
+  const claimOf = (id: InvestigatorId): CardClaim | null => {
+    if (mode === 'online') {
+      const p = players.find((x) => x.selectedInvestigatorId === id);
+      if (!p) return null;
+      const mine = p.playerId === c.localPlayerId;
+      return { mine, locked: !mine, label: mine ? 'Your investigator' : `Taken by ${p.name}` };
+    }
+    const i = c.localSeats.findIndex((s) => s.investigatorId === id);
+    return i < 0 ? null : { mine: true, locked: false, label: `Seat ${i + 1}, ${c.localSeats[i]!.name}` };
+  };
+  const launch = () => {
+    const result = c.startGame();
+    setNotice(result.ok ? null : result.reason);
+    c.clearError();
+  };
+  const importFile = async (file: File) => {
+    const result = c.importSave(await file.text());
+    setImportError(result.ok ? null : result.error);
+    if (!result.ok) c.clearError();
+  };
+
+  const waitingOn = players.filter((p) => !p.isHost && !p.ready).map((p) => p.name);
+  const status = mode !== 'online' ? 'Seats without a choice draw one at random.'
+    : !online ? 'Host a room, or join one by its code.'
+      : !lobby ? 'Reaching for the host.'
+        : players.length < 2 ? 'An online room needs at least 2 players.'
+          : waitingOn.length ? `Waiting on ${waitingOn.join(' and ')}.` : isHost ? 'All hands are ready.' : 'Ready. The host will launch.';
+  const canLaunch = mode !== 'online' || (online && isHost && players.length >= 2 && waitingOn.length === 0);
+
+  return (
+    <main className="oak relative flex h-screen w-full flex-col overflow-hidden">
+      <header className="iron flex h-[80px] flex-none items-center gap-4 px-6">
+        <ElderCrestSvg size={58} />
+        <div><h1 className="brass-text font-display text-[27px] font-bold leading-none tracking-[.03em]">Gather the Expedition</h1><p className="mt-1 text-[15.500px] italic leading-none text-[#cdb98c]">Elder Seals, The Four Thresholds of Maine</p></div>
+        <button type="button" onClick={() => setArchive(true)} className="brass-btn ml-auto flex h-9 items-center gap-2 px-3.5 text-[14.5px] font-semibold"><LibraryBig size={16} />Study Archive{c.telemetry.archive.length > 0 && <span className="num rounded-[2px] bg-[#d9b563] px-1.5 text-[12.5px] font-semibold text-[#221706]" data-archive-count title="Expeditions on file">{c.telemetry.archive.length}</span>}</button>
+        <button type="button" onClick={c.lockWard} className="brass-btn h-9 px-3.5 text-[14.5px] font-semibold">Lock Ward</button>
+      </header>
+      <div className="brass-rail flex-none" />
+      {c.mirroredSnapshot && c.mirroredSnapshot.state.outcome.status === 'ongoing' && <RecoveryBar controller={c} />}
+      <div className="grid min-h-0 flex-1 grid-cols-[292px_1fr_292px] gap-4 p-4 narrow:grid-cols-[264px_1fr_264px] narrow:gap-3 short:p-3">
+        <section className="iron scroll-brass flex min-h-0 flex-col gap-3.5 overflow-y-auto rounded-[4px] p-4 short:gap-2.5 short:p-3" style={{ boxShadow: 'inset 0 0 0 1.500px #8d6d30' }}>
+          <div><H>How you will play</H>
+            <div className="space-y-1.5" role="radiogroup" aria-label="Mode">{MODES.map((m) => <button key={m.id} type="button" role="radio" aria-checked={mode === m.id} data-mode={m.id} onClick={() => { if (m.id !== mode) chooseMode(m.id); }} className={`brass-btn block w-full px-3 py-1.5 text-left ${mode === m.id ? 'is-on' : ''}`}><span className="block text-[15.500px] font-semibold leading-tight">{m.label}</span><span className="block text-[13.500px] leading-tight opacity-80">{m.note}</span></button>)}</div>
+          </div>
+          {mode === 'online' ? <RoomPanel controller={c} onNotice={setNotice} /> : (
+            <div><H>Investigators in play</H>
+              <div className="flex gap-1.5" role="radiogroup" aria-label="Investigators in play">{([2, 3, 4] as const satisfies readonly PlayerCount[]).map((n) => <button key={n} type="button" role="radio" aria-checked={count === n} aria-label={`${n} Investigators`} data-party={n} onClick={() => (mode === 'solo' ? c.setSoloPartyCount(n) : c.updateLobbySettings({ targetPlayerCount: n }))} className={`brass-btn num h-9 flex-1 text-[17px] font-semibold ${count === n ? 'is-on' : ''}`}>{n}</button>)}</div>
+            </div>
+          )}
+          <div><H>Difficulty{!isHost && <span className="ml-1.5 text-[13px] font-normal text-[#cdb98c]">set by the host</span>}</H>
+            <div className="space-y-1.5" role="radiogroup" aria-label="Difficulty">{Object.values(DIFFICULTIES).map((d) => <button key={d.id} type="button" role="radio" aria-checked={difficulty === d.id} disabled={!isHost} onClick={() => c.updateLobbySettings({ difficulty: d.id })} className={`brass-btn block w-full px-3 py-1.5 text-left ${difficulty === d.id ? 'is-on' : ''}`}><span className="flex justify-between text-[15.500px] font-semibold leading-tight">{d.label}<span className="num text-[13px]">{d.totalClueCards} Clues</span></span><span className="mt-0.5 block text-[13px] leading-[15px] opacity-85">{d.description}</span></button>)}</div>
+          </div>
+        </section>
+        <section className="grid min-h-0 grid-cols-4 grid-rows-2 gap-3" aria-label="Investigators">
+          {INVESTIGATOR_IDS.map((id) => <InvestigatorCard key={id} id={id} claim={claimOf(id)} idleLabel={mode === 'online' ? (lobby && online ? 'Choose' : null) : `Give to Seat ${seatIndex + 1}`} onChoose={() => (mode === 'online' ? c.updateLocalPlayer({ selectedInvestigatorId: id }) : assign(id))} />)}
+          <div className="flex flex-col items-center justify-center gap-2 rounded-[4px] p-4 text-center" style={{ boxShadow: 'inset 0 0 0 1.500px rgb(217 181 99 / .45)', background: 'rgb(12 8 4 / .4)' }}>
+            <label className="brass-btn flex cursor-pointer items-center gap-2 px-3 py-2 text-[14.500px] font-semibold"><FileUp size={16} />Import JSON Save<input type="file" accept="application/json,.json" className="sr-only" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void importFile(f); }} /></label>
+            {importError ? <p role="alert" className="text-[14px] font-medium leading-snug text-[#ffb3a8]">{importError}</p> : <p className="text-[14px] italic leading-snug text-[#dcc899]">Resume an expedition from a saved file.</p>}
+          </div>
+        </section>
+        <section className="iron flex min-h-0 flex-col rounded-[4px] p-4 short:p-3" style={{ boxShadow: 'inset 0 0 0 1.500px #8d6d30' }}>
+          <div className="flex items-start justify-between gap-2"><H>Seated party</H>{mode !== 'online' && <button type="button" onClick={c.randomizeLocalSeats} title="Deal a fresh team to every seat" className="brass-btn mb-2 flex h-[27px] items-center gap-1.5 whitespace-nowrap px-2 text-[13px] font-semibold"><Shuffle size={13} className="narrow:hidden" />Randomize Party</button>}</div>
+          <div className="scroll-brass -m-1 min-h-0 flex-1 space-y-2.5 overflow-y-auto p-1 short:space-y-2">
+            {mode === 'online'
+              ? players.map((p) => <PlayerRow key={p.playerId} player={p} isMe={p.playerId === c.localPlayerId} controller={c} />)
+              : c.localSeats.map((s, i) => <SeatRow key={i} seat={s} index={i} selected={i === seatIndex} onSelect={() => setSeat(i)} onChange={(patch) => patchSeat(i, patch)} />)}
+            {mode === 'online' && Array.from({ length: Math.max(0, 4 - players.length) }, (_, i) => <div key={i} className="flex h-[66px] items-center justify-center gap-2 rounded-[3px] border border-dashed border-[#8d6d30] text-[14px] italic text-[#cdb98c]"><Users size={15} />Empty seat</div>)}
+          </div>
+          <p className="my-2.5 text-center short:my-2 text-[14.500px] italic leading-snug" style={{ color: notice ? '#ffb3a8' : '#e6d3a4' }} role="status">{notice ?? status}</p>
+          <button type="button" disabled={!canLaunch} onClick={launch} className="gilt-btn h-[56px] flex-none font-display short:h-[50px] text-[18px] font-bold">{mode === 'online' && !isHost ? 'Host Launches' : 'Launch Expedition'}</button>
+        </section>
+      </div>
+      {c.lastError && c.lastError !== c.roomStatus.errorMessage && <ErrorToast message={c.lastError} onDismiss={c.clearError} bottom={28} />}
+      {archive && <ArchiveModal telemetry={c.telemetry} github={github} onClose={() => setArchive(false)} />}
+    </main>
+  );
+}
