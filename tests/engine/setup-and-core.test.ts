@@ -11,8 +11,6 @@ import {
   computeDistancesToOpenGates,
   createGame,
   DIFFICULTIES,
-  FIXTURE_TRACES,
-  GAME_FIXTURES,
   getBlockedReasons,
   getLegalActions,
   getShoggothNextSteps,
@@ -23,6 +21,7 @@ import {
   TOWN_IDS,
   validateAction,
 } from '../../src/engine';
+import { FIXTURE_TRACES, GAME_FIXTURES } from '../../src/engine/fixtures';
 import type { Difficulty, PlayerCount } from '../../src/engine';
 import {
   arrangeCards,
