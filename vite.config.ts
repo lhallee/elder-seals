@@ -29,4 +29,39 @@ function elderSealFaviconPlugin(): Plugin {
 export default defineConfig({
   plugins: [react(), tailwindcss(), elderSealFaviconPlugin()],
   base: './',
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (!id.includes('node_modules')) return undefined;
+          if (
+            id.includes('/react/') ||
+            id.includes('\\react\\') ||
+            id.includes('/react-dom/') ||
+            id.includes('\\react-dom\\') ||
+            id.includes('/scheduler/') ||
+            id.includes('\\scheduler\\')
+          ) {
+            return 'vendor-react';
+          }
+          if (
+            id.includes('/peerjs/') ||
+            id.includes('\\peerjs\\') ||
+            id.includes('/webrtc-adapter/') ||
+            id.includes('\\webrtc-adapter\\') ||
+            id.includes('/js-binarypack/') ||
+            id.includes('\\js-binarypack\\') ||
+            id.includes('/eventemitter3/') ||
+            id.includes('\\eventemitter3\\')
+          ) {
+            return 'vendor-peerjs';
+          }
+          if (id.includes('/lucide-react/') || id.includes('\\lucide-react\\')) {
+            return 'vendor-icons';
+          }
+          return undefined;
+        },
+      },
+    },
+  },
 });
