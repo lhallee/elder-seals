@@ -25,8 +25,8 @@ No game server, account, or token is required. Anyone who unlocks the Ward Gate 
 
 ### 4. Bot Investigators, Watch Bots & AI Strategy Coach
 - **Bot Teammates & Watch All-Bot Matches:** In Solo, Local, or Online Host lobbies, toggle any seat between **Human** and **Bot** (or click **+ Add Bot** in Online rooms to pair friends with AI teammates), or launch **Watch Bots** to spectate a live 2-4 Bot expedition with Event Theater, low-poly combat callouts, and live Win Prob %. Mid-game, the Host or Keeper can assign a Bot to any open or away seat, and the Bot yields automatically the instant a returning player rejoins or claims the seat.
-- **Winnable Deals Only (Default ON):** Enabled by default in the lobby (`winnableDealsOnly`), combining a curated bank of RL-verified winning deals (`public/ai/winnable_seeds.json`) with a deterministic fair-start screener while keeping 100% honest RNG once play begins. Toggle it off for completely unscreened raw RNG.
-- **Toggleable AI Strategy Coach (Default OFF):** Turn on **AI Strategy Coach** in the Lobby, Session Menu, or Phone Menu to lazy-load the compact `2.67 MB` quantized policy (`public/ai/coach_weights.bin`, **0 KB** fetched while off and no Bots are seated). Runs pure-TypeScript CPU inference in under 5 ms to display calibrated **Win Prob %**, top-3 legal move suggestions with plain-English explanations, and 1-tap **Apply**.
+- **Winnable Deals Only (Default ON):** Enabled by default in the lobby (`winnableDealsOnly`), combining a curated bank of **2,700 RL-verified winning deals** (`300` per bucket across all `9/9` Difficulty x Player Count combinations in `public/ai/winnable_seeds.json`) with a deterministic fair-start screener while keeping 100% honest RNG once play begins. Toggle it off for completely unscreened raw RNG.
+- **Toggleable AI Strategy Coach (Default OFF):** Turn on **AI Strategy Coach** in the Lobby, Session Menu, or Phone Menu to lazy-load the compact `2.88 MB` GH200-trained quantized policy (`public/ai/coach_weights.bin`, trained over `179.3M` steps / `2.51M` games, `ECE = 0.0106`; **0 KB** fetched while off and no Bots are seated). Runs pure-TypeScript CPU inference in under 5 ms to display calibrated **Win Prob %**, top-3 legal move suggestions with plain-English explanations, and 1-tap **Apply**.
 
 ### 5. Automatic Phone & Tablet UI
 On narrow viewports (below `900px` width, portrait or landscape), Elder Seals automatically switches to a thumb-friendly mobile layout with zero manual toggles: a compact top status bar, a fixed-height top Game Stage (zero map shift across phases), GPU-composited touch pan and pinch-to-zoom map controls (`+`, `-`, `Fit`, `Me`), long-press WebRTC map pings, and expandable bottom drawers for **Hand**, **Team & Seals**, and **Tools**. When a phone browser sleeps or switches apps during an online game, waking it back up automatically checks peer health and resyncs state from the host.
@@ -99,9 +99,9 @@ ELDER_SEALS_WARD_PASS="<team-passphrase>" node tests/e2e/browser-e2e.mjs
 
 ---
 
-## RL Simulator, PPO Training & Weight Export (`rl/`)
+## RL Simulator, PPO Training, Strategy Report & Weight Export (`rl/`)
 
-The `rl/` directory holds a bit-exact Numba-accelerated Python port of `src/engine/` (`rl/sim/`), a masked action-embedding ResMLP Pointer policy (`rl/model/policy.py`), a CUDA BF16 vectorized PPO trainer (`rl/train/train_ppo.py`), held-out evaluator (`rl/eval/evaluate.py`), FP16/FP32 browser exporter (`rl/export/export_web_weights.py`), and proven-winnable seed generator (`rl/export/generate_winnable_seeds.py`). Training checkpoints stay gitignored under `rl/checkpoints/`; exported browser artifacts live under `public/ai/`.
+The `rl/` directory holds a bit-exact Numba-accelerated Python port of `src/engine/` (`rl/sim/`), a masked action-embedding ResMLP Pointer policy (`rl/model/policy.py`, `1.39M` params), a CUDA BF16 vectorized PPO trainer (`rl/train/train_ppo.py`), held-out evaluator (`rl/eval/evaluate.py`), FP16/FP32 browser exporter (`rl/export/export_web_weights.py`), proven-winnable seed generator (`rl/export/generate_winnable_seeds.py`), and the full 1-hour GH200 analysis report with 6 publication-grade 300-dpi figures ([rl/analysis/STRATEGY_REPORT.md](rl/analysis/STRATEGY_REPORT.md)). Training checkpoints stay gitignored under `rl/checkpoints/`; exported browser artifacts live under `public/ai/`.
 
 ```bash
 python rl/scripts/verify_parity.py

@@ -5,9 +5,9 @@
   "dtype": "mixed_fp16_2d_fp32_1d",
   "endianness": "little",
   "total_params": 1391918,
-  "binary_bytes": 2798944,
-  "sha256": "5947b4e1e4fa6d8fb11532a266f2dc6a214ffaf6e5e3db44145fe8ec01fe4507",
-  "masked_logit_fill": -1000000000,
+  "binary_bytes": 3015352,
+  "sha256": "35530c169fd24b763ae43a38124cefb391e3effcebe57de3305758c170ae055d",
+  "masked_logit_fill": -1000000000.0,
   "loc_to_town": [
     0,
     0,
@@ -68,7 +68,7 @@
     "num_res_blocks": 4,
     "d_pointer": 128,
     "d_value_hidden": 128,
-    "layer_norm_eps": 0.00001
+    "layer_norm_eps": 1e-05
   },
   "canonical_ids": {
     "roles": [
@@ -196,40 +196,141 @@
     ]
   },
   "training_meta": {
-    "global_step": 9830400,
-    "update": 300,
+    "global_step": 167116800,
+    "update": 1275,
     "val_metrics": {
-      "count": 192,
-      "win_rate": 0.026,
+      "count": 432,
+      "win_rate": 0.2083,
       "win_rate_by_difficulty": {
-        "expert": 0,
-        "introductory": 0.0469,
-        "standard": 0.0312
+        "expert": 0.1111,
+        "introductory": 0.2847,
+        "standard": 0.2292
       },
       "win_rate_by_players": {
-        "2p": 0.0366,
-        "3p": 0.0308,
-        "4p": 0
+        "2p": 0.2308,
+        "3p": 0.2349,
+        "4p": 0.1404
       },
-      "avg_gates_sealed": 0.984,
-      "avg_turns": 14.5,
+      "avg_gates_sealed": 1.972,
+      "avg_turns": 14.68,
       "loss_reason_breakdown": {
-        "cthulhu_awakened": 0.4599,
-        "no_cultists_in_supply": 0.2353,
-        "player_deck_exhausted": 0.107,
-        "all_investigators_insane": 0.1979
+        "cthulhu_awakened": 0.3772,
+        "no_cultists_in_supply": 0.3684,
+        "no_shoggoths_in_supply": 0.0029,
+        "player_deck_exhausted": 0.0614,
+        "all_investigators_insane": 0.1901
       },
-      "win_prob_brier": 0.0263
+      "win_prob_brier": 0.1541
     }
   },
   "tensors": [
+    {
+      "name": "role_emb.weight",
+      "shape": [
+        8,
+        16
+      ],
+      "dtype": "float32",
+      "byte_offset": 0,
+      "byte_length": 512
+    },
+    {
+      "name": "loc_emb.weight",
+      "shape": [
+        25,
+        24
+      ],
+      "dtype": "float32",
+      "byte_offset": 512,
+      "byte_length": 2400
+    },
+    {
+      "name": "town_emb.weight",
+      "shape": [
+        5,
+        12
+      ],
+      "dtype": "float32",
+      "byte_offset": 2912,
+      "byte_length": 240
+    },
+    {
+      "name": "old_one_emb.weight",
+      "shape": [
+        13,
+        16
+      ],
+      "dtype": "float32",
+      "byte_offset": 3152,
+      "byte_length": 832
+    },
+    {
+      "name": "relic_emb.weight",
+      "shape": [
+        13,
+        16
+      ],
+      "dtype": "float32",
+      "byte_offset": 3984,
+      "byte_length": 832
+    },
+    {
+      "name": "difficulty_emb.weight",
+      "shape": [
+        3,
+        8
+      ],
+      "dtype": "float32",
+      "byte_offset": 4816,
+      "byte_length": 96
+    },
+    {
+      "name": "player_count_emb.weight",
+      "shape": [
+        3,
+        8
+      ],
+      "dtype": "float32",
+      "byte_offset": 4912,
+      "byte_length": 96
+    },
+    {
+      "name": "phase_emb.weight",
+      "shape": [
+        16,
+        16
+      ],
+      "dtype": "float32",
+      "byte_offset": 5008,
+      "byte_length": 1024
+    },
+    {
+      "name": "action_type_emb.weight",
+      "shape": [
+        28,
+        24
+      ],
+      "dtype": "float32",
+      "byte_offset": 6032,
+      "byte_length": 2688
+    },
+    {
+      "name": "rel_player_emb.weight",
+      "shape": [
+        5,
+        8
+      ],
+      "dtype": "float32",
+      "byte_offset": 8720,
+      "byte_length": 160
+    },
     {
       "name": "state_in_proj.bias",
       "shape": [
         256
       ],
       "dtype": "float32",
-      "byte_offset": 0,
+      "byte_offset": 8880,
       "byte_length": 1024
     },
     {
@@ -238,7 +339,7 @@
         256
       ],
       "dtype": "float32",
-      "byte_offset": 1024,
+      "byte_offset": 9904,
       "byte_length": 1024
     },
     {
@@ -247,7 +348,7 @@
         256
       ],
       "dtype": "float32",
-      "byte_offset": 2048,
+      "byte_offset": 10928,
       "byte_length": 1024
     },
     {
@@ -256,7 +357,7 @@
         256
       ],
       "dtype": "float32",
-      "byte_offset": 3072,
+      "byte_offset": 11952,
       "byte_length": 1024
     },
     {
@@ -265,7 +366,7 @@
         256
       ],
       "dtype": "float32",
-      "byte_offset": 4096,
+      "byte_offset": 12976,
       "byte_length": 1024
     },
     {
@@ -274,7 +375,7 @@
         512
       ],
       "dtype": "float32",
-      "byte_offset": 5120,
+      "byte_offset": 14000,
       "byte_length": 2048
     },
     {
@@ -283,7 +384,7 @@
         256
       ],
       "dtype": "float32",
-      "byte_offset": 7168,
+      "byte_offset": 16048,
       "byte_length": 1024
     },
     {
@@ -292,7 +393,7 @@
         256
       ],
       "dtype": "float32",
-      "byte_offset": 8192,
+      "byte_offset": 17072,
       "byte_length": 1024
     },
     {
@@ -301,7 +402,7 @@
         256
       ],
       "dtype": "float32",
-      "byte_offset": 9216,
+      "byte_offset": 18096,
       "byte_length": 1024
     },
     {
@@ -310,7 +411,7 @@
         512
       ],
       "dtype": "float32",
-      "byte_offset": 10240,
+      "byte_offset": 19120,
       "byte_length": 2048
     },
     {
@@ -319,7 +420,7 @@
         256
       ],
       "dtype": "float32",
-      "byte_offset": 12288,
+      "byte_offset": 21168,
       "byte_length": 1024
     },
     {
@@ -328,7 +429,7 @@
         256
       ],
       "dtype": "float32",
-      "byte_offset": 13312,
+      "byte_offset": 22192,
       "byte_length": 1024
     },
     {
@@ -337,7 +438,7 @@
         256
       ],
       "dtype": "float32",
-      "byte_offset": 14336,
+      "byte_offset": 23216,
       "byte_length": 1024
     },
     {
@@ -346,7 +447,7 @@
         512
       ],
       "dtype": "float32",
-      "byte_offset": 15360,
+      "byte_offset": 24240,
       "byte_length": 2048
     },
     {
@@ -355,7 +456,7 @@
         256
       ],
       "dtype": "float32",
-      "byte_offset": 17408,
+      "byte_offset": 26288,
       "byte_length": 1024
     },
     {
@@ -364,7 +465,7 @@
         256
       ],
       "dtype": "float32",
-      "byte_offset": 18432,
+      "byte_offset": 27312,
       "byte_length": 1024
     },
     {
@@ -373,7 +474,7 @@
         256
       ],
       "dtype": "float32",
-      "byte_offset": 19456,
+      "byte_offset": 28336,
       "byte_length": 1024
     },
     {
@@ -382,7 +483,7 @@
         512
       ],
       "dtype": "float32",
-      "byte_offset": 20480,
+      "byte_offset": 29360,
       "byte_length": 2048
     },
     {
@@ -391,7 +492,7 @@
         256
       ],
       "dtype": "float32",
-      "byte_offset": 22528,
+      "byte_offset": 31408,
       "byte_length": 1024
     },
     {
@@ -400,7 +501,7 @@
         256
       ],
       "dtype": "float32",
-      "byte_offset": 23552,
+      "byte_offset": 32432,
       "byte_length": 1024
     },
     {
@@ -409,7 +510,7 @@
         256
       ],
       "dtype": "float32",
-      "byte_offset": 24576,
+      "byte_offset": 33456,
       "byte_length": 1024
     },
     {
@@ -418,7 +519,7 @@
         128
       ],
       "dtype": "float32",
-      "byte_offset": 25600,
+      "byte_offset": 34480,
       "byte_length": 512
     },
     {
@@ -427,7 +528,7 @@
         1
       ],
       "dtype": "float32",
-      "byte_offset": 26112,
+      "byte_offset": 34992,
       "byte_length": 4
     },
     {
@@ -436,8 +537,18 @@
         1
       ],
       "dtype": "float32",
-      "byte_offset": 26116,
+      "byte_offset": 34996,
       "byte_length": 4
+    },
+    {
+      "name": "action_fc1.weight",
+      "shape": [
+        256,
+        158
+      ],
+      "dtype": "float32",
+      "byte_offset": 35000,
+      "byte_length": 161792
     },
     {
       "name": "action_fc1.bias",
@@ -445,7 +556,7 @@
         256
       ],
       "dtype": "float32",
-      "byte_offset": 26120,
+      "byte_offset": 196792,
       "byte_length": 1024
     },
     {
@@ -454,7 +565,7 @@
         256
       ],
       "dtype": "float32",
-      "byte_offset": 27144,
+      "byte_offset": 197816,
       "byte_length": 1024
     },
     {
@@ -463,8 +574,18 @@
         256
       ],
       "dtype": "float32",
-      "byte_offset": 28168,
+      "byte_offset": 198840,
       "byte_length": 1024
+    },
+    {
+      "name": "action_fc2.weight",
+      "shape": [
+        128,
+        256
+      ],
+      "dtype": "float32",
+      "byte_offset": 199864,
+      "byte_length": 131072
     },
     {
       "name": "action_fc2.bias",
@@ -472,8 +593,18 @@
         128
       ],
       "dtype": "float32",
-      "byte_offset": 29192,
+      "byte_offset": 330936,
       "byte_length": 512
+    },
+    {
+      "name": "pointer_query.weight",
+      "shape": [
+        128,
+        256
+      ],
+      "dtype": "float32",
+      "byte_offset": 331448,
+      "byte_length": 131072
     },
     {
       "name": "pointer_query.bias",
@@ -481,108 +612,8 @@
         128
       ],
       "dtype": "float32",
-      "byte_offset": 29704,
+      "byte_offset": 462520,
       "byte_length": 512
-    },
-    {
-      "name": "role_emb.weight",
-      "shape": [
-        8,
-        16
-      ],
-      "dtype": "float16",
-      "byte_offset": 30216,
-      "byte_length": 256
-    },
-    {
-      "name": "loc_emb.weight",
-      "shape": [
-        25,
-        24
-      ],
-      "dtype": "float16",
-      "byte_offset": 30472,
-      "byte_length": 1200
-    },
-    {
-      "name": "town_emb.weight",
-      "shape": [
-        5,
-        12
-      ],
-      "dtype": "float16",
-      "byte_offset": 31672,
-      "byte_length": 120
-    },
-    {
-      "name": "old_one_emb.weight",
-      "shape": [
-        13,
-        16
-      ],
-      "dtype": "float16",
-      "byte_offset": 31792,
-      "byte_length": 416
-    },
-    {
-      "name": "relic_emb.weight",
-      "shape": [
-        13,
-        16
-      ],
-      "dtype": "float16",
-      "byte_offset": 32208,
-      "byte_length": 416
-    },
-    {
-      "name": "difficulty_emb.weight",
-      "shape": [
-        3,
-        8
-      ],
-      "dtype": "float16",
-      "byte_offset": 32624,
-      "byte_length": 48
-    },
-    {
-      "name": "player_count_emb.weight",
-      "shape": [
-        3,
-        8
-      ],
-      "dtype": "float16",
-      "byte_offset": 32672,
-      "byte_length": 48
-    },
-    {
-      "name": "phase_emb.weight",
-      "shape": [
-        16,
-        16
-      ],
-      "dtype": "float16",
-      "byte_offset": 32720,
-      "byte_length": 512
-    },
-    {
-      "name": "action_type_emb.weight",
-      "shape": [
-        28,
-        24
-      ],
-      "dtype": "float16",
-      "byte_offset": 33232,
-      "byte_length": 1344
-    },
-    {
-      "name": "rel_player_emb.weight",
-      "shape": [
-        5,
-        8
-      ],
-      "dtype": "float16",
-      "byte_offset": 34576,
-      "byte_length": 80
     },
     {
       "name": "state_in_proj.weight",
@@ -591,7 +622,7 @@
         760
       ],
       "dtype": "float16",
-      "byte_offset": 34656,
+      "byte_offset": 463032,
       "byte_length": 389120
     },
     {
@@ -601,7 +632,7 @@
         256
       ],
       "dtype": "float16",
-      "byte_offset": 423776,
+      "byte_offset": 852152,
       "byte_length": 262144
     },
     {
@@ -611,7 +642,7 @@
         512
       ],
       "dtype": "float16",
-      "byte_offset": 685920,
+      "byte_offset": 1114296,
       "byte_length": 262144
     },
     {
@@ -621,7 +652,7 @@
         256
       ],
       "dtype": "float16",
-      "byte_offset": 948064,
+      "byte_offset": 1376440,
       "byte_length": 262144
     },
     {
@@ -631,7 +662,7 @@
         512
       ],
       "dtype": "float16",
-      "byte_offset": 1210208,
+      "byte_offset": 1638584,
       "byte_length": 262144
     },
     {
@@ -641,7 +672,7 @@
         256
       ],
       "dtype": "float16",
-      "byte_offset": 1472352,
+      "byte_offset": 1900728,
       "byte_length": 262144
     },
     {
@@ -651,7 +682,7 @@
         512
       ],
       "dtype": "float16",
-      "byte_offset": 1734496,
+      "byte_offset": 2162872,
       "byte_length": 262144
     },
     {
@@ -661,7 +692,7 @@
         256
       ],
       "dtype": "float16",
-      "byte_offset": 1996640,
+      "byte_offset": 2425016,
       "byte_length": 262144
     },
     {
@@ -671,7 +702,7 @@
         512
       ],
       "dtype": "float16",
-      "byte_offset": 2258784,
+      "byte_offset": 2687160,
       "byte_length": 262144
     },
     {
@@ -681,7 +712,7 @@
         256
       ],
       "dtype": "float16",
-      "byte_offset": 2520928,
+      "byte_offset": 2949304,
       "byte_length": 65536
     },
     {
@@ -691,7 +722,7 @@
         128
       ],
       "dtype": "float16",
-      "byte_offset": 2586464,
+      "byte_offset": 3014840,
       "byte_length": 256
     },
     {
@@ -701,38 +732,8 @@
         128
       ],
       "dtype": "float16",
-      "byte_offset": 2586720,
+      "byte_offset": 3015096,
       "byte_length": 256
-    },
-    {
-      "name": "action_fc1.weight",
-      "shape": [
-        256,
-        158
-      ],
-      "dtype": "float16",
-      "byte_offset": 2586976,
-      "byte_length": 80896
-    },
-    {
-      "name": "action_fc2.weight",
-      "shape": [
-        128,
-        256
-      ],
-      "dtype": "float16",
-      "byte_offset": 2667872,
-      "byte_length": 65536
-    },
-    {
-      "name": "pointer_query.weight",
-      "shape": [
-        128,
-        256
-      ],
-      "dtype": "float16",
-      "byte_offset": 2733408,
-      "byte_length": 65536
     }
   ]
 }

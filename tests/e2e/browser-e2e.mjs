@@ -707,8 +707,20 @@ async function main() {
       });
       summary.eventTheaterVerified = true;
 
+      // Resolve any post-draw prompt (e.g., hand limit or Dread Rising) before opening Deck Ledger
+      for (let i = 0; i < 8; i += 1) {
+        const resolved = await resolveAnyPendingPrompt(soloPage);
+        if (!resolved) break;
+        await sleep(100);
+        await soloPage.eval(() => {
+          const skip = [...document.querySelectorAll('button')].find((b) => /Skip All/i.test(b.textContent ?? ''));
+          if (skip) skip.click();
+        });
+        await sleep(80);
+      }
+
       // Deck Ledger dual-tab check
-      await soloPage.clickButtonByText('Discard');
+      await soloPage.clickSelector('[data-open-discard]');
       await soloPage.waitFor(
         () => /Summoning Waves/i.test(document.querySelector('[role="dialog"]')?.textContent ?? ''),
         { label: 'Dual-Tab Deck Ledger' },
