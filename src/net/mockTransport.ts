@@ -25,6 +25,7 @@ import {
   serializeNetMessage,
   type BoardPingMessage,
   type ConnectionStatus,
+  type GmCommand,
   type LobbyState,
   type NetMessage,
   type ParticipantRole,
@@ -118,6 +119,7 @@ export interface MockHostOptions {
   readonly difficulty?: Difficulty;
   readonly targetPlayerCount?: PlayerCount;
   readonly allowUndo?: boolean;
+  readonly expectedGmHash?: string;
   readonly storage?: StorageLike | null;
   readonly now?: () => number;
 }
@@ -157,6 +159,7 @@ export class MockHostTransport implements GameTransport {
       difficulty: options.difficulty,
       targetPlayerCount: options.targetPlayerCount,
       allowUndo: options.allowUndo,
+      expectedGmHash: options.expectedGmHash,
       now: this.now,
     });
 
@@ -229,6 +232,25 @@ export class MockHostTransport implements GameTransport {
         this.broadcast(result.broadcastLobby);
         this.emitter.emit('connectionChanged', this.getConnectionInfo());
         this.emitter.emit('lobbyChanged', result.broadcastLobby.lobby);
+        break;
+      }
+      case 'GM_COMMAND_REQUEST': {
+        const result = this.authority.handleGmCommand(msg);
+        if (!result.ok) {
+          this.bus.sendToGuest(this.roomCode, fromPeerId, result.error);
+          return;
+        }
+        this.broadcast(result.broadcastLobby);
+        this.emitter.emit('connectionChanged', this.getConnectionInfo());
+        this.emitter.emit('lobbyChanged', result.broadcastLobby.lobby);
+        if (result.hostMigrationNotice) {
+          this.broadcast(result.hostMigrationNotice);
+          this.emitter.emit('hostMigrated', {
+            newRoomCode: result.hostMigrationNotice.newRoomCode,
+            newHostPlayerId: result.hostMigrationNotice.newHostPlayerId,
+            stateSeq: result.hostMigrationNotice.stateSeq,
+          });
+        }
         break;
       }
       case 'LOBBY_UPDATE_REQUEST': {
@@ -506,6 +528,31 @@ export class MockHostTransport implements GameTransport {
     this.broadcast(res.broadcastLobby);
     this.emitter.emit('connectionChanged', this.getConnectionInfo());
     this.emitter.emit('lobbyChanged', res.broadcastLobby.lobby);
+  }
+
+  sendGmCommand(gmHashProof: string, command: GmCommand): void {
+    const res = this.authority.handleGmCommand({
+      protocolVersion: PROTOCOL_VERSION,
+      type: 'GM_COMMAND_REQUEST',
+      playerId: this.localPlayerId,
+      gmHashProof,
+      command,
+    });
+    if (!res.ok) {
+      this.emitter.emit('error', { code: res.error.code, message: res.error.message });
+      return;
+    }
+    this.broadcast(res.broadcastLobby);
+    this.emitter.emit('connectionChanged', this.getConnectionInfo());
+    this.emitter.emit('lobbyChanged', res.broadcastLobby.lobby);
+    if (res.hostMigrationNotice) {
+      this.broadcast(res.hostMigrationNotice);
+      this.emitter.emit('hostMigrated', {
+        newRoomCode: res.hostMigrationNotice.newRoomCode,
+        newHostPlayerId: res.hostMigrationNotice.newHostPlayerId,
+        stateSeq: res.hostMigrationNotice.stateSeq,
+      });
+    }
   }
 
   startGame(options?: { readonly seed?: number; readonly force?: boolean }):
@@ -924,6 +971,14 @@ export class MockGuestTransport implements GameTransport {
         this.emitter.emit('connectionChanged', this.getConnectionInfo());
         break;
       }
+      case 'HOST_MIGRATION_NOTICE': {
+        this.emitter.emit('hostMigrated', {
+          newRoomCode: msg.newRoomCode,
+          newHostPlayerId: msg.newHostPlayerId,
+          stateSeq: msg.stateSeq,
+        });
+        break;
+      }
       case 'ERROR_NOTICE': {
         this.errorMessage = msg.message;
         this.emitter.emit('error', { code: msg.code, message: msg.message });
@@ -1039,6 +1094,16 @@ export class MockGuestTransport implements GameTransport {
       playerId: this.localPlayerId,
       investigatorId,
       mode: 'release_seat',
+    });
+  }
+
+  sendGmCommand(gmHashProof: string, command: GmCommand): void {
+    this.bus.sendToHost(this.roomCode, this.peerId, {
+      protocolVersion: PROTOCOL_VERSION,
+      type: 'GM_COMMAND_REQUEST',
+      playerId: this.localPlayerId,
+      gmHashProof,
+      command,
     });
   }
 

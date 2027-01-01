@@ -29,6 +29,7 @@ import {
   type ActionRejectionCode,
   type BoardPingMessage,
   type ConnectionStatus,
+  type GmCommand,
   type LobbyState,
   type NetMessage,
   type ParticipantRole,
@@ -120,6 +121,7 @@ export interface PeerHostTransportOptions {
   readonly difficulty?: Difficulty;
   readonly targetPlayerCount?: PlayerCount;
   readonly allowUndo?: boolean;
+  readonly expectedGmHash?: string;
   readonly peerConfig?: PeerJsConfigOptions;
   readonly baseUrl?: string;
   readonly storage?: StorageLike | null;
@@ -189,6 +191,7 @@ export class PeerJsHostTransport implements GameTransport {
       difficulty: options.difficulty,
       targetPlayerCount: options.targetPlayerCount,
       allowUndo: options.allowUndo,
+      expectedGmHash: options.expectedGmHash,
       now: this.now,
     });
 
@@ -456,6 +459,38 @@ export class PeerJsHostTransport implements GameTransport {
         this.broadcast(result.broadcastLobby);
         this.emitConnectionChanged();
         this.emitter.emit('lobbyChanged', result.broadcastLobby.lobby);
+        break;
+      }
+      case 'GM_COMMAND_REQUEST': {
+        const result = this.authority.handleGmCommand(msg);
+        if (!result.ok) {
+          this.sendTo(conn, result.error);
+          return;
+        }
+        this.broadcast(result.broadcastLobby);
+        this.emitConnectionChanged();
+        this.emitter.emit('lobbyChanged', result.broadcastLobby.lobby);
+        if (result.hostMigrationNotice) {
+          this.broadcast(result.hostMigrationNotice);
+          this.emitter.emit('hostMigrated', {
+            newRoomCode: result.hostMigrationNotice.newRoomCode,
+            newHostPlayerId: result.hostMigrationNotice.newHostPlayerId,
+            stateSeq: result.hostMigrationNotice.stateSeq,
+          });
+          // Cleanly release our PeerJS host ID if another peer is taking over the same room code.
+          if (
+            result.hostMigrationNotice.newRoomCode === this.roomCode &&
+            result.hostMigrationNotice.newHostPlayerId !== this.localPlayerId &&
+            this.peer &&
+            !this.peer.destroyed
+          ) {
+            try {
+              this.peer.destroy();
+            } catch {
+              // Ignore teardown error during GM host handoff.
+            }
+          }
+        }
         break;
       }
       case 'LOBBY_UPDATE_REQUEST': {
@@ -757,6 +792,32 @@ export class PeerJsHostTransport implements GameTransport {
     this.broadcast(res.broadcastLobby);
     this.emitConnectionChanged();
     this.emitter.emit('lobbyChanged', res.broadcastLobby.lobby);
+  }
+
+  sendGmCommand(gmHashProof: string, command: GmCommand): void {
+    if (this.disposed) return;
+    const res = this.authority.handleGmCommand({
+      protocolVersion: PROTOCOL_VERSION,
+      type: 'GM_COMMAND_REQUEST',
+      playerId: this.localPlayerId,
+      gmHashProof,
+      command,
+    });
+    if (!res.ok) {
+      this.emitter.emit('error', { code: res.error.code, message: res.error.message });
+      return;
+    }
+    this.broadcast(res.broadcastLobby);
+    this.emitConnectionChanged();
+    this.emitter.emit('lobbyChanged', res.broadcastLobby.lobby);
+    if (res.hostMigrationNotice) {
+      this.broadcast(res.hostMigrationNotice);
+      this.emitter.emit('hostMigrated', {
+        newRoomCode: res.hostMigrationNotice.newRoomCode,
+        newHostPlayerId: res.hostMigrationNotice.newHostPlayerId,
+        stateSeq: res.hostMigrationNotice.stateSeq,
+      });
+    }
   }
 
   startGame(options?: { readonly seed?: number; readonly force?: boolean }):
@@ -1585,6 +1646,16 @@ export class PeerJsGuestTransport implements GameTransport {
       playerId: this.localPlayerId,
       investigatorId,
       mode: 'release_seat',
+    });
+  }
+
+  sendGmCommand(gmHashProof: string, command: GmCommand): void {
+    this.send({
+      protocolVersion: PROTOCOL_VERSION,
+      type: 'GM_COMMAND_REQUEST',
+      playerId: this.localPlayerId,
+      gmHashProof,
+      command,
     });
   }
 

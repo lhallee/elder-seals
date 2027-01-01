@@ -47,6 +47,7 @@ interface PersistedWardToken {
 }
 
 export const WARD_STORAGE_KEY = 'elder_seals.ward_session.v1';
+export const GM_STORAGE_KEY = 'elder_seals.gm_session.v1';
 
 /**
  * Default SHA-256 hex digest (UTF-8, lowercase) used when `VITE_WARD_PASSPHRASE_HASH`
@@ -54,6 +55,14 @@ export const WARD_STORAGE_KEY = 'elder_seals.ward_session.v1';
  */
 export const DEFAULT_WARD_PASSPHRASE_HASH =
   '65637b6e8e41f959d522e47a285b13d38815eb1e54f1dd2a3891b8d8476dbe90';
+
+/**
+ * Default SHA-256 hex digest (UTF-8, lowercase) for Keeper / Game Master global
+ * override mode when `VITE_GM_PASSPHRASE_HASH` is not set at build time.
+ * Override via `VITE_GM_PASSPHRASE_HASH=<64-hex>`.
+ */
+export const DEFAULT_GM_PASSPHRASE_HASH =
+  'a16e5a47f5a94dfc68ef79e60a9d3f05cea70ff2b1101be66f004bd47412613b';
 
 const SHA256_HEX_RE = /^[0-9a-f]{64}$/;
 
@@ -479,4 +488,279 @@ export async function unlockWard(
 export function lockWard(storage: StoragePair = getDefaultStoragePair()): void {
   removeToken(storage.session);
   removeToken(storage.local);
+}
+
+// ---------------------------------------------------------------------------
+// Keeper / Game Master Global Override Auth (SHA-256 Hash-Only Verification)
+// ---------------------------------------------------------------------------
+
+export interface GmStatus {
+  readonly unlocked: boolean;
+  readonly remembered: boolean;
+  readonly unlockedAt: number | null;
+  readonly expectedHash: string;
+}
+
+export interface GmUnlockOptions {
+  /** Defaults to `false` (sessionStorage only) so closing the tab locks GM mode. */
+  readonly remember?: boolean;
+  readonly storage?: StoragePair;
+  readonly expectedHash?: string;
+  readonly now?: number;
+}
+
+export interface GmUnlockResult {
+  readonly ok: boolean;
+  readonly status: GmStatus;
+  readonly hashProof: string | null;
+  readonly reason?: 'empty_passphrase' | 'incorrect_passphrase';
+}
+
+function readTokenByKey(store: StorageLike | null, key: string): PersistedWardToken | null {
+  if (!store) {
+    return null;
+  }
+  try {
+    const raw = store.getItem(key);
+    if (!raw) {
+      return null;
+    }
+    const parsed: unknown = JSON.parse(raw);
+    if (
+      typeof parsed === 'object' &&
+      parsed !== null &&
+      (parsed as Record<string, unknown>).version === 1 &&
+      typeof (parsed as Record<string, unknown>).hash === 'string' &&
+      typeof (parsed as Record<string, unknown>).unlockedAt === 'number'
+    ) {
+      return parsed as PersistedWardToken;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function writeTokenByKey(
+  store: StorageLike | null,
+  key: string,
+  token: PersistedWardToken,
+): void {
+  if (!store) {
+    return;
+  }
+  try {
+    store.setItem(key, JSON.stringify(token));
+  } catch {
+    // Ignore storage write errors.
+  }
+}
+
+function removeTokenByKey(store: StorageLike | null, key: string): void {
+  if (!store) {
+    return;
+  }
+  try {
+    store.removeItem(key);
+  } catch {
+    // Ignore storage removal errors.
+  }
+}
+
+/**
+ * Reads `VITE_GM_PASSPHRASE_HASH` from Vite build env if present and valid,
+ * otherwise returns `DEFAULT_GM_PASSPHRASE_HASH`.
+ */
+export function getExpectedGmHash(overrideHash?: string): string {
+  const candidate =
+    overrideHash ??
+    (typeof import.meta !== 'undefined' &&
+    typeof import.meta.env === 'object' &&
+    import.meta.env !== null &&
+    typeof (import.meta.env as Record<string, unknown>).VITE_GM_PASSPHRASE_HASH === 'string'
+      ? ((import.meta.env as Record<string, unknown>).VITE_GM_PASSPHRASE_HASH as string)
+      : undefined);
+
+  if (typeof candidate === 'string') {
+    const cleaned = candidate.trim().toLowerCase();
+    if (SHA256_HEX_RE.test(cleaned)) {
+      return cleaned;
+    }
+  }
+  return DEFAULT_GM_PASSPHRASE_HASH;
+}
+
+/**
+ * Verifies a wire-transmitted 64-char hex GM hash proof in constant time
+ * against the host's configured expected GM hash.
+ */
+export function verifyGmHashProof(proof: string, expectedHash?: string): boolean {
+  if (typeof proof !== 'string') {
+    return false;
+  }
+  const cleaned = proof.trim().toLowerCase();
+  if (!SHA256_HEX_RE.test(cleaned)) {
+    return false;
+  }
+  return constantTimeHexEqual(cleaned, getExpectedGmHash(expectedHash));
+}
+
+export async function verifyGmPassphrase(
+  passphrase: string,
+  expectedHash?: string,
+): Promise<boolean> {
+  const trimmed = normalizePassphrase(passphrase);
+  if (trimmed.length === 0) {
+    return false;
+  }
+  const target = getExpectedGmHash(expectedHash);
+  const exactDigest = await sha256Hex(trimmed);
+  if (constantTimeHexEqual(exactDigest, target)) {
+    return true;
+  }
+  const upper = trimmed.toUpperCase();
+  if (upper !== trimmed) {
+    const upperDigest = await sha256Hex(upper);
+    if (constantTimeHexEqual(upperDigest, target)) {
+      return true;
+    }
+  }
+  const lower = trimmed.toLowerCase();
+  if (lower !== trimmed && lower !== upper) {
+    const lowerDigest = await sha256Hex(lower);
+    return constantTimeHexEqual(lowerDigest, target);
+  }
+  return false;
+}
+
+export function verifyGmPassphraseSync(
+  passphrase: string,
+  expectedHash?: string,
+): boolean {
+  const trimmed = normalizePassphrase(passphrase);
+  if (trimmed.length === 0) {
+    return false;
+  }
+  const target = getExpectedGmHash(expectedHash);
+  const exactDigest = sha256HexSync(trimmed);
+  if (constantTimeHexEqual(exactDigest, target)) {
+    return true;
+  }
+  const upper = trimmed.toUpperCase();
+  if (upper !== trimmed) {
+    const upperDigest = sha256HexSync(upper);
+    if (constantTimeHexEqual(upperDigest, target)) {
+      return true;
+    }
+  }
+  const lower = trimmed.toLowerCase();
+  if (lower !== trimmed && lower !== upper) {
+    const lowerDigest = sha256HexSync(lower);
+    return constantTimeHexEqual(lowerDigest, target);
+  }
+  return false;
+}
+
+export function getGmStatus(
+  storage: StoragePair = getDefaultStoragePair(),
+  expectedHash?: string,
+): GmStatus {
+  const target = getExpectedGmHash(expectedHash);
+  const sessionToken = readTokenByKey(storage.session, GM_STORAGE_KEY);
+  if (sessionToken && constantTimeHexEqual(sessionToken.hash, target)) {
+    return {
+      unlocked: true,
+      remembered: false,
+      unlockedAt: sessionToken.unlockedAt,
+      expectedHash: target,
+    };
+  }
+  const localToken = readTokenByKey(storage.local, GM_STORAGE_KEY);
+  if (localToken && constantTimeHexEqual(localToken.hash, target)) {
+    return {
+      unlocked: true,
+      remembered: true,
+      unlockedAt: localToken.unlockedAt,
+      expectedHash: target,
+    };
+  }
+  return {
+    unlocked: false,
+    remembered: false,
+    unlockedAt: null,
+    expectedHash: target,
+  };
+}
+
+export function isGmUnlocked(
+  storage: StoragePair = getDefaultStoragePair(),
+  expectedHash?: string,
+): boolean {
+  return getGmStatus(storage, expectedHash).unlocked;
+}
+
+export function getStoredGmHashProof(
+  storage: StoragePair = getDefaultStoragePair(),
+  expectedHash?: string,
+): string | null {
+  const status = getGmStatus(storage, expectedHash);
+  return status.unlocked ? status.expectedHash : null;
+}
+
+export async function unlockGmMode(
+  passphrase: string,
+  options: GmUnlockOptions = {},
+): Promise<GmUnlockResult> {
+  const storage = options.storage ?? getDefaultStoragePair();
+  const target = getExpectedGmHash(options.expectedHash);
+  const trimmed = normalizePassphrase(passphrase);
+
+  if (trimmed.length === 0) {
+    return {
+      ok: false,
+      status: getGmStatus(storage, target),
+      hashProof: null,
+      reason: 'empty_passphrase',
+    };
+  }
+
+  const valid = await verifyGmPassphrase(trimmed, target);
+  if (!valid) {
+    return {
+      ok: false,
+      status: getGmStatus(storage, target),
+      hashProof: null,
+      reason: 'incorrect_passphrase',
+    };
+  }
+
+  const remember = options.remember ?? false;
+  const token: PersistedWardToken = {
+    version: 1,
+    hash: target,
+    unlockedAt: options.now ?? Date.now(),
+  };
+
+  writeTokenByKey(storage.session, GM_STORAGE_KEY, token);
+  if (remember) {
+    writeTokenByKey(storage.local, GM_STORAGE_KEY, token);
+  } else {
+    removeTokenByKey(storage.local, GM_STORAGE_KEY);
+  }
+
+  return {
+    ok: true,
+    hashProof: target,
+    status: {
+      unlocked: true,
+      remembered: remember,
+      unlockedAt: token.unlockedAt,
+      expectedHash: target,
+    },
+  };
+}
+
+export function lockGmMode(storage: StoragePair = getDefaultStoragePair()): void {
+  removeTokenByKey(storage.session, GM_STORAGE_KEY);
+  removeTokenByKey(storage.local, GM_STORAGE_KEY);
 }

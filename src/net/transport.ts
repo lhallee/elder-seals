@@ -23,6 +23,7 @@ import {
   type BoardPing,
   type ConnectionStatus,
   type GameMode,
+  type GmCommand,
   type LobbyState,
   type ParticipantRole,
   type SavedGameBundle,
@@ -123,6 +124,9 @@ export interface GameTransport {
   toggleProxySeat?(investigatorId: InvestigatorId, enable?: boolean): void;
   releaseAfkSeat?(investigatorId: InvestigatorId): void;
 
+  /** Authenticated Keeper/GM global override command dispatch. */
+  sendGmCommand?(gmHashProof: string, command: GmCommand): void;
+
   setLocalSeats?(seats: readonly LocalSeatDraft[]): void;
   getLocalSeats?(): readonly LocalSeatDraft[];
 
@@ -204,6 +208,7 @@ export interface LocalTransportOptions {
   readonly difficulty?: Difficulty;
   readonly targetPlayerCount?: PlayerCount;
   readonly allowUndo?: boolean;
+  readonly expectedGmHash?: string;
   readonly storage?: StorageLike | null;
   readonly now?: () => number;
 }
@@ -237,6 +242,7 @@ export class LocalGameTransport implements GameTransport {
       difficulty: options.difficulty,
       targetPlayerCount: options.targetPlayerCount,
       allowUndo: options.allowUndo,
+      expectedGmHash: options.expectedGmHash,
       now: this.now,
     });
   }
@@ -325,6 +331,22 @@ export class LocalGameTransport implements GameTransport {
     if (msg) {
       this.emitter.emit('lobbyChanged', msg.lobby);
     }
+  }
+
+  sendGmCommand(gmHashProof: string, command: GmCommand): void {
+    if (this.disposed) return;
+    const res = this.authority.handleGmCommand({
+      protocolVersion: PROTOCOL_VERSION,
+      type: 'GM_COMMAND_REQUEST',
+      playerId: this.localPlayerId,
+      gmHashProof,
+      command,
+    });
+    if (!res.ok) {
+      this.emitter.emit('error', { code: res.error.code, message: res.error.message });
+      return;
+    }
+    this.emitter.emit('lobbyChanged', res.broadcastLobby.lobby);
   }
 
   startGame(options?: { readonly seed?: number; readonly force?: boolean }):

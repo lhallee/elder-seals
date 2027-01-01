@@ -44,6 +44,7 @@ export {
   syncTelemetryRecorderFromResync,
   useGameController,
   type GameControllerViewModel,
+  type GmViewModel,
   type ImportSaveResult,
   type PlaybackViewModel,
   type SeatControlsViewModel,

@@ -110,6 +110,8 @@ export interface LobbyState {
   readonly players: readonly LobbyPlayer[];
   /** Unlimited connected spectators watching this room (both lobby & mid-game late-joiners). */
   readonly spectators?: readonly SpectatorPeer[];
+  /** Authenticated Keeper/GM playerIds granted global action/undo control over all active seats. */
+  readonly gmControlAllPlayerIds?: readonly string[];
   readonly updatedAt: number;
 }
 
@@ -161,6 +163,48 @@ export interface HostSeatControlRequestMessage {
   readonly playerId: string;
   readonly investigatorId: InvestigatorId;
   readonly mode: 'toggle_proxy' | 'release_seat';
+}
+
+export type GmCommand =
+  | {
+      readonly kind: 'swap_seats';
+      readonly investigatorA: InvestigatorId;
+      readonly investigatorB: InvestigatorId;
+    }
+  | {
+      readonly kind: 'assign_spectator_to_seat';
+      readonly spectatorPlayerId: string;
+      readonly investigatorId: InvestigatorId;
+    }
+  | {
+      readonly kind: 'move_seat_to_spectator';
+      readonly investigatorId: InvestigatorId;
+    }
+  | {
+      readonly kind: 'set_seat_proxy';
+      readonly investigatorId: InvestigatorId;
+      readonly proxyPlayerId: string | null;
+    }
+  | {
+      readonly kind: 'set_gm_control_all';
+      readonly enabled: boolean;
+    }
+  | {
+      readonly kind: 'set_allow_undo';
+      readonly allowUndo: boolean;
+    }
+  | {
+      readonly kind: 'announce_host_handoff';
+      readonly newRoomCode: string;
+      readonly newHostPlayerId: string;
+    };
+
+export interface GmCommandRequestMessage {
+  readonly protocolVersion: typeof PROTOCOL_VERSION;
+  readonly type: 'GM_COMMAND_REQUEST';
+  readonly playerId: string;
+  readonly gmHashProof: string;
+  readonly command: GmCommand;
 }
 
 export interface LobbyUpdateRequestMessage {
@@ -298,6 +342,7 @@ export type GuestToHostMessage =
   | StepAwayRequestMessage
   | ProxySeatRequestMessage
   | HostSeatControlRequestMessage
+  | GmCommandRequestMessage
   | LobbyUpdateRequestMessage
   | ActionRequestMessage
   | UndoRequestMessage
@@ -488,6 +533,46 @@ export function validateLobbyStateShape(raw: unknown): raw is LobbyState {
   return true;
 }
 
+export function isValidGmCommand(raw: unknown): raw is GmCommand {
+  if (!isRecord(raw) || typeof raw.kind !== 'string') {
+    return false;
+  }
+  switch (raw.kind) {
+    case 'swap_seats':
+      return (
+        isValidInvestigatorId(raw.investigatorA) &&
+        isValidInvestigatorId(raw.investigatorB)
+      );
+    case 'assign_spectator_to_seat':
+      return (
+        typeof raw.spectatorPlayerId === 'string' &&
+        raw.spectatorPlayerId.length > 0 &&
+        isValidInvestigatorId(raw.investigatorId)
+      );
+    case 'move_seat_to_spectator':
+      return isValidInvestigatorId(raw.investigatorId);
+    case 'set_seat_proxy':
+      return (
+        isValidInvestigatorId(raw.investigatorId) &&
+        (raw.proxyPlayerId === null ||
+          (typeof raw.proxyPlayerId === 'string' && raw.proxyPlayerId.length > 0))
+      );
+    case 'set_gm_control_all':
+      return typeof raw.enabled === 'boolean';
+    case 'set_allow_undo':
+      return typeof raw.allowUndo === 'boolean';
+    case 'announce_host_handoff':
+      return (
+        typeof raw.newRoomCode === 'string' &&
+        raw.newRoomCode.length > 0 &&
+        typeof raw.newHostPlayerId === 'string' &&
+        raw.newHostPlayerId.length > 0
+      );
+    default:
+      return false;
+  }
+}
+
 export function isNetMessage(raw: unknown): raw is NetMessage {
   if (!isRecord(raw) || raw.protocolVersion !== PROTOCOL_VERSION || typeof raw.type !== 'string') {
     return false;
@@ -515,6 +600,12 @@ export function isNetMessage(raw: unknown): raw is NetMessage {
         typeof raw.playerId === 'string' &&
         isValidInvestigatorId(raw.investigatorId) &&
         (raw.mode === 'toggle_proxy' || raw.mode === 'release_seat')
+      );
+    case 'GM_COMMAND_REQUEST':
+      return (
+        typeof raw.playerId === 'string' &&
+        typeof raw.gmHashProof === 'string' &&
+        isValidGmCommand(raw.command)
       );
     case 'LOBBY_UPDATE_REQUEST':
       return typeof raw.playerId === 'string';

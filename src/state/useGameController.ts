@@ -10,9 +10,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   getDefaultStoragePair,
+  getGmStatus,
+  getStoredGmHashProof,
   getWardStatus,
+  lockGmMode as lockGmModeStorage,
   lockWard as lockWardStorage,
+  unlockGmMode as unlockGmModeStorage,
   unlockWard as unlockWardStorage,
+  type GmStatus,
+  type GmUnlockResult,
   type StoragePair,
   type WardStatus,
   type WardUnlockResult,
@@ -141,6 +147,23 @@ export interface SeatControlsViewModel {
   readonly proxiedByMeInvestigators: readonly InvestigatorId[];
 }
 
+export interface GmViewModel {
+  readonly unlocked: boolean;
+  readonly controlAllSeats: boolean;
+  readonly unlock: (passphrase: string, remember?: boolean) => Promise<GmUnlockResult>;
+  readonly lock: () => void;
+  readonly swapSeats: (investigatorA: InvestigatorId, investigatorB: InvestigatorId) => void;
+  readonly assignSpectatorToSeat: (
+    spectatorPlayerId: string,
+    investigatorId: InvestigatorId,
+  ) => void;
+  readonly moveSeatToSpectator: (investigatorId: InvestigatorId) => void;
+  readonly setSeatProxy: (investigatorId: InvestigatorId, proxyPlayerId: string | null) => void;
+  readonly setControlAllSeats: (enabled: boolean) => void;
+  readonly setAllowUndo: (allowUndo: boolean) => void;
+  readonly becomeHost: () => Promise<TakeOverHostResult>;
+}
+
 export type TelemetrySubmitResult =
   | {
       readonly ok: true;
@@ -193,6 +216,7 @@ export interface UseGameControllerOptions {
   readonly storage?: StoragePair;
   readonly peerConfig?: PeerJsConfigOptions;
   readonly expectedWardHash?: string;
+  readonly expectedGmHash?: string;
   readonly initialInviteSearch?: string;
   readonly autoJoinInvite?: boolean;
   readonly defaultPlaybackSpeed?: PlaybackSpeed;
@@ -225,12 +249,13 @@ export interface GameControllerViewModel {
   readonly pendingInviteAsSpectator: boolean;
   readonly mirroredSnapshot: SavedGameBundle | null;
 
-  // Spectators (Unlimited) & Mid-Game Seat Controls
+  // Spectators (Unlimited), Mid-Game Seat Controls & Keeper/GM Global Override
   readonly isSpectator: boolean;
   readonly spectators: readonly SpectatorPeer[];
   readonly spectatorCount: number;
   readonly setLocalRole: (role: ParticipantRole) => void;
   readonly seatControls: SeatControlsViewModel;
+  readonly gm: GmViewModel;
 
   // Game & Playback State
   readonly liveState: GameState | null;
@@ -507,7 +532,8 @@ function isPlayerAuthorizedForAction(
   if (req.allowAnyAssignedPlayer) {
     return (
       lobby.players.some((p) => p.playerId === localPlayerId && p.openForClaim !== true) ||
-      lobby.players.some((p) => p.proxyByPlayerId === localPlayerId)
+      lobby.players.some((p) => p.proxyByPlayerId === localPlayerId) ||
+      (lobby.gmControlAllPlayerIds?.includes(localPlayerId) ?? false)
     );
   }
   if (!req.requiredInvestigatorId) {
@@ -523,6 +549,7 @@ export function useGameController(
     engine = liveEngineAdapter,
     peerConfig,
     expectedWardHash,
+    expectedGmHash,
     initialInviteSearch,
     autoJoinInvite = true,
     defaultPlaybackSpeed = 'normal',
@@ -534,6 +561,9 @@ export function useGameController(
 
   const [wardStatus, setWardStatus] = useState<WardStatus>(() =>
     getWardStatus(storage, expectedWardHash),
+  );
+  const [gmStatus, setGmStatus] = useState<GmStatus>(() =>
+    getGmStatus(storage, expectedGmHash),
   );
 
   const [profile, setProfile] = useState(() => loadOrCreatePlayerProfile(storage.local));
@@ -1530,7 +1560,182 @@ export function useGameController(
     ],
   );
 
-  const canControlAnySeat = !isSpectator || proxiedByMeInvestigators.length > 0;
+  // -------------------------------------------------------------------------
+  // Keeper / Game Master Global Override Controls
+  // -------------------------------------------------------------------------
+
+  const gmHashProof = useMemo<string | null>(
+    () => (gmStatus.unlocked ? getStoredGmHashProof(storage, expectedGmHash) : null),
+    [gmStatus.unlocked, storage, expectedGmHash],
+  );
+
+  const gmControlAllSeats = useMemo<boolean>(
+    () =>
+      gmStatus.unlocked &&
+      (lobby?.gmControlAllPlayerIds?.includes(profile.playerId) ?? false),
+    [gmStatus.unlocked, lobby, profile.playerId],
+  );
+
+  const unlockGm = useCallback(
+    async (passphrase: string, remember = false): Promise<GmUnlockResult> => {
+      const result = await unlockGmModeStorage(passphrase, {
+        remember,
+        storage,
+        expectedHash: expectedGmHash,
+      });
+      setGmStatus(result.status);
+      return result;
+    },
+    [storage, expectedGmHash],
+  );
+
+  const lockGm = useCallback(() => {
+    const proof = getStoredGmHashProof(storage, expectedGmHash);
+    if (proof && gmControlAllSeats) {
+      transportRef.current?.sendGmCommand?.(proof, {
+        kind: 'set_gm_control_all',
+        enabled: false,
+      });
+    }
+    lockGmModeStorage(storage);
+    setGmStatus(getGmStatus(storage, expectedGmHash));
+  }, [storage, expectedGmHash, gmControlAllSeats]);
+
+  const gmSwapSeats = useCallback(
+    (investigatorA: InvestigatorId, investigatorB: InvestigatorId) => {
+      if (!gmHashProof) return;
+      transportRef.current?.sendGmCommand?.(gmHashProof, {
+        kind: 'swap_seats',
+        investigatorA,
+        investigatorB,
+      });
+    },
+    [gmHashProof],
+  );
+
+  const gmAssignSpectatorToSeat = useCallback(
+    (spectatorPlayerId: string, investigatorId: InvestigatorId) => {
+      if (!gmHashProof) return;
+      transportRef.current?.sendGmCommand?.(gmHashProof, {
+        kind: 'assign_spectator_to_seat',
+        spectatorPlayerId,
+        investigatorId,
+      });
+    },
+    [gmHashProof],
+  );
+
+  const gmMoveSeatToSpectator = useCallback(
+    (investigatorId: InvestigatorId) => {
+      if (!gmHashProof) return;
+      transportRef.current?.sendGmCommand?.(gmHashProof, {
+        kind: 'move_seat_to_spectator',
+        investigatorId,
+      });
+    },
+    [gmHashProof],
+  );
+
+  const gmSetSeatProxy = useCallback(
+    (investigatorId: InvestigatorId, proxyPlayerId: string | null) => {
+      if (!gmHashProof) return;
+      transportRef.current?.sendGmCommand?.(gmHashProof, {
+        kind: 'set_seat_proxy',
+        investigatorId,
+        proxyPlayerId,
+      });
+    },
+    [gmHashProof],
+  );
+
+  const gmSetControlAllSeats = useCallback(
+    (enabled: boolean) => {
+      if (!gmHashProof) return;
+      transportRef.current?.sendGmCommand?.(gmHashProof, {
+        kind: 'set_gm_control_all',
+        enabled,
+      });
+    },
+    [gmHashProof],
+  );
+
+  const gmSetAllowUndo = useCallback(
+    (nextAllowUndo: boolean) => {
+      if (!gmHashProof) return;
+      transportRef.current?.sendGmCommand?.(gmHashProof, {
+        kind: 'set_allow_undo',
+        allowUndo: nextAllowUndo,
+      });
+    },
+    [gmHashProof],
+  );
+
+  const gmBecomeHost = useCallback(async (): Promise<TakeOverHostResult> => {
+    if (!gmStatus.unlocked || !gmHashProof) {
+      const reason = 'Unlock Keeper/GM mode before taking over host controls.';
+      setLastError(reason);
+      return { ok: false, reason };
+    }
+    if (mode === 'online_host') {
+      return {
+        ok: true,
+        roomCode: roomStatus.roomCode ?? '',
+        inviteUrl: roomStatus.inviteUrl ?? null,
+      };
+    }
+    const targetCode =
+      roomStatus.roomCode ?? lobby?.roomCode ?? mirroredSnapshot?.roomCode ?? undefined;
+    if (mode === 'online_guest' && targetCode) {
+      transportRef.current?.sendGmCommand?.(gmHashProof, {
+        kind: 'announce_host_handoff',
+        newRoomCode: targetCode,
+        newHostPlayerId: profile.playerId,
+      });
+    }
+    return takeOverHost({ roomCode: targetCode });
+  }, [
+    gmStatus.unlocked,
+    gmHashProof,
+    mode,
+    roomStatus.roomCode,
+    roomStatus.inviteUrl,
+    lobby?.roomCode,
+    mirroredSnapshot?.roomCode,
+    profile.playerId,
+    takeOverHost,
+  ]);
+
+  const gm = useMemo<GmViewModel>(
+    () => ({
+      unlocked: gmStatus.unlocked,
+      controlAllSeats: gmControlAllSeats,
+      unlock: unlockGm,
+      lock: lockGm,
+      swapSeats: gmSwapSeats,
+      assignSpectatorToSeat: gmAssignSpectatorToSeat,
+      moveSeatToSpectator: gmMoveSeatToSpectator,
+      setSeatProxy: gmSetSeatProxy,
+      setControlAllSeats: gmSetControlAllSeats,
+      setAllowUndo: gmSetAllowUndo,
+      becomeHost: gmBecomeHost,
+    }),
+    [
+      gmStatus.unlocked,
+      gmControlAllSeats,
+      unlockGm,
+      lockGm,
+      gmSwapSeats,
+      gmAssignSpectatorToSeat,
+      gmMoveSeatToSpectator,
+      gmSetSeatProxy,
+      gmSetControlAllSeats,
+      gmSetAllowUndo,
+      gmBecomeHost,
+    ],
+  );
+
+  const canControlAnySeat =
+    !isSpectator || proxiedByMeInvestigators.length > 0 || gmControlAllSeats;
 
   const localInvestigatorIds = useMemo<readonly InvestigatorId[]>(() => {
     if (!liveState) return [];
@@ -1563,7 +1768,8 @@ export function useGameController(
     if (promptOwner === 'any') {
       return (
         lobby.players.some((p) => p.playerId === profile.playerId && p.openForClaim !== true) ||
-        proxiedByMeInvestigators.length > 0
+        proxiedByMeInvestigators.length > 0 ||
+        gmControlAllSeats
       );
     }
     const targetId = promptOwner ?? activeInvestigatorId;
@@ -1575,6 +1781,7 @@ export function useGameController(
     lobby,
     profile.playerId,
     proxiedByMeInvestigators.length,
+    gmControlAllSeats,
     activeInvestigatorId,
   ]);
 
@@ -1990,6 +2197,7 @@ export function useGameController(
     spectatorCount,
     setLocalRole,
     seatControls,
+    gm,
     liveState,
     displaySnapshot,
     activeEvent: playbackState.activeEvent,
