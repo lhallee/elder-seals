@@ -12,4 +12,4 @@ export * from './relics';
 export * from './actions';
 export * from './invariants';
 export * from './resolver';
-export * from './fixtures';
+export * from './winnableSeeds';

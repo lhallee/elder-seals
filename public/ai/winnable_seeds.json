@@ -1,0 +1,3414 @@
+{
+  "format_version": 1,
+  "roster_rule": "pickRandomInvestigators(playerCount, seed)",
+  "attempts_per_seed": 8,
+  "retry_temperature": 0.4,
+  "target_per_bucket": 50,
+  "total_candidates_tested": 7536,
+  "overall_greedy_raw_seed_win_rate": 0.0104,
+  "overall_proven_winnable_rate": 0.0474,
+  "elapsed_sec": 412.44,
+  "coverage": {
+    "introductory": {
+      "2p": {
+        "candidates_tested": 256,
+        "proven_seeds_saved": 50,
+        "greedy_wins": 19,
+        "greedy_raw_seed_win_rate": 0.0742,
+        "greedy_ci95": [
+          0.048,
+          0.113
+        ],
+        "proven_winnable_count": 54,
+        "proven_winnable_rate": 0.2109,
+        "proven_ci95": [
+          0.1654,
+          0.265
+        ],
+        "avg_winning_turns": 19.38
+      },
+      "3p": {
+        "candidates_tested": 512,
+        "proven_seeds_saved": 50,
+        "greedy_wins": 19,
+        "greedy_raw_seed_win_rate": 0.0371,
+        "greedy_ci95": [
+          0.0239,
+          0.0572
+        ],
+        "proven_winnable_count": 78,
+        "proven_winnable_rate": 0.1523,
+        "proven_ci95": [
+          0.1238,
+          0.1861
+        ],
+        "avg_winning_turns": 21.38
+      },
+      "4p": {
+        "candidates_tested": 1000,
+        "proven_seeds_saved": 40,
+        "greedy_wins": 5,
+        "greedy_raw_seed_win_rate": 0.005,
+        "greedy_ci95": [
+          0.0021,
+          0.0117
+        ],
+        "proven_winnable_count": 40,
+        "proven_winnable_rate": 0.04,
+        "proven_ci95": [
+          0.0295,
+          0.054
+        ],
+        "avg_winning_turns": 22.88
+      }
+    },
+    "standard": {
+      "2p": {
+        "candidates_tested": 768,
+        "proven_seeds_saved": 50,
+        "greedy_wins": 14,
+        "greedy_raw_seed_win_rate": 0.0182,
+        "greedy_ci95": [
+          0.0109,
+          0.0304
+        ],
+        "proven_winnable_count": 74,
+        "proven_winnable_rate": 0.0964,
+        "proven_ci95": [
+          0.0774,
+          0.1193
+        ],
+        "avg_winning_turns": 18.78
+      },
+      "3p": {
+        "candidates_tested": 1000,
+        "proven_seeds_saved": 47,
+        "greedy_wins": 11,
+        "greedy_raw_seed_win_rate": 0.011,
+        "greedy_ci95": [
+          0.0062,
+          0.0196
+        ],
+        "proven_winnable_count": 47,
+        "proven_winnable_rate": 0.047,
+        "proven_ci95": [
+          0.0355,
+          0.0619
+        ],
+        "avg_winning_turns": 19.62
+      },
+      "4p": {
+        "candidates_tested": 1000,
+        "proven_seeds_saved": 6,
+        "greedy_wins": 2,
+        "greedy_raw_seed_win_rate": 0.002,
+        "greedy_ci95": [
+          0.0005,
+          0.0073
+        ],
+        "proven_winnable_count": 6,
+        "proven_winnable_rate": 0.006,
+        "proven_ci95": [
+          0.0028,
+          0.013
+        ],
+        "avg_winning_turns": 21.17
+      }
+    },
+    "expert": {
+      "2p": {
+        "candidates_tested": 1000,
+        "proven_seeds_saved": 40,
+        "greedy_wins": 7,
+        "greedy_raw_seed_win_rate": 0.007,
+        "greedy_ci95": [
+          0.0034,
+          0.0144
+        ],
+        "proven_winnable_count": 40,
+        "proven_winnable_rate": 0.04,
+        "proven_ci95": [
+          0.0295,
+          0.054
+        ],
+        "avg_winning_turns": 17.5
+      },
+      "3p": {
+        "candidates_tested": 1000,
+        "proven_seeds_saved": 18,
+        "greedy_wins": 1,
+        "greedy_raw_seed_win_rate": 0.001,
+        "greedy_ci95": [
+          0.0002,
+          0.0056
+        ],
+        "proven_winnable_count": 18,
+        "proven_winnable_rate": 0.018,
+        "proven_ci95": [
+          0.0114,
+          0.0283
+        ],
+        "avg_winning_turns": 17.89
+      },
+      "4p": {
+        "candidates_tested": 1000,
+        "proven_seeds_saved": 0,
+        "greedy_wins": 0,
+        "greedy_raw_seed_win_rate": 0.0,
+        "greedy_ci95": [
+          0.0,
+          0.0038
+        ],
+        "proven_winnable_count": 0,
+        "proven_winnable_rate": 0.0,
+        "proven_ci95": [
+          0.0,
+          0.0038
+        ],
+        "avg_winning_turns": 0.0
+      }
+    }
+  },
+  "seeds": {
+    "introductory": {
+      "2p": [
+        {
+          "seed": 100000,
+          "roles": [
+            "physician",
+            "investigator"
+          ],
+          "turns": 22,
+          "steps": 167,
+          "attempt": 8
+        },
+        {
+          "seed": 100001,
+          "roles": [
+            "investigator",
+            "illusionist"
+          ],
+          "turns": 15,
+          "steps": 109,
+          "attempt": 7
+        },
+        {
+          "seed": 100003,
+          "roles": [
+            "slayer",
+            "investigator"
+          ],
+          "turns": 16,
+          "steps": 107,
+          "attempt": 7
+        },
+        {
+          "seed": 100007,
+          "roles": [
+            "investigator",
+            "physician"
+          ],
+          "turns": 19,
+          "steps": 143,
+          "attempt": 4
+        },
+        {
+          "seed": 100015,
+          "roles": [
+            "correspondent",
+            "investigator"
+          ],
+          "turns": 19,
+          "steps": 137,
+          "attempt": 5
+        },
+        {
+          "seed": 100016,
+          "roles": [
+            "esotericist",
+            "physician"
+          ],
+          "turns": 23,
+          "steps": 171,
+          "attempt": 4
+        },
+        {
+          "seed": 100017,
+          "roles": [
+            "correspondent",
+            "esotericist"
+          ],
+          "turns": 23,
+          "steps": 168,
+          "attempt": 1
+        },
+        {
+          "seed": 100021,
+          "roles": [
+            "investigator",
+            "physician"
+          ],
+          "turns": 20,
+          "steps": 150,
+          "attempt": 1
+        },
+        {
+          "seed": 100022,
+          "roles": [
+            "correspondent",
+            "chauffeur"
+          ],
+          "turns": 20,
+          "steps": 145,
+          "attempt": 2
+        },
+        {
+          "seed": 100024,
+          "roles": [
+            "chauffeur",
+            "investigator"
+          ],
+          "turns": 21,
+          "steps": 148,
+          "attempt": 3
+        },
+        {
+          "seed": 100026,
+          "roles": [
+            "chauffeur",
+            "investigator"
+          ],
+          "turns": 18,
+          "steps": 127,
+          "attempt": 1
+        },
+        {
+          "seed": 100033,
+          "roles": [
+            "chauffeur",
+            "investigator"
+          ],
+          "turns": 19,
+          "steps": 139,
+          "attempt": 3
+        },
+        {
+          "seed": 100040,
+          "roles": [
+            "investigator",
+            "esotericist"
+          ],
+          "turns": 20,
+          "steps": 143,
+          "attempt": 1
+        },
+        {
+          "seed": 100047,
+          "roles": [
+            "esotericist",
+            "slayer"
+          ],
+          "turns": 18,
+          "steps": 122,
+          "attempt": 1
+        },
+        {
+          "seed": 100050,
+          "roles": [
+            "investigator",
+            "correspondent"
+          ],
+          "turns": 19,
+          "steps": 137,
+          "attempt": 1
+        },
+        {
+          "seed": 100051,
+          "roles": [
+            "investigator",
+            "esotericist"
+          ],
+          "turns": 19,
+          "steps": 135,
+          "attempt": 3
+        },
+        {
+          "seed": 100053,
+          "roles": [
+            "esotericist",
+            "correspondent"
+          ],
+          "turns": 17,
+          "steps": 125,
+          "attempt": 1
+        },
+        {
+          "seed": 100055,
+          "roles": [
+            "illusionist",
+            "esotericist"
+          ],
+          "turns": 22,
+          "steps": 161,
+          "attempt": 2
+        },
+        {
+          "seed": 100058,
+          "roles": [
+            "physician",
+            "correspondent"
+          ],
+          "turns": 18,
+          "steps": 142,
+          "attempt": 2
+        },
+        {
+          "seed": 100063,
+          "roles": [
+            "physician",
+            "investigator"
+          ],
+          "turns": 18,
+          "steps": 126,
+          "attempt": 1
+        },
+        {
+          "seed": 100074,
+          "roles": [
+            "investigator",
+            "esotericist"
+          ],
+          "turns": 23,
+          "steps": 167,
+          "attempt": 1
+        },
+        {
+          "seed": 100081,
+          "roles": [
+            "investigator",
+            "esotericist"
+          ],
+          "turns": 17,
+          "steps": 118,
+          "attempt": 2
+        },
+        {
+          "seed": 100087,
+          "roles": [
+            "investigator",
+            "chauffeur"
+          ],
+          "turns": 23,
+          "steps": 166,
+          "attempt": 4
+        },
+        {
+          "seed": 100089,
+          "roles": [
+            "illusionist",
+            "esotericist"
+          ],
+          "turns": 16,
+          "steps": 106,
+          "attempt": 7
+        },
+        {
+          "seed": 100095,
+          "roles": [
+            "illusionist",
+            "physician"
+          ],
+          "turns": 20,
+          "steps": 150,
+          "attempt": 4
+        },
+        {
+          "seed": 100097,
+          "roles": [
+            "investigator",
+            "chauffeur"
+          ],
+          "turns": 17,
+          "steps": 128,
+          "attempt": 1
+        },
+        {
+          "seed": 100098,
+          "roles": [
+            "correspondent",
+            "investigator"
+          ],
+          "turns": 15,
+          "steps": 107,
+          "attempt": 2
+        },
+        {
+          "seed": 100105,
+          "roles": [
+            "physician",
+            "investigator"
+          ],
+          "turns": 23,
+          "steps": 182,
+          "attempt": 8
+        },
+        {
+          "seed": 100109,
+          "roles": [
+            "esotericist",
+            "investigator"
+          ],
+          "turns": 20,
+          "steps": 141,
+          "attempt": 2
+        },
+        {
+          "seed": 100112,
+          "roles": [
+            "esotericist",
+            "investigator"
+          ],
+          "turns": 16,
+          "steps": 112,
+          "attempt": 2
+        },
+        {
+          "seed": 100115,
+          "roles": [
+            "investigator",
+            "slayer"
+          ],
+          "turns": 21,
+          "steps": 142,
+          "attempt": 3
+        },
+        {
+          "seed": 100119,
+          "roles": [
+            "chauffeur",
+            "investigator"
+          ],
+          "turns": 20,
+          "steps": 137,
+          "attempt": 1
+        },
+        {
+          "seed": 100126,
+          "roles": [
+            "correspondent",
+            "illusionist"
+          ],
+          "turns": 23,
+          "steps": 163,
+          "attempt": 3
+        },
+        {
+          "seed": 100130,
+          "roles": [
+            "esotericist",
+            "investigator"
+          ],
+          "turns": 17,
+          "steps": 119,
+          "attempt": 3
+        },
+        {
+          "seed": 100133,
+          "roles": [
+            "physician",
+            "investigator"
+          ],
+          "turns": 17,
+          "steps": 131,
+          "attempt": 1
+        },
+        {
+          "seed": 100140,
+          "roles": [
+            "physician",
+            "illusionist"
+          ],
+          "turns": 21,
+          "steps": 157,
+          "attempt": 7
+        },
+        {
+          "seed": 100142,
+          "roles": [
+            "correspondent",
+            "physician"
+          ],
+          "turns": 18,
+          "steps": 129,
+          "attempt": 1
+        },
+        {
+          "seed": 100153,
+          "roles": [
+            "investigator",
+            "illusionist"
+          ],
+          "turns": 18,
+          "steps": 122,
+          "attempt": 5
+        },
+        {
+          "seed": 100154,
+          "roles": [
+            "physician",
+            "esotericist"
+          ],
+          "turns": 19,
+          "steps": 146,
+          "attempt": 4
+        },
+        {
+          "seed": 100155,
+          "roles": [
+            "investigator",
+            "correspondent"
+          ],
+          "turns": 19,
+          "steps": 137,
+          "attempt": 3
+        },
+        {
+          "seed": 100160,
+          "roles": [
+            "illusionist",
+            "investigator"
+          ],
+          "turns": 17,
+          "steps": 119,
+          "attempt": 1
+        },
+        {
+          "seed": 100161,
+          "roles": [
+            "correspondent",
+            "slayer"
+          ],
+          "turns": 19,
+          "steps": 132,
+          "attempt": 3
+        },
+        {
+          "seed": 100170,
+          "roles": [
+            "investigator",
+            "chauffeur"
+          ],
+          "turns": 18,
+          "steps": 122,
+          "attempt": 2
+        },
+        {
+          "seed": 100172,
+          "roles": [
+            "investigator",
+            "correspondent"
+          ],
+          "turns": 22,
+          "steps": 160,
+          "attempt": 1
+        },
+        {
+          "seed": 100183,
+          "roles": [
+            "slayer",
+            "illusionist"
+          ],
+          "turns": 20,
+          "steps": 141,
+          "attempt": 5
+        },
+        {
+          "seed": 100191,
+          "roles": [
+            "investigator",
+            "illusionist"
+          ],
+          "turns": 22,
+          "steps": 155,
+          "attempt": 4
+        },
+        {
+          "seed": 100196,
+          "roles": [
+            "investigator",
+            "illusionist"
+          ],
+          "turns": 22,
+          "steps": 152,
+          "attempt": 1
+        },
+        {
+          "seed": 100204,
+          "roles": [
+            "investigator",
+            "physician"
+          ],
+          "turns": 19,
+          "steps": 144,
+          "attempt": 6
+        },
+        {
+          "seed": 100206,
+          "roles": [
+            "illusionist",
+            "physician"
+          ],
+          "turns": 20,
+          "steps": 152,
+          "attempt": 1
+        },
+        {
+          "seed": 100212,
+          "roles": [
+            "slayer",
+            "chauffeur"
+          ],
+          "turns": 21,
+          "steps": 154,
+          "attempt": 2
+        }
+      ],
+      "3p": [
+        {
+          "seed": 1100005,
+          "roles": [
+            "esotericist",
+            "investigator",
+            "chauffeur"
+          ],
+          "turns": 23,
+          "steps": 166,
+          "attempt": 2
+        },
+        {
+          "seed": 1100012,
+          "roles": [
+            "correspondent",
+            "illusionist",
+            "slayer"
+          ],
+          "turns": 22,
+          "steps": 154,
+          "attempt": 4
+        },
+        {
+          "seed": 1100013,
+          "roles": [
+            "chauffeur",
+            "correspondent",
+            "esotericist"
+          ],
+          "turns": 20,
+          "steps": 145,
+          "attempt": 1
+        },
+        {
+          "seed": 1100027,
+          "roles": [
+            "physician",
+            "investigator",
+            "illusionist"
+          ],
+          "turns": 23,
+          "steps": 169,
+          "attempt": 2
+        },
+        {
+          "seed": 1100033,
+          "roles": [
+            "slayer",
+            "illusionist",
+            "investigator"
+          ],
+          "turns": 21,
+          "steps": 155,
+          "attempt": 1
+        },
+        {
+          "seed": 1100049,
+          "roles": [
+            "slayer",
+            "investigator",
+            "chauffeur"
+          ],
+          "turns": 21,
+          "steps": 150,
+          "attempt": 2
+        },
+        {
+          "seed": 1100069,
+          "roles": [
+            "chauffeur",
+            "correspondent",
+            "esotericist"
+          ],
+          "turns": 21,
+          "steps": 154,
+          "attempt": 7
+        },
+        {
+          "seed": 1100072,
+          "roles": [
+            "investigator",
+            "chauffeur",
+            "esotericist"
+          ],
+          "turns": 23,
+          "steps": 168,
+          "attempt": 7
+        },
+        {
+          "seed": 1100082,
+          "roles": [
+            "correspondent",
+            "illusionist",
+            "physician"
+          ],
+          "turns": 22,
+          "steps": 165,
+          "attempt": 6
+        },
+        {
+          "seed": 1100088,
+          "roles": [
+            "physician",
+            "chauffeur",
+            "correspondent"
+          ],
+          "turns": 20,
+          "steps": 150,
+          "attempt": 6
+        },
+        {
+          "seed": 1100101,
+          "roles": [
+            "esotericist",
+            "slayer",
+            "physician"
+          ],
+          "turns": 23,
+          "steps": 172,
+          "attempt": 4
+        },
+        {
+          "seed": 1100109,
+          "roles": [
+            "chauffeur",
+            "illusionist",
+            "investigator"
+          ],
+          "turns": 23,
+          "steps": 166,
+          "attempt": 8
+        },
+        {
+          "seed": 1100110,
+          "roles": [
+            "investigator",
+            "esotericist",
+            "correspondent"
+          ],
+          "turns": 23,
+          "steps": 160,
+          "attempt": 2
+        },
+        {
+          "seed": 1100123,
+          "roles": [
+            "illusionist",
+            "esotericist",
+            "chauffeur"
+          ],
+          "turns": 23,
+          "steps": 165,
+          "attempt": 4
+        },
+        {
+          "seed": 1100124,
+          "roles": [
+            "chauffeur",
+            "correspondent",
+            "illusionist"
+          ],
+          "turns": 19,
+          "steps": 131,
+          "attempt": 2
+        },
+        {
+          "seed": 1100127,
+          "roles": [
+            "slayer",
+            "esotericist",
+            "physician"
+          ],
+          "turns": 20,
+          "steps": 149,
+          "attempt": 4
+        },
+        {
+          "seed": 1100131,
+          "roles": [
+            "esotericist",
+            "physician",
+            "investigator"
+          ],
+          "turns": 22,
+          "steps": 162,
+          "attempt": 4
+        },
+        {
+          "seed": 1100148,
+          "roles": [
+            "investigator",
+            "physician",
+            "esotericist"
+          ],
+          "turns": 22,
+          "steps": 163,
+          "attempt": 5
+        },
+        {
+          "seed": 1100154,
+          "roles": [
+            "slayer",
+            "investigator",
+            "correspondent"
+          ],
+          "turns": 23,
+          "steps": 162,
+          "attempt": 8
+        },
+        {
+          "seed": 1100166,
+          "roles": [
+            "slayer",
+            "physician",
+            "investigator"
+          ],
+          "turns": 23,
+          "steps": 173,
+          "attempt": 1
+        },
+        {
+          "seed": 1100168,
+          "roles": [
+            "physician",
+            "esotericist",
+            "investigator"
+          ],
+          "turns": 19,
+          "steps": 139,
+          "attempt": 6
+        },
+        {
+          "seed": 1100169,
+          "roles": [
+            "investigator",
+            "physician",
+            "esotericist"
+          ],
+          "turns": 22,
+          "steps": 162,
+          "attempt": 5
+        },
+        {
+          "seed": 1100175,
+          "roles": [
+            "chauffeur",
+            "physician",
+            "esotericist"
+          ],
+          "turns": 21,
+          "steps": 154,
+          "attempt": 4
+        },
+        {
+          "seed": 1100178,
+          "roles": [
+            "investigator",
+            "physician",
+            "esotericist"
+          ],
+          "turns": 22,
+          "steps": 162,
+          "attempt": 5
+        },
+        {
+          "seed": 1100179,
+          "roles": [
+            "slayer",
+            "chauffeur",
+            "correspondent"
+          ],
+          "turns": 23,
+          "steps": 156,
+          "attempt": 6
+        },
+        {
+          "seed": 1100185,
+          "roles": [
+            "investigator",
+            "slayer",
+            "esotericist"
+          ],
+          "turns": 22,
+          "steps": 158,
+          "attempt": 4
+        },
+        {
+          "seed": 1100197,
+          "roles": [
+            "chauffeur",
+            "investigator",
+            "physician"
+          ],
+          "turns": 23,
+          "steps": 168,
+          "attempt": 4
+        },
+        {
+          "seed": 1100216,
+          "roles": [
+            "correspondent",
+            "esotericist",
+            "investigator"
+          ],
+          "turns": 19,
+          "steps": 138,
+          "attempt": 7
+        },
+        {
+          "seed": 1100224,
+          "roles": [
+            "investigator",
+            "physician",
+            "esotericist"
+          ],
+          "turns": 20,
+          "steps": 146,
+          "attempt": 1
+        },
+        {
+          "seed": 1100227,
+          "roles": [
+            "chauffeur",
+            "correspondent",
+            "investigator"
+          ],
+          "turns": 22,
+          "steps": 164,
+          "attempt": 1
+        },
+        {
+          "seed": 1100232,
+          "roles": [
+            "chauffeur",
+            "physician",
+            "investigator"
+          ],
+          "turns": 21,
+          "steps": 152,
+          "attempt": 7
+        },
+        {
+          "seed": 1100239,
+          "roles": [
+            "esotericist",
+            "illusionist",
+            "physician"
+          ],
+          "turns": 21,
+          "steps": 152,
+          "attempt": 1
+        },
+        {
+          "seed": 1100247,
+          "roles": [
+            "chauffeur",
+            "slayer",
+            "investigator"
+          ],
+          "turns": 22,
+          "steps": 156,
+          "attempt": 4
+        },
+        {
+          "seed": 1100248,
+          "roles": [
+            "slayer",
+            "correspondent",
+            "investigator"
+          ],
+          "turns": 22,
+          "steps": 160,
+          "attempt": 6
+        },
+        {
+          "seed": 1100251,
+          "roles": [
+            "correspondent",
+            "investigator",
+            "illusionist"
+          ],
+          "turns": 22,
+          "steps": 156,
+          "attempt": 5
+        },
+        {
+          "seed": 1100261,
+          "roles": [
+            "physician",
+            "chauffeur",
+            "slayer"
+          ],
+          "turns": 22,
+          "steps": 175,
+          "attempt": 6
+        },
+        {
+          "seed": 1100263,
+          "roles": [
+            "esotericist",
+            "investigator",
+            "physician"
+          ],
+          "turns": 20,
+          "steps": 147,
+          "attempt": 5
+        },
+        {
+          "seed": 1100267,
+          "roles": [
+            "investigator",
+            "esotericist",
+            "illusionist"
+          ],
+          "turns": 21,
+          "steps": 140,
+          "attempt": 1
+        },
+        {
+          "seed": 1100272,
+          "roles": [
+            "physician",
+            "chauffeur",
+            "correspondent"
+          ],
+          "turns": 22,
+          "steps": 171,
+          "attempt": 2
+        },
+        {
+          "seed": 1100283,
+          "roles": [
+            "physician",
+            "investigator",
+            "illusionist"
+          ],
+          "turns": 20,
+          "steps": 159,
+          "attempt": 6
+        },
+        {
+          "seed": 1100295,
+          "roles": [
+            "slayer",
+            "physician",
+            "illusionist"
+          ],
+          "turns": 22,
+          "steps": 163,
+          "attempt": 1
+        },
+        {
+          "seed": 1100300,
+          "roles": [
+            "physician",
+            "correspondent",
+            "illusionist"
+          ],
+          "turns": 19,
+          "steps": 143,
+          "attempt": 2
+        },
+        {
+          "seed": 1100307,
+          "roles": [
+            "chauffeur",
+            "slayer",
+            "illusionist"
+          ],
+          "turns": 23,
+          "steps": 166,
+          "attempt": 3
+        },
+        {
+          "seed": 1100309,
+          "roles": [
+            "investigator",
+            "slayer",
+            "physician"
+          ],
+          "turns": 22,
+          "steps": 154,
+          "attempt": 1
+        },
+        {
+          "seed": 1100334,
+          "roles": [
+            "investigator",
+            "esotericist",
+            "correspondent"
+          ],
+          "turns": 23,
+          "steps": 156,
+          "attempt": 5
+        },
+        {
+          "seed": 1100336,
+          "roles": [
+            "investigator",
+            "chauffeur",
+            "correspondent"
+          ],
+          "turns": 17,
+          "steps": 120,
+          "attempt": 5
+        },
+        {
+          "seed": 1100338,
+          "roles": [
+            "illusionist",
+            "esotericist",
+            "slayer"
+          ],
+          "turns": 21,
+          "steps": 158,
+          "attempt": 2
+        },
+        {
+          "seed": 1100339,
+          "roles": [
+            "illusionist",
+            "slayer",
+            "investigator"
+          ],
+          "turns": 21,
+          "steps": 158,
+          "attempt": 3
+        },
+        {
+          "seed": 1100340,
+          "roles": [
+            "chauffeur",
+            "correspondent",
+            "physician"
+          ],
+          "turns": 17,
+          "steps": 125,
+          "attempt": 6
+        },
+        {
+          "seed": 1100348,
+          "roles": [
+            "slayer",
+            "chauffeur",
+            "correspondent"
+          ],
+          "turns": 21,
+          "steps": 154,
+          "attempt": 8
+        }
+      ],
+      "4p": [
+        {
+          "seed": 2100029,
+          "roles": [
+            "slayer",
+            "physician",
+            "chauffeur",
+            "esotericist"
+          ],
+          "turns": 21,
+          "steps": 158,
+          "attempt": 7
+        },
+        {
+          "seed": 2100060,
+          "roles": [
+            "correspondent",
+            "slayer",
+            "investigator",
+            "illusionist"
+          ],
+          "turns": 24,
+          "steps": 175,
+          "attempt": 2
+        },
+        {
+          "seed": 2100068,
+          "roles": [
+            "esotericist",
+            "physician",
+            "correspondent",
+            "investigator"
+          ],
+          "turns": 24,
+          "steps": 181,
+          "attempt": 8
+        },
+        {
+          "seed": 2100078,
+          "roles": [
+            "chauffeur",
+            "esotericist",
+            "correspondent",
+            "physician"
+          ],
+          "turns": 23,
+          "steps": 173,
+          "attempt": 3
+        },
+        {
+          "seed": 2100087,
+          "roles": [
+            "correspondent",
+            "illusionist",
+            "investigator",
+            "physician"
+          ],
+          "turns": 24,
+          "steps": 167,
+          "attempt": 3
+        },
+        {
+          "seed": 2100101,
+          "roles": [
+            "illusionist",
+            "esotericist",
+            "chauffeur",
+            "correspondent"
+          ],
+          "turns": 24,
+          "steps": 170,
+          "attempt": 3
+        },
+        {
+          "seed": 2100127,
+          "roles": [
+            "correspondent",
+            "investigator",
+            "slayer",
+            "chauffeur"
+          ],
+          "turns": 24,
+          "steps": 163,
+          "attempt": 2
+        },
+        {
+          "seed": 2100130,
+          "roles": [
+            "investigator",
+            "correspondent",
+            "physician",
+            "slayer"
+          ],
+          "turns": 22,
+          "steps": 161,
+          "attempt": 3
+        },
+        {
+          "seed": 2100160,
+          "roles": [
+            "physician",
+            "esotericist",
+            "slayer",
+            "investigator"
+          ],
+          "turns": 21,
+          "steps": 158,
+          "attempt": 2
+        },
+        {
+          "seed": 2100167,
+          "roles": [
+            "esotericist",
+            "chauffeur",
+            "investigator",
+            "physician"
+          ],
+          "turns": 20,
+          "steps": 133,
+          "attempt": 2
+        },
+        {
+          "seed": 2100173,
+          "roles": [
+            "slayer",
+            "chauffeur",
+            "physician",
+            "investigator"
+          ],
+          "turns": 23,
+          "steps": 168,
+          "attempt": 8
+        },
+        {
+          "seed": 2100188,
+          "roles": [
+            "esotericist",
+            "illusionist",
+            "physician",
+            "slayer"
+          ],
+          "turns": 23,
+          "steps": 174,
+          "attempt": 3
+        },
+        {
+          "seed": 2100208,
+          "roles": [
+            "physician",
+            "investigator",
+            "illusionist",
+            "chauffeur"
+          ],
+          "turns": 20,
+          "steps": 137,
+          "attempt": 1
+        },
+        {
+          "seed": 2100209,
+          "roles": [
+            "chauffeur",
+            "illusionist",
+            "investigator",
+            "slayer"
+          ],
+          "turns": 23,
+          "steps": 161,
+          "attempt": 1
+        },
+        {
+          "seed": 2100215,
+          "roles": [
+            "physician",
+            "correspondent",
+            "investigator",
+            "chauffeur"
+          ],
+          "turns": 21,
+          "steps": 153,
+          "attempt": 1
+        },
+        {
+          "seed": 2100228,
+          "roles": [
+            "illusionist",
+            "chauffeur",
+            "slayer",
+            "investigator"
+          ],
+          "turns": 24,
+          "steps": 176,
+          "attempt": 8
+        },
+        {
+          "seed": 2100253,
+          "roles": [
+            "physician",
+            "investigator",
+            "slayer",
+            "correspondent"
+          ],
+          "turns": 24,
+          "steps": 180,
+          "attempt": 3
+        },
+        {
+          "seed": 2100279,
+          "roles": [
+            "physician",
+            "correspondent",
+            "esotericist",
+            "slayer"
+          ],
+          "turns": 24,
+          "steps": 171,
+          "attempt": 5
+        },
+        {
+          "seed": 2100305,
+          "roles": [
+            "investigator",
+            "esotericist",
+            "chauffeur",
+            "physician"
+          ],
+          "turns": 23,
+          "steps": 164,
+          "attempt": 6
+        },
+        {
+          "seed": 2100350,
+          "roles": [
+            "esotericist",
+            "illusionist",
+            "investigator",
+            "correspondent"
+          ],
+          "turns": 23,
+          "steps": 161,
+          "attempt": 1
+        },
+        {
+          "seed": 2100367,
+          "roles": [
+            "illusionist",
+            "investigator",
+            "correspondent",
+            "chauffeur"
+          ],
+          "turns": 23,
+          "steps": 166,
+          "attempt": 7
+        },
+        {
+          "seed": 2100375,
+          "roles": [
+            "investigator",
+            "correspondent",
+            "slayer",
+            "physician"
+          ],
+          "turns": 23,
+          "steps": 172,
+          "attempt": 4
+        },
+        {
+          "seed": 2100390,
+          "roles": [
+            "illusionist",
+            "investigator",
+            "correspondent",
+            "esotericist"
+          ],
+          "turns": 24,
+          "steps": 168,
+          "attempt": 4
+        },
+        {
+          "seed": 2100420,
+          "roles": [
+            "correspondent",
+            "slayer",
+            "esotericist",
+            "investigator"
+          ],
+          "turns": 24,
+          "steps": 179,
+          "attempt": 8
+        },
+        {
+          "seed": 2100442,
+          "roles": [
+            "illusionist",
+            "physician",
+            "investigator",
+            "correspondent"
+          ],
+          "turns": 23,
+          "steps": 167,
+          "attempt": 8
+        },
+        {
+          "seed": 2100455,
+          "roles": [
+            "correspondent",
+            "illusionist",
+            "investigator",
+            "physician"
+          ],
+          "turns": 24,
+          "steps": 180,
+          "attempt": 3
+        },
+        {
+          "seed": 2100459,
+          "roles": [
+            "correspondent",
+            "investigator",
+            "chauffeur",
+            "slayer"
+          ],
+          "turns": 22,
+          "steps": 160,
+          "attempt": 2
+        },
+        {
+          "seed": 2100574,
+          "roles": [
+            "esotericist",
+            "chauffeur",
+            "illusionist",
+            "physician"
+          ],
+          "turns": 24,
+          "steps": 179,
+          "attempt": 8
+        },
+        {
+          "seed": 2100576,
+          "roles": [
+            "correspondent",
+            "investigator",
+            "esotericist",
+            "physician"
+          ],
+          "turns": 23,
+          "steps": 170,
+          "attempt": 4
+        },
+        {
+          "seed": 2100606,
+          "roles": [
+            "correspondent",
+            "illusionist",
+            "investigator",
+            "slayer"
+          ],
+          "turns": 23,
+          "steps": 168,
+          "attempt": 3
+        },
+        {
+          "seed": 2100655,
+          "roles": [
+            "chauffeur",
+            "esotericist",
+            "investigator",
+            "physician"
+          ],
+          "turns": 23,
+          "steps": 167,
+          "attempt": 6
+        },
+        {
+          "seed": 2100658,
+          "roles": [
+            "investigator",
+            "chauffeur",
+            "correspondent",
+            "slayer"
+          ],
+          "turns": 23,
+          "steps": 159,
+          "attempt": 2
+        },
+        {
+          "seed": 2100695,
+          "roles": [
+            "investigator",
+            "slayer",
+            "chauffeur",
+            "correspondent"
+          ],
+          "turns": 21,
+          "steps": 157,
+          "attempt": 2
+        },
+        {
+          "seed": 2100846,
+          "roles": [
+            "chauffeur",
+            "slayer",
+            "investigator",
+            "physician"
+          ],
+          "turns": 23,
+          "steps": 165,
+          "attempt": 7
+        },
+        {
+          "seed": 2100888,
+          "roles": [
+            "investigator",
+            "esotericist",
+            "illusionist",
+            "slayer"
+          ],
+          "turns": 24,
+          "steps": 179,
+          "attempt": 7
+        },
+        {
+          "seed": 2100893,
+          "roles": [
+            "physician",
+            "investigator",
+            "esotericist",
+            "slayer"
+          ],
+          "turns": 24,
+          "steps": 189,
+          "attempt": 8
+        },
+        {
+          "seed": 2100932,
+          "roles": [
+            "slayer",
+            "correspondent",
+            "chauffeur",
+            "physician"
+          ],
+          "turns": 22,
+          "steps": 162,
+          "attempt": 7
+        },
+        {
+          "seed": 2100939,
+          "roles": [
+            "correspondent",
+            "slayer",
+            "chauffeur",
+            "investigator"
+          ],
+          "turns": 21,
+          "steps": 149,
+          "attempt": 4
+        },
+        {
+          "seed": 2100950,
+          "roles": [
+            "investigator",
+            "correspondent",
+            "esotericist",
+            "illusionist"
+          ],
+          "turns": 24,
+          "steps": 176,
+          "attempt": 6
+        },
+        {
+          "seed": 2100977,
+          "roles": [
+            "slayer",
+            "chauffeur",
+            "illusionist",
+            "physician"
+          ],
+          "turns": 22,
+          "steps": 163,
+          "attempt": 1
+        }
+      ]
+    },
+    "standard": {
+      "2p": [
+        {
+          "seed": 10100040,
+          "roles": [
+            "investigator",
+            "chauffeur"
+          ],
+          "turns": 19,
+          "steps": 134,
+          "attempt": 1
+        },
+        {
+          "seed": 10100044,
+          "roles": [
+            "correspondent",
+            "investigator"
+          ],
+          "turns": 21,
+          "steps": 161,
+          "attempt": 6
+        },
+        {
+          "seed": 10100053,
+          "roles": [
+            "chauffeur",
+            "investigator"
+          ],
+          "turns": 16,
+          "steps": 113,
+          "attempt": 4
+        },
+        {
+          "seed": 10100062,
+          "roles": [
+            "slayer",
+            "investigator"
+          ],
+          "turns": 18,
+          "steps": 121,
+          "attempt": 2
+        },
+        {
+          "seed": 10100101,
+          "roles": [
+            "investigator",
+            "chauffeur"
+          ],
+          "turns": 17,
+          "steps": 121,
+          "attempt": 4
+        },
+        {
+          "seed": 10100103,
+          "roles": [
+            "investigator",
+            "esotericist"
+          ],
+          "turns": 21,
+          "steps": 140,
+          "attempt": 2
+        },
+        {
+          "seed": 10100125,
+          "roles": [
+            "correspondent",
+            "physician"
+          ],
+          "turns": 21,
+          "steps": 155,
+          "attempt": 6
+        },
+        {
+          "seed": 10100144,
+          "roles": [
+            "investigator",
+            "physician"
+          ],
+          "turns": 19,
+          "steps": 141,
+          "attempt": 7
+        },
+        {
+          "seed": 10100168,
+          "roles": [
+            "chauffeur",
+            "correspondent"
+          ],
+          "turns": 21,
+          "steps": 153,
+          "attempt": 2
+        },
+        {
+          "seed": 10100174,
+          "roles": [
+            "chauffeur",
+            "correspondent"
+          ],
+          "turns": 20,
+          "steps": 145,
+          "attempt": 2
+        },
+        {
+          "seed": 10100181,
+          "roles": [
+            "investigator",
+            "illusionist"
+          ],
+          "turns": 21,
+          "steps": 153,
+          "attempt": 5
+        },
+        {
+          "seed": 10100183,
+          "roles": [
+            "illusionist",
+            "investigator"
+          ],
+          "turns": 15,
+          "steps": 105,
+          "attempt": 7
+        },
+        {
+          "seed": 10100199,
+          "roles": [
+            "slayer",
+            "illusionist"
+          ],
+          "turns": 18,
+          "steps": 123,
+          "attempt": 3
+        },
+        {
+          "seed": 10100203,
+          "roles": [
+            "slayer",
+            "esotericist"
+          ],
+          "turns": 21,
+          "steps": 153,
+          "attempt": 3
+        },
+        {
+          "seed": 10100214,
+          "roles": [
+            "esotericist",
+            "physician"
+          ],
+          "turns": 21,
+          "steps": 156,
+          "attempt": 4
+        },
+        {
+          "seed": 10100221,
+          "roles": [
+            "correspondent",
+            "investigator"
+          ],
+          "turns": 19,
+          "steps": 135,
+          "attempt": 3
+        },
+        {
+          "seed": 10100232,
+          "roles": [
+            "slayer",
+            "investigator"
+          ],
+          "turns": 21,
+          "steps": 153,
+          "attempt": 1
+        },
+        {
+          "seed": 10100239,
+          "roles": [
+            "investigator",
+            "slayer"
+          ],
+          "turns": 15,
+          "steps": 107,
+          "attempt": 5
+        },
+        {
+          "seed": 10100243,
+          "roles": [
+            "chauffeur",
+            "physician"
+          ],
+          "turns": 21,
+          "steps": 158,
+          "attempt": 4
+        },
+        {
+          "seed": 10100256,
+          "roles": [
+            "slayer",
+            "esotericist"
+          ],
+          "turns": 20,
+          "steps": 141,
+          "attempt": 6
+        },
+        {
+          "seed": 10100259,
+          "roles": [
+            "esotericist",
+            "illusionist"
+          ],
+          "turns": 18,
+          "steps": 131,
+          "attempt": 4
+        },
+        {
+          "seed": 10100270,
+          "roles": [
+            "slayer",
+            "chauffeur"
+          ],
+          "turns": 20,
+          "steps": 150,
+          "attempt": 8
+        },
+        {
+          "seed": 10100278,
+          "roles": [
+            "slayer",
+            "investigator"
+          ],
+          "turns": 18,
+          "steps": 121,
+          "attempt": 2
+        },
+        {
+          "seed": 10100280,
+          "roles": [
+            "physician",
+            "illusionist"
+          ],
+          "turns": 19,
+          "steps": 141,
+          "attempt": 3
+        },
+        {
+          "seed": 10100282,
+          "roles": [
+            "esotericist",
+            "correspondent"
+          ],
+          "turns": 18,
+          "steps": 135,
+          "attempt": 2
+        },
+        {
+          "seed": 10100291,
+          "roles": [
+            "investigator",
+            "slayer"
+          ],
+          "turns": 21,
+          "steps": 146,
+          "attempt": 6
+        },
+        {
+          "seed": 10100299,
+          "roles": [
+            "investigator",
+            "physician"
+          ],
+          "turns": 15,
+          "steps": 112,
+          "attempt": 3
+        },
+        {
+          "seed": 10100307,
+          "roles": [
+            "investigator",
+            "correspondent"
+          ],
+          "turns": 13,
+          "steps": 84,
+          "attempt": 7
+        },
+        {
+          "seed": 10100316,
+          "roles": [
+            "investigator",
+            "chauffeur"
+          ],
+          "turns": 17,
+          "steps": 117,
+          "attempt": 1
+        },
+        {
+          "seed": 10100334,
+          "roles": [
+            "correspondent",
+            "physician"
+          ],
+          "turns": 21,
+          "steps": 166,
+          "attempt": 1
+        },
+        {
+          "seed": 10100339,
+          "roles": [
+            "illusionist",
+            "investigator"
+          ],
+          "turns": 15,
+          "steps": 110,
+          "attempt": 1
+        },
+        {
+          "seed": 10100355,
+          "roles": [
+            "correspondent",
+            "investigator"
+          ],
+          "turns": 19,
+          "steps": 138,
+          "attempt": 1
+        },
+        {
+          "seed": 10100359,
+          "roles": [
+            "investigator",
+            "slayer"
+          ],
+          "turns": 21,
+          "steps": 153,
+          "attempt": 7
+        },
+        {
+          "seed": 10100365,
+          "roles": [
+            "illusionist",
+            "investigator"
+          ],
+          "turns": 18,
+          "steps": 126,
+          "attempt": 2
+        },
+        {
+          "seed": 10100370,
+          "roles": [
+            "investigator",
+            "chauffeur"
+          ],
+          "turns": 19,
+          "steps": 134,
+          "attempt": 2
+        },
+        {
+          "seed": 10100372,
+          "roles": [
+            "slayer",
+            "correspondent"
+          ],
+          "turns": 19,
+          "steps": 137,
+          "attempt": 4
+        },
+        {
+          "seed": 10100398,
+          "roles": [
+            "slayer",
+            "esotericist"
+          ],
+          "turns": 21,
+          "steps": 156,
+          "attempt": 4
+        },
+        {
+          "seed": 10100401,
+          "roles": [
+            "investigator",
+            "esotericist"
+          ],
+          "turns": 21,
+          "steps": 157,
+          "attempt": 4
+        },
+        {
+          "seed": 10100409,
+          "roles": [
+            "correspondent",
+            "investigator"
+          ],
+          "turns": 18,
+          "steps": 123,
+          "attempt": 1
+        },
+        {
+          "seed": 10100414,
+          "roles": [
+            "physician",
+            "correspondent"
+          ],
+          "turns": 16,
+          "steps": 121,
+          "attempt": 1
+        },
+        {
+          "seed": 10100423,
+          "roles": [
+            "illusionist",
+            "chauffeur"
+          ],
+          "turns": 20,
+          "steps": 144,
+          "attempt": 7
+        },
+        {
+          "seed": 10100431,
+          "roles": [
+            "chauffeur",
+            "correspondent"
+          ],
+          "turns": 21,
+          "steps": 145,
+          "attempt": 3
+        },
+        {
+          "seed": 10100464,
+          "roles": [
+            "illusionist",
+            "correspondent"
+          ],
+          "turns": 20,
+          "steps": 141,
+          "attempt": 1
+        },
+        {
+          "seed": 10100470,
+          "roles": [
+            "investigator",
+            "slayer"
+          ],
+          "turns": 13,
+          "steps": 82,
+          "attempt": 1
+        },
+        {
+          "seed": 10100506,
+          "roles": [
+            "investigator",
+            "correspondent"
+          ],
+          "turns": 19,
+          "steps": 137,
+          "attempt": 8
+        },
+        {
+          "seed": 10100528,
+          "roles": [
+            "illusionist",
+            "esotericist"
+          ],
+          "turns": 21,
+          "steps": 158,
+          "attempt": 3
+        },
+        {
+          "seed": 10100530,
+          "roles": [
+            "esotericist",
+            "investigator"
+          ],
+          "turns": 18,
+          "steps": 121,
+          "attempt": 5
+        },
+        {
+          "seed": 10100538,
+          "roles": [
+            "chauffeur",
+            "investigator"
+          ],
+          "turns": 20,
+          "steps": 142,
+          "attempt": 6
+        },
+        {
+          "seed": 10100551,
+          "roles": [
+            "investigator",
+            "esotericist"
+          ],
+          "turns": 16,
+          "steps": 112,
+          "attempt": 3
+        },
+        {
+          "seed": 10100553,
+          "roles": [
+            "investigator",
+            "slayer"
+          ],
+          "turns": 19,
+          "steps": 137,
+          "attempt": 4
+        }
+      ],
+      "3p": [
+        {
+          "seed": 11100006,
+          "roles": [
+            "physician",
+            "investigator",
+            "slayer"
+          ],
+          "turns": 20,
+          "steps": 149,
+          "attempt": 3
+        },
+        {
+          "seed": 11100026,
+          "roles": [
+            "slayer",
+            "illusionist",
+            "chauffeur"
+          ],
+          "turns": 19,
+          "steps": 146,
+          "attempt": 2
+        },
+        {
+          "seed": 11100063,
+          "roles": [
+            "physician",
+            "chauffeur",
+            "illusionist"
+          ],
+          "turns": 18,
+          "steps": 130,
+          "attempt": 8
+        },
+        {
+          "seed": 11100071,
+          "roles": [
+            "chauffeur",
+            "physician",
+            "illusionist"
+          ],
+          "turns": 20,
+          "steps": 150,
+          "attempt": 5
+        },
+        {
+          "seed": 11100073,
+          "roles": [
+            "correspondent",
+            "illusionist",
+            "investigator"
+          ],
+          "turns": 21,
+          "steps": 147,
+          "attempt": 4
+        },
+        {
+          "seed": 11100098,
+          "roles": [
+            "physician",
+            "slayer",
+            "esotericist"
+          ],
+          "turns": 19,
+          "steps": 145,
+          "attempt": 5
+        },
+        {
+          "seed": 11100151,
+          "roles": [
+            "esotericist",
+            "illusionist",
+            "investigator"
+          ],
+          "turns": 18,
+          "steps": 130,
+          "attempt": 6
+        },
+        {
+          "seed": 11100152,
+          "roles": [
+            "esotericist",
+            "correspondent",
+            "physician"
+          ],
+          "turns": 21,
+          "steps": 161,
+          "attempt": 7
+        },
+        {
+          "seed": 11100175,
+          "roles": [
+            "slayer",
+            "investigator",
+            "illusionist"
+          ],
+          "turns": 19,
+          "steps": 135,
+          "attempt": 2
+        },
+        {
+          "seed": 11100230,
+          "roles": [
+            "investigator",
+            "correspondent",
+            "physician"
+          ],
+          "turns": 21,
+          "steps": 149,
+          "attempt": 6
+        },
+        {
+          "seed": 11100240,
+          "roles": [
+            "correspondent",
+            "slayer",
+            "chauffeur"
+          ],
+          "turns": 19,
+          "steps": 133,
+          "attempt": 7
+        },
+        {
+          "seed": 11100250,
+          "roles": [
+            "investigator",
+            "physician",
+            "chauffeur"
+          ],
+          "turns": 19,
+          "steps": 140,
+          "attempt": 7
+        },
+        {
+          "seed": 11100252,
+          "roles": [
+            "investigator",
+            "illusionist",
+            "physician"
+          ],
+          "turns": 19,
+          "steps": 135,
+          "attempt": 1
+        },
+        {
+          "seed": 11100281,
+          "roles": [
+            "esotericist",
+            "slayer",
+            "investigator"
+          ],
+          "turns": 20,
+          "steps": 142,
+          "attempt": 1
+        },
+        {
+          "seed": 11100292,
+          "roles": [
+            "physician",
+            "chauffeur",
+            "correspondent"
+          ],
+          "turns": 20,
+          "steps": 155,
+          "attempt": 1
+        },
+        {
+          "seed": 11100325,
+          "roles": [
+            "physician",
+            "esotericist",
+            "investigator"
+          ],
+          "turns": 21,
+          "steps": 157,
+          "attempt": 4
+        },
+        {
+          "seed": 11100327,
+          "roles": [
+            "investigator",
+            "physician",
+            "illusionist"
+          ],
+          "turns": 18,
+          "steps": 131,
+          "attempt": 4
+        },
+        {
+          "seed": 11100328,
+          "roles": [
+            "investigator",
+            "physician",
+            "correspondent"
+          ],
+          "turns": 18,
+          "steps": 129,
+          "attempt": 5
+        },
+        {
+          "seed": 11100334,
+          "roles": [
+            "slayer",
+            "correspondent",
+            "investigator"
+          ],
+          "turns": 21,
+          "steps": 151,
+          "attempt": 6
+        },
+        {
+          "seed": 11100372,
+          "roles": [
+            "investigator",
+            "slayer",
+            "correspondent"
+          ],
+          "turns": 19,
+          "steps": 135,
+          "attempt": 7
+        },
+        {
+          "seed": 11100404,
+          "roles": [
+            "correspondent",
+            "investigator",
+            "chauffeur"
+          ],
+          "turns": 21,
+          "steps": 157,
+          "attempt": 1
+        },
+        {
+          "seed": 11100417,
+          "roles": [
+            "investigator",
+            "illusionist",
+            "physician"
+          ],
+          "turns": 21,
+          "steps": 153,
+          "attempt": 8
+        },
+        {
+          "seed": 11100449,
+          "roles": [
+            "physician",
+            "investigator",
+            "correspondent"
+          ],
+          "turns": 17,
+          "steps": 126,
+          "attempt": 1
+        },
+        {
+          "seed": 11100458,
+          "roles": [
+            "chauffeur",
+            "investigator",
+            "correspondent"
+          ],
+          "turns": 18,
+          "steps": 135,
+          "attempt": 7
+        },
+        {
+          "seed": 11100473,
+          "roles": [
+            "illusionist",
+            "physician",
+            "investigator"
+          ],
+          "turns": 20,
+          "steps": 151,
+          "attempt": 4
+        },
+        {
+          "seed": 11100480,
+          "roles": [
+            "investigator",
+            "esotericist",
+            "illusionist"
+          ],
+          "turns": 21,
+          "steps": 146,
+          "attempt": 3
+        },
+        {
+          "seed": 11100524,
+          "roles": [
+            "chauffeur",
+            "investigator",
+            "esotericist"
+          ],
+          "turns": 19,
+          "steps": 131,
+          "attempt": 1
+        },
+        {
+          "seed": 11100530,
+          "roles": [
+            "physician",
+            "esotericist",
+            "investigator"
+          ],
+          "turns": 20,
+          "steps": 147,
+          "attempt": 1
+        },
+        {
+          "seed": 11100536,
+          "roles": [
+            "investigator",
+            "slayer",
+            "chauffeur"
+          ],
+          "turns": 17,
+          "steps": 121,
+          "attempt": 7
+        },
+        {
+          "seed": 11100546,
+          "roles": [
+            "correspondent",
+            "illusionist",
+            "investigator"
+          ],
+          "turns": 18,
+          "steps": 123,
+          "attempt": 1
+        },
+        {
+          "seed": 11100567,
+          "roles": [
+            "investigator",
+            "slayer",
+            "correspondent"
+          ],
+          "turns": 17,
+          "steps": 113,
+          "attempt": 7
+        },
+        {
+          "seed": 11100574,
+          "roles": [
+            "illusionist",
+            "slayer",
+            "investigator"
+          ],
+          "turns": 20,
+          "steps": 144,
+          "attempt": 2
+        },
+        {
+          "seed": 11100585,
+          "roles": [
+            "illusionist",
+            "correspondent",
+            "chauffeur"
+          ],
+          "turns": 19,
+          "steps": 137,
+          "attempt": 5
+        },
+        {
+          "seed": 11100589,
+          "roles": [
+            "slayer",
+            "investigator",
+            "correspondent"
+          ],
+          "turns": 20,
+          "steps": 140,
+          "attempt": 1
+        },
+        {
+          "seed": 11100602,
+          "roles": [
+            "slayer",
+            "investigator",
+            "correspondent"
+          ],
+          "turns": 21,
+          "steps": 151,
+          "attempt": 5
+        },
+        {
+          "seed": 11100603,
+          "roles": [
+            "investigator",
+            "physician",
+            "illusionist"
+          ],
+          "turns": 21,
+          "steps": 160,
+          "attempt": 1
+        },
+        {
+          "seed": 11100630,
+          "roles": [
+            "illusionist",
+            "investigator",
+            "correspondent"
+          ],
+          "turns": 21,
+          "steps": 149,
+          "attempt": 8
+        },
+        {
+          "seed": 11100652,
+          "roles": [
+            "correspondent",
+            "physician",
+            "investigator"
+          ],
+          "turns": 20,
+          "steps": 143,
+          "attempt": 6
+        },
+        {
+          "seed": 11100666,
+          "roles": [
+            "investigator",
+            "physician",
+            "correspondent"
+          ],
+          "turns": 21,
+          "steps": 161,
+          "attempt": 6
+        },
+        {
+          "seed": 11100696,
+          "roles": [
+            "esotericist",
+            "physician",
+            "correspondent"
+          ],
+          "turns": 20,
+          "steps": 151,
+          "attempt": 6
+        },
+        {
+          "seed": 11100742,
+          "roles": [
+            "investigator",
+            "esotericist",
+            "physician"
+          ],
+          "turns": 21,
+          "steps": 159,
+          "attempt": 8
+        },
+        {
+          "seed": 11100778,
+          "roles": [
+            "chauffeur",
+            "slayer",
+            "correspondent"
+          ],
+          "turns": 19,
+          "steps": 136,
+          "attempt": 8
+        },
+        {
+          "seed": 11100791,
+          "roles": [
+            "slayer",
+            "esotericist",
+            "correspondent"
+          ],
+          "turns": 21,
+          "steps": 159,
+          "attempt": 3
+        },
+        {
+          "seed": 11100820,
+          "roles": [
+            "chauffeur",
+            "slayer",
+            "esotericist"
+          ],
+          "turns": 21,
+          "steps": 161,
+          "attempt": 2
+        },
+        {
+          "seed": 11100876,
+          "roles": [
+            "slayer",
+            "chauffeur",
+            "illusionist"
+          ],
+          "turns": 18,
+          "steps": 136,
+          "attempt": 2
+        },
+        {
+          "seed": 11100899,
+          "roles": [
+            "esotericist",
+            "investigator",
+            "correspondent"
+          ],
+          "turns": 20,
+          "steps": 142,
+          "attempt": 1
+        },
+        {
+          "seed": 11100996,
+          "roles": [
+            "investigator",
+            "chauffeur",
+            "correspondent"
+          ],
+          "turns": 20,
+          "steps": 142,
+          "attempt": 3
+        }
+      ],
+      "4p": [
+        {
+          "seed": 12100131,
+          "roles": [
+            "chauffeur",
+            "illusionist",
+            "investigator",
+            "correspondent"
+          ],
+          "turns": 18,
+          "steps": 129,
+          "attempt": 6
+        },
+        {
+          "seed": 12100180,
+          "roles": [
+            "chauffeur",
+            "investigator",
+            "slayer",
+            "illusionist"
+          ],
+          "turns": 21,
+          "steps": 154,
+          "attempt": 1
+        },
+        {
+          "seed": 12100542,
+          "roles": [
+            "chauffeur",
+            "illusionist",
+            "slayer",
+            "investigator"
+          ],
+          "turns": 22,
+          "steps": 164,
+          "attempt": 7
+        },
+        {
+          "seed": 12100564,
+          "roles": [
+            "slayer",
+            "illusionist",
+            "correspondent",
+            "physician"
+          ],
+          "turns": 22,
+          "steps": 155,
+          "attempt": 3
+        },
+        {
+          "seed": 12100677,
+          "roles": [
+            "chauffeur",
+            "investigator",
+            "esotericist",
+            "illusionist"
+          ],
+          "turns": 22,
+          "steps": 157,
+          "attempt": 7
+        },
+        {
+          "seed": 12100771,
+          "roles": [
+            "slayer",
+            "illusionist",
+            "esotericist",
+            "investigator"
+          ],
+          "turns": 22,
+          "steps": 155,
+          "attempt": 1
+        }
+      ]
+    },
+    "expert": {
+      "2p": [
+        {
+          "seed": 20100061,
+          "roles": [
+            "chauffeur",
+            "investigator"
+          ],
+          "turns": 16,
+          "steps": 111,
+          "attempt": 6
+        },
+        {
+          "seed": 20100160,
+          "roles": [
+            "investigator",
+            "slayer"
+          ],
+          "turns": 19,
+          "steps": 139,
+          "attempt": 4
+        },
+        {
+          "seed": 20100166,
+          "roles": [
+            "investigator",
+            "slayer"
+          ],
+          "turns": 18,
+          "steps": 119,
+          "attempt": 3
+        },
+        {
+          "seed": 20100210,
+          "roles": [
+            "investigator",
+            "esotericist"
+          ],
+          "turns": 15,
+          "steps": 100,
+          "attempt": 6
+        },
+        {
+          "seed": 20100215,
+          "roles": [
+            "investigator",
+            "correspondent"
+          ],
+          "turns": 19,
+          "steps": 145,
+          "attempt": 6
+        },
+        {
+          "seed": 20100279,
+          "roles": [
+            "investigator",
+            "esotericist"
+          ],
+          "turns": 19,
+          "steps": 135,
+          "attempt": 6
+        },
+        {
+          "seed": 20100340,
+          "roles": [
+            "illusionist",
+            "chauffeur"
+          ],
+          "turns": 17,
+          "steps": 123,
+          "attempt": 8
+        },
+        {
+          "seed": 20100412,
+          "roles": [
+            "physician",
+            "chauffeur"
+          ],
+          "turns": 19,
+          "steps": 139,
+          "attempt": 3
+        },
+        {
+          "seed": 20100413,
+          "roles": [
+            "physician",
+            "investigator"
+          ],
+          "turns": 15,
+          "steps": 114,
+          "attempt": 4
+        },
+        {
+          "seed": 20100424,
+          "roles": [
+            "investigator",
+            "chauffeur"
+          ],
+          "turns": 18,
+          "steps": 130,
+          "attempt": 1
+        },
+        {
+          "seed": 20100439,
+          "roles": [
+            "investigator",
+            "correspondent"
+          ],
+          "turns": 15,
+          "steps": 104,
+          "attempt": 3
+        },
+        {
+          "seed": 20100444,
+          "roles": [
+            "investigator",
+            "correspondent"
+          ],
+          "turns": 19,
+          "steps": 148,
+          "attempt": 3
+        },
+        {
+          "seed": 20100466,
+          "roles": [
+            "correspondent",
+            "investigator"
+          ],
+          "turns": 13,
+          "steps": 98,
+          "attempt": 1
+        },
+        {
+          "seed": 20100471,
+          "roles": [
+            "chauffeur",
+            "investigator"
+          ],
+          "turns": 16,
+          "steps": 113,
+          "attempt": 1
+        },
+        {
+          "seed": 20100472,
+          "roles": [
+            "investigator",
+            "esotericist"
+          ],
+          "turns": 17,
+          "steps": 122,
+          "attempt": 7
+        },
+        {
+          "seed": 20100473,
+          "roles": [
+            "investigator",
+            "slayer"
+          ],
+          "turns": 19,
+          "steps": 127,
+          "attempt": 3
+        },
+        {
+          "seed": 20100521,
+          "roles": [
+            "investigator",
+            "illusionist"
+          ],
+          "turns": 19,
+          "steps": 136,
+          "attempt": 2
+        },
+        {
+          "seed": 20100527,
+          "roles": [
+            "investigator",
+            "illusionist"
+          ],
+          "turns": 19,
+          "steps": 142,
+          "attempt": 7
+        },
+        {
+          "seed": 20100547,
+          "roles": [
+            "investigator",
+            "slayer"
+          ],
+          "turns": 19,
+          "steps": 128,
+          "attempt": 7
+        },
+        {
+          "seed": 20100552,
+          "roles": [
+            "chauffeur",
+            "investigator"
+          ],
+          "turns": 19,
+          "steps": 132,
+          "attempt": 4
+        },
+        {
+          "seed": 20100564,
+          "roles": [
+            "chauffeur",
+            "illusionist"
+          ],
+          "turns": 19,
+          "steps": 135,
+          "attempt": 7
+        },
+        {
+          "seed": 20100568,
+          "roles": [
+            "correspondent",
+            "illusionist"
+          ],
+          "turns": 18,
+          "steps": 127,
+          "attempt": 3
+        },
+        {
+          "seed": 20100595,
+          "roles": [
+            "correspondent",
+            "investigator"
+          ],
+          "turns": 19,
+          "steps": 138,
+          "attempt": 2
+        },
+        {
+          "seed": 20100606,
+          "roles": [
+            "investigator",
+            "chauffeur"
+          ],
+          "turns": 18,
+          "steps": 127,
+          "attempt": 8
+        },
+        {
+          "seed": 20100609,
+          "roles": [
+            "investigator",
+            "chauffeur"
+          ],
+          "turns": 17,
+          "steps": 122,
+          "attempt": 2
+        },
+        {
+          "seed": 20100668,
+          "roles": [
+            "illusionist",
+            "investigator"
+          ],
+          "turns": 15,
+          "steps": 101,
+          "attempt": 4
+        },
+        {
+          "seed": 20100717,
+          "roles": [
+            "slayer",
+            "illusionist"
+          ],
+          "turns": 16,
+          "steps": 118,
+          "attempt": 5
+        },
+        {
+          "seed": 20100725,
+          "roles": [
+            "chauffeur",
+            "illusionist"
+          ],
+          "turns": 19,
+          "steps": 139,
+          "attempt": 1
+        },
+        {
+          "seed": 20100726,
+          "roles": [
+            "esotericist",
+            "investigator"
+          ],
+          "turns": 16,
+          "steps": 111,
+          "attempt": 1
+        },
+        {
+          "seed": 20100733,
+          "roles": [
+            "investigator",
+            "illusionist"
+          ],
+          "turns": 17,
+          "steps": 111,
+          "attempt": 2
+        },
+        {
+          "seed": 20100735,
+          "roles": [
+            "correspondent",
+            "esotericist"
+          ],
+          "turns": 18,
+          "steps": 138,
+          "attempt": 5
+        },
+        {
+          "seed": 20100757,
+          "roles": [
+            "chauffeur",
+            "slayer"
+          ],
+          "turns": 19,
+          "steps": 144,
+          "attempt": 8
+        },
+        {
+          "seed": 20100759,
+          "roles": [
+            "chauffeur",
+            "correspondent"
+          ],
+          "turns": 17,
+          "steps": 130,
+          "attempt": 6
+        },
+        {
+          "seed": 20100781,
+          "roles": [
+            "investigator",
+            "correspondent"
+          ],
+          "turns": 17,
+          "steps": 122,
+          "attempt": 6
+        },
+        {
+          "seed": 20100788,
+          "roles": [
+            "investigator",
+            "correspondent"
+          ],
+          "turns": 18,
+          "steps": 128,
+          "attempt": 2
+        },
+        {
+          "seed": 20100807,
+          "roles": [
+            "correspondent",
+            "investigator"
+          ],
+          "turns": 18,
+          "steps": 122,
+          "attempt": 8
+        },
+        {
+          "seed": 20100852,
+          "roles": [
+            "chauffeur",
+            "investigator"
+          ],
+          "turns": 15,
+          "steps": 110,
+          "attempt": 1
+        },
+        {
+          "seed": 20100872,
+          "roles": [
+            "esotericist",
+            "illusionist"
+          ],
+          "turns": 18,
+          "steps": 126,
+          "attempt": 8
+        },
+        {
+          "seed": 20100873,
+          "roles": [
+            "chauffeur",
+            "investigator"
+          ],
+          "turns": 17,
+          "steps": 119,
+          "attempt": 1
+        },
+        {
+          "seed": 20100968,
+          "roles": [
+            "illusionist",
+            "investigator"
+          ],
+          "turns": 19,
+          "steps": 130,
+          "attempt": 3
+        }
+      ],
+      "3p": [
+        {
+          "seed": 21100007,
+          "roles": [
+            "physician",
+            "esotericist",
+            "chauffeur"
+          ],
+          "turns": 19,
+          "steps": 141,
+          "attempt": 4
+        },
+        {
+          "seed": 21100068,
+          "roles": [
+            "physician",
+            "correspondent",
+            "chauffeur"
+          ],
+          "turns": 17,
+          "steps": 125,
+          "attempt": 3
+        },
+        {
+          "seed": 21100078,
+          "roles": [
+            "physician",
+            "correspondent",
+            "chauffeur"
+          ],
+          "turns": 17,
+          "steps": 129,
+          "attempt": 3
+        },
+        {
+          "seed": 21100094,
+          "roles": [
+            "chauffeur",
+            "esotericist",
+            "investigator"
+          ],
+          "turns": 18,
+          "steps": 128,
+          "attempt": 5
+        },
+        {
+          "seed": 21100098,
+          "roles": [
+            "investigator",
+            "illusionist",
+            "correspondent"
+          ],
+          "turns": 17,
+          "steps": 118,
+          "attempt": 3
+        },
+        {
+          "seed": 21100125,
+          "roles": [
+            "investigator",
+            "chauffeur",
+            "esotericist"
+          ],
+          "turns": 18,
+          "steps": 131,
+          "attempt": 8
+        },
+        {
+          "seed": 21100134,
+          "roles": [
+            "chauffeur",
+            "esotericist",
+            "investigator"
+          ],
+          "turns": 18,
+          "steps": 131,
+          "attempt": 5
+        },
+        {
+          "seed": 21100481,
+          "roles": [
+            "chauffeur",
+            "illusionist",
+            "investigator"
+          ],
+          "turns": 19,
+          "steps": 143,
+          "attempt": 2
+        },
+        {
+          "seed": 21100627,
+          "roles": [
+            "investigator",
+            "correspondent",
+            "chauffeur"
+          ],
+          "turns": 16,
+          "steps": 106,
+          "attempt": 3
+        },
+        {
+          "seed": 21100633,
+          "roles": [
+            "physician",
+            "slayer",
+            "investigator"
+          ],
+          "turns": 19,
+          "steps": 138,
+          "attempt": 7
+        },
+        {
+          "seed": 21100732,
+          "roles": [
+            "chauffeur",
+            "esotericist",
+            "slayer"
+          ],
+          "turns": 19,
+          "steps": 132,
+          "attempt": 2
+        },
+        {
+          "seed": 21100880,
+          "roles": [
+            "investigator",
+            "chauffeur",
+            "correspondent"
+          ],
+          "turns": 18,
+          "steps": 128,
+          "attempt": 5
+        },
+        {
+          "seed": 21100885,
+          "roles": [
+            "investigator",
+            "chauffeur",
+            "correspondent"
+          ],
+          "turns": 19,
+          "steps": 125,
+          "attempt": 1
+        },
+        {
+          "seed": 21100889,
+          "roles": [
+            "investigator",
+            "slayer",
+            "illusionist"
+          ],
+          "turns": 19,
+          "steps": 137,
+          "attempt": 6
+        },
+        {
+          "seed": 21100901,
+          "roles": [
+            "esotericist",
+            "slayer",
+            "investigator"
+          ],
+          "turns": 18,
+          "steps": 135,
+          "attempt": 7
+        },
+        {
+          "seed": 21100906,
+          "roles": [
+            "physician",
+            "esotericist",
+            "investigator"
+          ],
+          "turns": 18,
+          "steps": 131,
+          "attempt": 3
+        },
+        {
+          "seed": 21100915,
+          "roles": [
+            "investigator",
+            "physician",
+            "slayer"
+          ],
+          "turns": 14,
+          "steps": 102,
+          "attempt": 5
+        },
+        {
+          "seed": 21100947,
+          "roles": [
+            "physician",
+            "esotericist",
+            "investigator"
+          ],
+          "turns": 19,
+          "steps": 139,
+          "attempt": 6
+        }
+      ],
+      "4p": []
+    }
+  }
+}

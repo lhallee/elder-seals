@@ -1,0 +1,738 @@
+{
+  "format_version": 1,
+  "architecture": "ElderSealsResMLPPointerPolicy",
+  "weights_file": "coach_weights.bin",
+  "dtype": "mixed_fp16_2d_fp32_1d",
+  "endianness": "little",
+  "total_params": 1391918,
+  "binary_bytes": 2798944,
+  "sha256": "5947b4e1e4fa6d8fb11532a266f2dc6a214ffaf6e5e3db44145fe8ec01fe4507",
+  "masked_logit_fill": -1000000000,
+  "loc_to_town": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    3,
+    3,
+    3,
+    3,
+    3,
+    3,
+    4
+  ],
+  "config": {
+    "num_roles": 8,
+    "num_locations": 25,
+    "num_towns": 5,
+    "num_old_ones": 13,
+    "num_relics": 13,
+    "num_difficulties": 3,
+    "num_player_counts": 3,
+    "num_phases": 16,
+    "num_action_types": 28,
+    "num_rel_players": 5,
+    "state_cat_dim": 18,
+    "action_cat_dim": 7,
+    "state_dense_dim": 344,
+    "action_dense_dim": 18,
+    "player_block_offset": 216,
+    "player_block_stride": 22,
+    "player_relic_mask_local_offset": 8,
+    "player_relic_mask_len": 12,
+    "role_emb_dim": 16,
+    "loc_emb_dim": 24,
+    "town_emb_dim": 12,
+    "old_one_emb_dim": 16,
+    "relic_emb_dim": 16,
+    "meta_emb_dim": 8,
+    "phase_emb_dim": 16,
+    "action_type_emb_dim": 24,
+    "rel_player_emb_dim": 8,
+    "d_model": 256,
+    "d_ff": 512,
+    "num_res_blocks": 4,
+    "d_pointer": 128,
+    "d_value_hidden": 128,
+    "layer_norm_eps": 0.00001
+  },
+  "canonical_ids": {
+    "roles": [
+      "investigator",
+      "physician",
+      "chauffeur",
+      "slayer",
+      "illusionist",
+      "esotericist",
+      "correspondent"
+    ],
+    "towns": [
+      "portland",
+      "bangor",
+      "eastport",
+      "bar_harbor"
+    ],
+    "locations": [
+      "union_station",
+      "observatory_hill",
+      "old_port_precinct",
+      "portland_head_light",
+      "custom_house_lodge",
+      "munjoy_wharf",
+      "kenduskeag_cafe",
+      "sawmill_ruins",
+      "cedar_chapel",
+      "penobscot_inn",
+      "timber_homestead",
+      "caribou_bog",
+      "quoddy_shipyard",
+      "passamaquoddy_infirmary",
+      "sardine_cannery",
+      "old_sow_promenade",
+      "tidewater_curios",
+      "tidal_wharves",
+      "acadia_pines",
+      "jordan_pond_lodge",
+      "harbor_fish_market",
+      "thunder_hole_wharf",
+      "criterion_theater",
+      "bass_harbor_light"
+    ],
+    "old_ones": [
+      "cthulhu",
+      "azathoth",
+      "atlach_nacha",
+      "dagon",
+      "hastur",
+      "ithaqua",
+      "nyarlathotep",
+      "shub_niggurath",
+      "shudde_mell",
+      "tsathoggua",
+      "yig",
+      "yog_sothoth"
+    ],
+    "relics": [
+      "beacon_lamp",
+      "scrimshaw_idol",
+      "granite_fetish",
+      "bowdoin_folio",
+      "granite_ward_stone",
+      "mariners_sandglass",
+      "fresnel_lens",
+      "sigil_of_leng",
+      "silver_harbor_key",
+      "fog_bell_chime",
+      "caulked_iron_box",
+      "binnacle_mirror"
+    ],
+    "difficulties": [
+      "introductory",
+      "standard",
+      "expert"
+    ],
+    "player_counts": [
+      "2",
+      "3",
+      "4"
+    ],
+    "phase_prompts": [
+      "actions",
+      "draw",
+      "summon",
+      "game_over",
+      "hand_limit_discard",
+      "shoggoth_tie_break",
+      "insane_seal_sanctuary",
+      "atlach_nacha_choice",
+      "shudde_mell_loss",
+      "tsathoggua_discard",
+      "bowdoin_folio_order",
+      "between_dread_rising",
+      "insane_illusionist_must_play_relic"
+    ],
+    "action_types": [
+      "walk",
+      "take_bus",
+      "correspondent_bus_hop",
+      "use_gate",
+      "defeat_cultist",
+      "defeat_shoggoth",
+      "give_clue",
+      "take_clue",
+      "give_relic",
+      "take_relic",
+      "seal_gate",
+      "esotericist_move_cultist",
+      "esotericist_move_shoggoth",
+      "esotericist_insane_move_cultists",
+      "correspondent_insane_recover_clue",
+      "play_relic",
+      "end_actions",
+      "advance_draw",
+      "continue_after_dread_rising",
+      "advance_summon",
+      "resolve_hand_limit_discard",
+      "resolve_shoggoth_tie_break",
+      "resolve_insane_sanctuary",
+      "resolve_atlach_nacha",
+      "resolve_shudde_mell",
+      "resolve_tsathoggua",
+      "resolve_folio_order"
+    ]
+  },
+  "training_meta": {
+    "global_step": 9830400,
+    "update": 300,
+    "val_metrics": {
+      "count": 192,
+      "win_rate": 0.026,
+      "win_rate_by_difficulty": {
+        "expert": 0,
+        "introductory": 0.0469,
+        "standard": 0.0312
+      },
+      "win_rate_by_players": {
+        "2p": 0.0366,
+        "3p": 0.0308,
+        "4p": 0
+      },
+      "avg_gates_sealed": 0.984,
+      "avg_turns": 14.5,
+      "loss_reason_breakdown": {
+        "cthulhu_awakened": 0.4599,
+        "no_cultists_in_supply": 0.2353,
+        "player_deck_exhausted": 0.107,
+        "all_investigators_insane": 0.1979
+      },
+      "win_prob_brier": 0.0263
+    }
+  },
+  "tensors": [
+    {
+      "name": "state_in_proj.bias",
+      "shape": [
+        256
+      ],
+      "dtype": "float32",
+      "byte_offset": 0,
+      "byte_length": 1024
+    },
+    {
+      "name": "state_in_norm.weight",
+      "shape": [
+        256
+      ],
+      "dtype": "float32",
+      "byte_offset": 1024,
+      "byte_length": 1024
+    },
+    {
+      "name": "state_in_norm.bias",
+      "shape": [
+        256
+      ],
+      "dtype": "float32",
+      "byte_offset": 2048,
+      "byte_length": 1024
+    },
+    {
+      "name": "res_blocks.0.norm.weight",
+      "shape": [
+        256
+      ],
+      "dtype": "float32",
+      "byte_offset": 3072,
+      "byte_length": 1024
+    },
+    {
+      "name": "res_blocks.0.norm.bias",
+      "shape": [
+        256
+      ],
+      "dtype": "float32",
+      "byte_offset": 4096,
+      "byte_length": 1024
+    },
+    {
+      "name": "res_blocks.0.fc1.bias",
+      "shape": [
+        512
+      ],
+      "dtype": "float32",
+      "byte_offset": 5120,
+      "byte_length": 2048
+    },
+    {
+      "name": "res_blocks.0.fc2.bias",
+      "shape": [
+        256
+      ],
+      "dtype": "float32",
+      "byte_offset": 7168,
+      "byte_length": 1024
+    },
+    {
+      "name": "res_blocks.1.norm.weight",
+      "shape": [
+        256
+      ],
+      "dtype": "float32",
+      "byte_offset": 8192,
+      "byte_length": 1024
+    },
+    {
+      "name": "res_blocks.1.norm.bias",
+      "shape": [
+        256
+      ],
+      "dtype": "float32",
+      "byte_offset": 9216,
+      "byte_length": 1024
+    },
+    {
+      "name": "res_blocks.1.fc1.bias",
+      "shape": [
+        512
+      ],
+      "dtype": "float32",
+      "byte_offset": 10240,
+      "byte_length": 2048
+    },
+    {
+      "name": "res_blocks.1.fc2.bias",
+      "shape": [
+        256
+      ],
+      "dtype": "float32",
+      "byte_offset": 12288,
+      "byte_length": 1024
+    },
+    {
+      "name": "res_blocks.2.norm.weight",
+      "shape": [
+        256
+      ],
+      "dtype": "float32",
+      "byte_offset": 13312,
+      "byte_length": 1024
+    },
+    {
+      "name": "res_blocks.2.norm.bias",
+      "shape": [
+        256
+      ],
+      "dtype": "float32",
+      "byte_offset": 14336,
+      "byte_length": 1024
+    },
+    {
+      "name": "res_blocks.2.fc1.bias",
+      "shape": [
+        512
+      ],
+      "dtype": "float32",
+      "byte_offset": 15360,
+      "byte_length": 2048
+    },
+    {
+      "name": "res_blocks.2.fc2.bias",
+      "shape": [
+        256
+      ],
+      "dtype": "float32",
+      "byte_offset": 17408,
+      "byte_length": 1024
+    },
+    {
+      "name": "res_blocks.3.norm.weight",
+      "shape": [
+        256
+      ],
+      "dtype": "float32",
+      "byte_offset": 18432,
+      "byte_length": 1024
+    },
+    {
+      "name": "res_blocks.3.norm.bias",
+      "shape": [
+        256
+      ],
+      "dtype": "float32",
+      "byte_offset": 19456,
+      "byte_length": 1024
+    },
+    {
+      "name": "res_blocks.3.fc1.bias",
+      "shape": [
+        512
+      ],
+      "dtype": "float32",
+      "byte_offset": 20480,
+      "byte_length": 2048
+    },
+    {
+      "name": "res_blocks.3.fc2.bias",
+      "shape": [
+        256
+      ],
+      "dtype": "float32",
+      "byte_offset": 22528,
+      "byte_length": 1024
+    },
+    {
+      "name": "state_out_norm.weight",
+      "shape": [
+        256
+      ],
+      "dtype": "float32",
+      "byte_offset": 23552,
+      "byte_length": 1024
+    },
+    {
+      "name": "state_out_norm.bias",
+      "shape": [
+        256
+      ],
+      "dtype": "float32",
+      "byte_offset": 24576,
+      "byte_length": 1024
+    },
+    {
+      "name": "value_fc1.bias",
+      "shape": [
+        128
+      ],
+      "dtype": "float32",
+      "byte_offset": 25600,
+      "byte_length": 512
+    },
+    {
+      "name": "value_out.bias",
+      "shape": [
+        1
+      ],
+      "dtype": "float32",
+      "byte_offset": 26112,
+      "byte_length": 4
+    },
+    {
+      "name": "win_prob_out.bias",
+      "shape": [
+        1
+      ],
+      "dtype": "float32",
+      "byte_offset": 26116,
+      "byte_length": 4
+    },
+    {
+      "name": "action_fc1.bias",
+      "shape": [
+        256
+      ],
+      "dtype": "float32",
+      "byte_offset": 26120,
+      "byte_length": 1024
+    },
+    {
+      "name": "action_norm.weight",
+      "shape": [
+        256
+      ],
+      "dtype": "float32",
+      "byte_offset": 27144,
+      "byte_length": 1024
+    },
+    {
+      "name": "action_norm.bias",
+      "shape": [
+        256
+      ],
+      "dtype": "float32",
+      "byte_offset": 28168,
+      "byte_length": 1024
+    },
+    {
+      "name": "action_fc2.bias",
+      "shape": [
+        128
+      ],
+      "dtype": "float32",
+      "byte_offset": 29192,
+      "byte_length": 512
+    },
+    {
+      "name": "pointer_query.bias",
+      "shape": [
+        128
+      ],
+      "dtype": "float32",
+      "byte_offset": 29704,
+      "byte_length": 512
+    },
+    {
+      "name": "role_emb.weight",
+      "shape": [
+        8,
+        16
+      ],
+      "dtype": "float16",
+      "byte_offset": 30216,
+      "byte_length": 256
+    },
+    {
+      "name": "loc_emb.weight",
+      "shape": [
+        25,
+        24
+      ],
+      "dtype": "float16",
+      "byte_offset": 30472,
+      "byte_length": 1200
+    },
+    {
+      "name": "town_emb.weight",
+      "shape": [
+        5,
+        12
+      ],
+      "dtype": "float16",
+      "byte_offset": 31672,
+      "byte_length": 120
+    },
+    {
+      "name": "old_one_emb.weight",
+      "shape": [
+        13,
+        16
+      ],
+      "dtype": "float16",
+      "byte_offset": 31792,
+      "byte_length": 416
+    },
+    {
+      "name": "relic_emb.weight",
+      "shape": [
+        13,
+        16
+      ],
+      "dtype": "float16",
+      "byte_offset": 32208,
+      "byte_length": 416
+    },
+    {
+      "name": "difficulty_emb.weight",
+      "shape": [
+        3,
+        8
+      ],
+      "dtype": "float16",
+      "byte_offset": 32624,
+      "byte_length": 48
+    },
+    {
+      "name": "player_count_emb.weight",
+      "shape": [
+        3,
+        8
+      ],
+      "dtype": "float16",
+      "byte_offset": 32672,
+      "byte_length": 48
+    },
+    {
+      "name": "phase_emb.weight",
+      "shape": [
+        16,
+        16
+      ],
+      "dtype": "float16",
+      "byte_offset": 32720,
+      "byte_length": 512
+    },
+    {
+      "name": "action_type_emb.weight",
+      "shape": [
+        28,
+        24
+      ],
+      "dtype": "float16",
+      "byte_offset": 33232,
+      "byte_length": 1344
+    },
+    {
+      "name": "rel_player_emb.weight",
+      "shape": [
+        5,
+        8
+      ],
+      "dtype": "float16",
+      "byte_offset": 34576,
+      "byte_length": 80
+    },
+    {
+      "name": "state_in_proj.weight",
+      "shape": [
+        256,
+        760
+      ],
+      "dtype": "float16",
+      "byte_offset": 34656,
+      "byte_length": 389120
+    },
+    {
+      "name": "res_blocks.0.fc1.weight",
+      "shape": [
+        512,
+        256
+      ],
+      "dtype": "float16",
+      "byte_offset": 423776,
+      "byte_length": 262144
+    },
+    {
+      "name": "res_blocks.0.fc2.weight",
+      "shape": [
+        256,
+        512
+      ],
+      "dtype": "float16",
+      "byte_offset": 685920,
+      "byte_length": 262144
+    },
+    {
+      "name": "res_blocks.1.fc1.weight",
+      "shape": [
+        512,
+        256
+      ],
+      "dtype": "float16",
+      "byte_offset": 948064,
+      "byte_length": 262144
+    },
+    {
+      "name": "res_blocks.1.fc2.weight",
+      "shape": [
+        256,
+        512
+      ],
+      "dtype": "float16",
+      "byte_offset": 1210208,
+      "byte_length": 262144
+    },
+    {
+      "name": "res_blocks.2.fc1.weight",
+      "shape": [
+        512,
+        256
+      ],
+      "dtype": "float16",
+      "byte_offset": 1472352,
+      "byte_length": 262144
+    },
+    {
+      "name": "res_blocks.2.fc2.weight",
+      "shape": [
+        256,
+        512
+      ],
+      "dtype": "float16",
+      "byte_offset": 1734496,
+      "byte_length": 262144
+    },
+    {
+      "name": "res_blocks.3.fc1.weight",
+      "shape": [
+        512,
+        256
+      ],
+      "dtype": "float16",
+      "byte_offset": 1996640,
+      "byte_length": 262144
+    },
+    {
+      "name": "res_blocks.3.fc2.weight",
+      "shape": [
+        256,
+        512
+      ],
+      "dtype": "float16",
+      "byte_offset": 2258784,
+      "byte_length": 262144
+    },
+    {
+      "name": "value_fc1.weight",
+      "shape": [
+        128,
+        256
+      ],
+      "dtype": "float16",
+      "byte_offset": 2520928,
+      "byte_length": 65536
+    },
+    {
+      "name": "value_out.weight",
+      "shape": [
+        1,
+        128
+      ],
+      "dtype": "float16",
+      "byte_offset": 2586464,
+      "byte_length": 256
+    },
+    {
+      "name": "win_prob_out.weight",
+      "shape": [
+        1,
+        128
+      ],
+      "dtype": "float16",
+      "byte_offset": 2586720,
+      "byte_length": 256
+    },
+    {
+      "name": "action_fc1.weight",
+      "shape": [
+        256,
+        158
+      ],
+      "dtype": "float16",
+      "byte_offset": 2586976,
+      "byte_length": 80896
+    },
+    {
+      "name": "action_fc2.weight",
+      "shape": [
+        128,
+        256
+      ],
+      "dtype": "float16",
+      "byte_offset": 2667872,
+      "byte_length": 65536
+    },
+    {
+      "name": "pointer_query.weight",
+      "shape": [
+        128,
+        256
+      ],
+      "dtype": "float16",
+      "byte_offset": 2733408,
+      "byte_length": 65536
+    }
+  ]
+}
