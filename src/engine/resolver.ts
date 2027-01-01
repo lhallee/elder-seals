@@ -55,6 +55,7 @@ import {
   shouldTriggerInsaneSlayerEmptySpaceCheck,
 } from './investigators';
 import {
+  canChooseLoseSanityForAtlachNacha,
   getCurrentSummoningRate,
   getNextUnrevealedOldOneSlotIndex,
   getRevealedOldOnesCount,
@@ -73,9 +74,11 @@ import type {
   InvestigatorId,
   InvestigatorSnapshot,
   InvestigatorState,
+  LocationDefinition,
   LocationId,
   LocationState,
   LossReason,
+  OldOneId,
   OldOneTrackSlot,
   PendingInteraction,
   PlayerCard,
@@ -479,6 +482,7 @@ function applySanityLoss(
 
 function resolveRiteOfAwakening(
   state: GameState,
+  riteTitle: string,
   trigger: string,
   triggerLocationId: LocationId | undefined,
   events: ResolutionEvent[],
@@ -499,8 +503,8 @@ function resolveRiteOfAwakening(
   let cur = recordEvent(beforeRite, state, events, {
     kind: 'rite_of_awakening',
     severity: 'danger',
-    title: 'Rite of Awakening!',
-    narrative: `${trigger} triggers a Rite of Awakening (Slot ${String(slotIdx + 1)} of 7).`,
+    title: riteTitle,
+    narrative: `${trigger} (Slot ${String(slotIdx + 1)} of 7).`,
     affectedLocations: triggerLocationId ? [triggerLocationId] : [],
     affectedOldOne: slot.oldOneId,
   });
@@ -589,8 +593,8 @@ function resolveRiteOfAwakening(
       cur = recordEvent(beforeReveal, cur, events, {
         kind: 'summoning_card_revealed',
         severity: 'danger',
-        title: `Hastur Summons at ${loc.name}`,
-        narrative: `Hastur draws ${loc.name} from the bottom of the Summoning deck.`,
+        title: `Hastur Awakens: Draws ${loc.name}`,
+        narrative: `Hastur draws ${loc.name} (${TOWNS[loc.town].name}) from the bottom of the Summoning deck for Shoggoth placement.`,
         affectedLocations: [locId],
         affectedTowns: [loc.town],
         affectedOldOne: 'hastur',
@@ -611,8 +615,8 @@ function resolveRiteOfAwakening(
         cur = recordEvent(beforeWard, cur, events, {
           kind: 'ward_blocked_spawn',
           severity: 'info',
-          title: `Granite Ward Blocks Hastur's Shoggoth`,
-          narrative: `The Granite Ward Stone over ${TOWNS[loc.town].name} prevents Hastur from placing a Shoggoth at ${loc.name}.`,
+          title: `Ward Blocked Hastur's Shoggoth at ${loc.name}`,
+          narrative: `Granite Ward Stone in ${TOWNS[loc.town].name} blocks Hastur from spawning a Shoggoth at ${loc.name}.`,
           affectedLocations: [locId],
           affectedTowns: [loc.town],
           affectedOldOne: 'hastur',
@@ -621,8 +625,8 @@ function resolveRiteOfAwakening(
         return triggerDefeat(
           cur,
           'no_shoggoths_in_supply',
-          'No Shoggoths Left in Supply',
-          `Hastur attempts to place a Shoggoth at ${loc.name}, but the Shoggoth supply is exhausted.`,
+          'Hastur Awakens: No Shoggoths Left in Supply',
+          `Hastur attempts to spawn a Shoggoth at ${loc.name} (${TOWNS[loc.town].name}), but the Shoggoth supply is exhausted.`,
           events,
           [locId],
           'hastur',
@@ -637,8 +641,8 @@ function resolveRiteOfAwakening(
         cur = recordEvent(beforePlace, cur, events, {
           kind: 'shoggoth_placed',
           severity: 'danger',
-          title: `Shoggoth Appears at ${loc.name}`,
-          narrative: `Hastur conjures a Shoggoth at ${loc.name} (${String(cur.shoggothSupply)} left in supply).`,
+          title: `Hastur Awakens: Shoggoth spawns at ${loc.name}`,
+          narrative: `Hastur draws ${loc.name} (${TOWNS[loc.town].name}) from the bottom of the Summoning deck and spawns 1 Shoggoth (${String(cur.shoggothSupply)} left in supply).`,
           affectedLocations: [locId],
           affectedTowns: [loc.town],
           affectedOldOne: 'hastur',
@@ -738,32 +742,151 @@ function resolveRiteOfAwakening(
   }
 }
 
+interface CultistSpawnCopy {
+  readonly title: string;
+  readonly narrative: (newCount: number, supply: number) => string;
+  readonly wardTitle: string;
+  readonly wardNarrative: string;
+  readonly awakeningNarrative: string;
+  readonly supplyDepletedNarrative: string;
+  readonly affectedOldOne?: OldOneId;
+}
+
+function describeCultistSpawn(
+  source: string,
+  loc: LocationDefinition,
+  countRemaining: number,
+): CultistSpawnCopy {
+  const townName = TOWNS[loc.town].name;
+
+  if (source.startsWith('Summoning')) {
+    return {
+      title: `Summoning Card: +1 Cultist at ${loc.name}`,
+      narrative: (n, s) =>
+        `Drawn Summoning card for ${loc.name} (${townName}) places 1 Cultist (${String(n)}/3 here, ${String(s)} in supply).`,
+      wardTitle: `Ward Blocked Summoning Card at ${loc.name}`,
+      wardNarrative: `Granite Ward Stone in ${townName} blocks the drawn Summoning card from placing a Cultist at ${loc.name}.`,
+      awakeningNarrative: `Drawn Summoning card for ${loc.name} (${townName}) attempted a 4th Cultist, triggering a Rite of Awakening`,
+      supplyDepletedNarrative: `Drawn Summoning card tried to place a Cultist at ${loc.name} (${townName}), but all Cultist figures are already deployed.`,
+    };
+  }
+
+  if (source.startsWith('Sanity Die Ambush')) {
+    const invMatch = /^Sanity Die Ambush \((.+)\)$/.exec(source);
+    const invName = invMatch?.[1] ?? 'An investigator';
+    const stepTag = countRemaining >= 2 ? '1/2' : '2/2';
+    return {
+      title: `Sanity Die (Ambush!): +1 Cultist at ${loc.name} (${stepTag})`,
+      narrative: (n, s) =>
+        `${invName} rolled Ambush on the Sanity Die (+2 Cultists total; placing ${stepTag} at ${loc.name}, ${townName}; now ${String(n)}/3, ${String(s)} in supply).`,
+      wardTitle: `Ward Blocked Sanity Die Ambush at ${loc.name}`,
+      wardNarrative: `Granite Ward Stone in ${townName} blocks ${invName}'s Sanity Die Ambush from placing a Cultist at ${loc.name}.`,
+      awakeningNarrative: `${invName}'s Sanity Die Ambush (${stepTag}) attempted a 4th Cultist at ${loc.name} (${townName}), triggering a Rite of Awakening`,
+      supplyDepletedNarrative: `${invName}'s Sanity Die Ambush (${stepTag}) tried to place a Cultist at ${loc.name} (${townName}), but all Cultist figures are already deployed.`,
+    };
+  }
+
+  if (source === 'Dagon') {
+    return {
+      title: `Dagon Awakens: +1 Cultist at ${loc.name} (Gate)`,
+      narrative: (n, s) =>
+        `Dagon places 1 Cultist on every Gate location (${loc.name}, ${townName}; now ${String(n)}/3, ${String(s)} in supply).`,
+      wardTitle: `Ward Blocked Dagon at ${loc.name} (Gate)`,
+      wardNarrative: `Granite Ward Stone in ${townName} blocks Dagon from placing a Cultist on Gate ${loc.name}.`,
+      awakeningNarrative: `Dagon attempted a 4th Cultist on Gate ${loc.name} (${townName}), triggering a Rite of Awakening`,
+      supplyDepletedNarrative: `Dagon tried to place a Cultist on Gate ${loc.name} (${townName}), but all Cultist figures are already deployed.`,
+      affectedOldOne: 'dagon',
+    };
+  }
+
+  if (source.startsWith('Shub-Niggurath')) {
+    const cardMatch = /^Shub-Niggurath \((.+)\)$/.exec(source);
+    const cardTag = cardMatch?.[1] ? ` (${cardMatch[1]})` : '';
+    return {
+      title: `Shub-Niggurath: +1 Cultist at ${loc.name}`,
+      narrative: (n, s) =>
+        `Shub-Niggurath bottom Summoning card${cardTag} places 1 Cultist at ${loc.name} (${townName}; now ${String(n)}/3, ${String(s)} in supply).`,
+      wardTitle: `Ward Blocked Shub-Niggurath at ${loc.name}`,
+      wardNarrative: `Granite Ward Stone in ${townName} blocks Shub-Niggurath (bottom Summoning card${cardTag}) from placing a Cultist at ${loc.name}.`,
+      awakeningNarrative: `Shub-Niggurath (bottom Summoning card${cardTag}) attempted a 4th Cultist at ${loc.name} (${townName}), triggering a Rite of Awakening`,
+      supplyDepletedNarrative: `Shub-Niggurath (bottom Summoning card${cardTag}) tried to place a Cultist at ${loc.name} (${townName}), but all Cultist figures are already deployed.`,
+      affectedOldOne: 'shub_niggurath',
+    };
+  }
+
+  if (source.startsWith('Atlach-Nacha')) {
+    const match = /^Atlach-Nacha \((.+?)(, forced)?\)$/.exec(source);
+    const invName = match?.[1] ?? 'An investigator';
+    const forced = Boolean(match?.[2]);
+    return {
+      title: `Atlach-Nacha Choice: +1 Cultist at ${loc.name}`,
+      narrative: (n, s) =>
+        `${invName} ${forced ? 'had to place +1 Cultist (Insane or 1 Sanity left)' : 'chose +1 Cultist instead of losing 1 Sanity'} for Atlach-Nacha at ${loc.name} (${townName}; now ${String(n)}/3, ${String(s)} in supply).`,
+      wardTitle: `Ward Blocked Atlach-Nacha at ${loc.name}`,
+      wardNarrative: `Granite Ward Stone in ${townName} blocks Atlach-Nacha from placing a Cultist for ${invName} at ${loc.name}.`,
+      awakeningNarrative: `Atlach-Nacha (${invName}) attempted a 4th Cultist at ${loc.name} (${townName}), triggering a Rite of Awakening`,
+      supplyDepletedNarrative: `Atlach-Nacha tried to place a Cultist for ${invName} at ${loc.name} (${townName}), but all Cultist figures are already deployed.`,
+      affectedOldOne: 'atlach_nacha',
+    };
+  }
+
+  if (source.startsWith('Insane Deepwater Harpooner')) {
+    const match = /^Insane Deepwater Harpooner \((.+), rolled (.+)\)$/.exec(source);
+    const invName = match?.[1] ?? 'Deepwater Harpooner';
+    const rolled = match?.[2] ?? 'Fractured/Shattered';
+    return {
+      title: `Insane Harpooner: +1 Cultist at ${loc.name}`,
+      narrative: (n, s) =>
+        `Insane Deepwater Harpooner (${invName}) rolled ${rolled} entering empty ${loc.name} (${townName}), spawning 1 Cultist instead of losing Sanity (now ${String(n)}/3, ${String(s)} in supply).`,
+      wardTitle: `Ward Blocked Insane Harpooner at ${loc.name}`,
+      wardNarrative: `Granite Ward Stone in ${townName} blocks Insane Deepwater Harpooner (${invName}) from spawning a Cultist at ${loc.name}.`,
+      awakeningNarrative: `Insane Deepwater Harpooner (${invName}) attempted a 4th Cultist at ${loc.name} (${townName}), triggering a Rite of Awakening`,
+      supplyDepletedNarrative: `Insane Deepwater Harpooner (${invName}) tried to spawn a Cultist at ${loc.name} (${townName}), but all Cultist figures are already deployed.`,
+    };
+  }
+
+  return {
+    title: `${source}: +1 Cultist at ${loc.name}`,
+    narrative: (n, s) =>
+      `${source} places 1 Cultist at ${loc.name} (${townName}; now ${String(n)}/3, ${String(s)} in supply).`,
+    wardTitle: `Ward Blocked Cultist at ${loc.name}`,
+    wardNarrative: `Granite Ward Stone in ${townName} blocks ${source} from placing a Cultist at ${loc.name}.`,
+    awakeningNarrative: `${source} attempted a 4th Cultist at ${loc.name} (${townName}), triggering a Rite of Awakening`,
+    supplyDepletedNarrative: `${source} tried to place a Cultist at ${loc.name} (${townName}), but all Cultist figures are already deployed.`,
+  };
+}
+
 function placeSingleCultist(
   state: GameState,
   locationId: LocationId,
   source: string,
+  countRemaining: number,
   events: ResolutionEvent[],
 ): GameState {
   if (state.outcome.status !== 'ongoing') {
     return state;
   }
   const loc = LOCATIONS[locationId];
+  const copy = describeCultistSpawn(source, loc, countRemaining);
+
   if (state.gates[loc.town].warded) {
     const before = createBoardSnapshot(state);
     return recordEvent(before, state, events, {
       kind: 'ward_blocked_spawn',
       severity: 'info',
-      title: `Granite Ward Blocks Cultist in ${TOWNS[loc.town].name}`,
-      narrative: `The Granite Ward Stone prevents ${source} from placing a Cultist at ${loc.name}.`,
+      title: copy.wardTitle,
+      narrative: copy.wardNarrative,
       affectedLocations: [locationId],
       affectedTowns: [loc.town],
+      affectedOldOne: copy.affectedOldOne,
     });
   }
 
   if (state.locations[locationId].cultists >= MAX_CULTISTS_PER_LOCATION) {
     return resolveRiteOfAwakening(
       state,
-      `4th Cultist at ${loc.name} (${source})`,
+      `Rite of Awakening (4th Cultist at ${loc.name})`,
+      copy.awakeningNarrative,
       locationId,
       events,
     );
@@ -774,9 +897,10 @@ function placeSingleCultist(
       state,
       'no_cultists_in_supply',
       'No Cultists Left in Supply',
-      `${source} attempts to place a Cultist at ${loc.name}, but all Cultist figures are already deployed.`,
+      copy.supplyDepletedNarrative,
       events,
       [locationId],
+      copy.affectedOldOne,
     );
   }
 
@@ -789,10 +913,11 @@ function placeSingleCultist(
   return recordEvent(before, next, events, {
     kind: 'cultist_placed',
     severity: next.locations[locationId].cultists >= 3 ? 'warning' : 'info',
-    title: `Cultist Placed at ${loc.name}`,
-    narrative: `${source} places 1 Cultist at ${loc.name} (now ${String(next.locations[locationId].cultists)}/3; ${String(next.cultistSupply)} in supply).`,
+    title: copy.title,
+    narrative: copy.narrative(next.locations[locationId].cultists, next.cultistSupply),
     affectedLocations: [locationId],
     affectedTowns: [loc.town],
+    affectedOldOne: copy.affectedOldOne,
   });
 }
 
@@ -837,7 +962,7 @@ function resolveSingleSanityRoll(
         kind: 'place_cultists',
         locationId: inv.locationId,
         countRemaining: 1,
-        source: 'Insane Deepwater Harpooner',
+        source: `Insane Deepwater Harpooner (${inv.displayName}, rolled ${faceLabel})`,
       });
     }
     return cur;
@@ -852,11 +977,17 @@ function resolveSingleSanityRoll(
     insane_slayer_empty_space: 'Insane Harpooner empty-space check',
   };
 
+  const isAmbush = roll.face === 'spawn_2_cultists';
+  const locName = LOCATIONS[inv.locationId].name;
   cur = recordEvent(before, cur, events, {
     kind: 'sanity_die_rolled',
     severity: roll.face === 'blank' ? 'info' : 'warning',
-    title: `${inv.displayName} Rolls ${faceLabel}`,
-    narrative: `${inv.displayName} rolls the Sanity Die for ${reasonLabels[reason]}: ${faceLabel}.`,
+    title: isAmbush
+      ? `Sanity Die (Ambush!): +2 Cultists at ${locName}`
+      : `${inv.displayName} Rolls ${faceLabel}`,
+    narrative: isAmbush
+      ? `${inv.displayName} rolled Ambush on the Sanity Die for ${reasonLabels[reason]}, spawning 2 Cultists at ${locName}.`
+      : `${inv.displayName} rolls the Sanity Die for ${reasonLabels[reason]}: ${faceLabel}.`,
     actorId: inv.id,
     affectedLocations: [inv.locationId],
     affectedInvestigators: [inv.id],
@@ -875,7 +1006,7 @@ function resolveSingleSanityRoll(
         kind: 'place_cultists',
         locationId: inv.locationId,
         countRemaining: 2,
-        source: 'Sanity Die Ambush',
+        source: `Sanity Die Ambush (${inv.displayName})`,
       });
   }
 }
@@ -939,7 +1070,13 @@ function drainContinuations(
             source: top!.source,
           });
         }
-        cur = placeSingleCultist(cur, top!.locationId, top!.source, events);
+        cur = placeSingleCultist(
+          cur,
+          top!.locationId,
+          top!.source,
+          top!.countRemaining,
+          events,
+        );
         break;
       }
 
@@ -953,7 +1090,13 @@ function drainContinuations(
             remainingDreadRisingAfterThis,
             activeActorId,
           });
-          cur = resolveRiteOfAwakening(cur, 'Dread Rising (Awakening)', undefined, events);
+          cur = resolveRiteOfAwakening(
+            cur,
+            'Dread Rising (Step 2): Rite of Awakening',
+            'Dread Rising Step 2 (Awakening) reveals the next Great Old One',
+            undefined,
+            events,
+          );
         } else if (nextStep === 3) {
           // Step 3: A Shoggoth Appears -> schedule Step 4 underneath
           cur = pushContinuations(cur, {
@@ -970,8 +1113,8 @@ function drainContinuations(
           cur = recordEvent(beforeReveal, cur, events, {
             kind: 'summoning_card_revealed',
             severity: 'danger',
-            title: `Dread Rising: ${loc.name}`,
-            narrative: `Bottom Summoning card revealed: ${loc.name} (${TOWNS[loc.town].name}).`,
+            title: `Dread Rising (Step 3): ${loc.name}`,
+            narrative: `Dread Rising Step 3 draws bottom Summoning card: ${loc.name} (${TOWNS[loc.town].name}) for Shoggoth placement.`,
             affectedLocations: [locId],
             affectedTowns: [loc.town],
             cardRevealed: {
@@ -988,8 +1131,8 @@ function drainContinuations(
             cur = recordEvent(beforeWard, cur, events, {
               kind: 'ward_blocked_spawn',
               severity: 'info',
-              title: `Granite Ward Blocks Shoggoth in ${TOWNS[loc.town].name}`,
-              narrative: `Granite Ward Stone blocks Dread Rising from placing a Shoggoth at ${loc.name}.`,
+              title: `Ward Blocked Dread Rising Shoggoth at ${loc.name}`,
+              narrative: `Granite Ward Stone in ${TOWNS[loc.town].name} blocks Dread Rising (Step 3) from spawning a Shoggoth at ${loc.name}.`,
               affectedLocations: [locId],
               affectedTowns: [loc.town],
             });
@@ -997,8 +1140,8 @@ function drainContinuations(
             cur = triggerDefeat(
               cur,
               'no_shoggoths_in_supply',
-              'No Shoggoths Left in Supply',
-              `Dread Rising attempts to place a Shoggoth at ${loc.name}, but none remain in supply.`,
+              'Dread Rising (Step 3): No Shoggoths Left in Supply',
+              `Dread Rising Step 3 attempts to spawn a Shoggoth at ${loc.name} (${TOWNS[loc.town].name}), but none remain in supply.`,
               events,
               [locId],
             );
@@ -1012,8 +1155,8 @@ function drainContinuations(
             cur = recordEvent(beforePlace, cur, events, {
               kind: 'shoggoth_placed',
               severity: 'danger',
-              title: `Shoggoth Appears at ${loc.name}`,
-              narrative: `A Shoggoth emerges at ${loc.name} (${String(cur.shoggothSupply)} left in supply).`,
+              title: `Dread Rising (Step 3): Shoggoth spawns at ${loc.name}`,
+              narrative: `Dread Rising Step 3 draws ${loc.name} (${TOWNS[loc.town].name}) from the bottom of the Summoning deck and spawns 1 Shoggoth (${String(cur.shoggothSupply)} left in supply).`,
               affectedLocations: [locId],
               affectedTowns: [loc.town],
             });
@@ -1088,6 +1231,7 @@ function drainContinuations(
         if (top!.remainingDraws <= 0) {
           break;
         }
+        const drawNumber = 5 - top!.remainingDraws;
         const draw = drawBottomSummoningCard(cur, events);
         cur = draw.state;
         const locId = draw.locationId;
@@ -1096,8 +1240,8 @@ function drainContinuations(
         cur = recordEvent(beforeReveal, cur, events, {
           kind: 'summoning_card_revealed',
           severity: 'warning',
-          title: `Shub-Niggurath Draws ${loc.name}`,
-          narrative: `Shub-Niggurath draws ${loc.name} from the bottom of the Summoning deck (Shoggoth-move icon ignored).`,
+          title: `Shub-Niggurath (${String(drawNumber)}/4): ${loc.name}`,
+          narrative: `Shub-Niggurath draws bottom Summoning card ${String(drawNumber)}/4: ${loc.name} (${TOWNS[loc.town].name}; Shoggoth-move icon ignored).`,
           affectedLocations: [locId],
           affectedTowns: [loc.town],
           affectedOldOne: 'shub_niggurath',
@@ -1115,7 +1259,7 @@ function drainContinuations(
             kind: 'place_cultists',
             locationId: locId,
             countRemaining: 1,
-            source: 'Shub-Niggurath',
+            source: `Shub-Niggurath (${String(drawNumber)}/4)`,
           },
         ];
         if (top!.remainingDraws > 1) {
@@ -1173,7 +1317,8 @@ function drainContinuations(
           }
           cur = resolveRiteOfAwakening(
             cur,
-            `Shoggoth crossed open Gate at ${LOCATIONS[fromLoc!].name}`,
+            `Rite of Awakening (Shoggoth entered Gate at ${LOCATIONS[fromLoc!].name})`,
+            `Shoggoth on open Gate ${LOCATIONS[fromLoc!].name} (${TOWNS[LOCATIONS[fromLoc!].town].name}) crossed the threshold, triggering a Rite of Awakening`,
             fromLoc!,
             events,
           );
@@ -1721,11 +1866,17 @@ export function createGame(config: SetupConfig): EngineStepResult {
 
   const events: ResolutionEvent[] = [];
   const snapshot = createBoardSnapshot(state);
+  const setupSummary = [
+    `Setup Summoning: +3 Cultists at ${LOCATIONS[setupCards[0]!].name} and ${LOCATIONS[setupCards[1]!].name}`,
+    `+2 Cultists at ${LOCATIONS[setupCards[2]!].name} and ${LOCATIONS[setupCards[3]!].name}`,
+    `+1 Cultist at ${LOCATIONS[setupCards[4]!].name} and ${LOCATIONS[setupCards[5]!].name}`,
+    `Shoggoth at ${LOCATIONS[initialShoggothLocation].name}`,
+  ].join('; ');
   state = recordEvent(snapshot, state, events, {
     kind: 'game_setup',
     severity: 'info',
-    title: 'Expedition Arrives at Union Station',
-    narrative: `${String(playerCount)} investigators arrive in Portland (${diffConfig.label}). 12 Cultists and 1 Shoggoth (${LOCATIONS[initialShoggothLocation].name}) stir across Maine.`,
+    title: 'Setup Summoning: Expedition Arrives at Union Station',
+    narrative: `${String(playerCount)} investigators arrive in Portland (${diffConfig.label}). ${setupSummary}.`,
     actorId: investigators[0]!.id,
     affectedLocations: [...setupCards, START_LOCATION_ID],
     affectedInvestigators: investigators.map((i) => i.id),
@@ -3042,12 +3193,13 @@ export function applyAction(state: GameState, action: GameAction): EngineStepRes
       // shoggoth_move_wave frames if a nested Hastur awakens; stop inner drain at outerDepth.
       const outerDepth = cur.continuationStack.length;
       const inv = getInvestigator(cur, action.investigatorId);
+      const forcedCultist = !canChooseLoseSanityForAtlachNacha(inv);
       cur = { ...cur, pendingPromptQueue: [] };
       cur = pushContinuations(cur, {
         kind: 'place_cultists',
         locationId: inv.locationId,
         countRemaining: 1,
-        source: 'Atlach-Nacha',
+        source: `Atlach-Nacha (${inv.displayName}${forcedCultist ? ', forced' : ''})`,
       });
       cur = drainContinuations(cur, events, outerDepth);
 
