@@ -50,6 +50,7 @@ import {
   type TelemetryUploadStatus,
 } from '../telemetry';
 import {
+  canPlayerControlInvestigator,
   clearMirroredSnapshot,
   createBoardVisualSnapshot,
   createSavedGameBundle,
@@ -57,6 +58,7 @@ import {
   getActionActorRequirement,
   getActiveInvestigatorId,
   getPendingPromptOwner,
+  isSeatOpenForClaim,
   isValidRoomCode,
   liveEngineAdapter,
   loadMirroredSnapshot,
@@ -125,6 +127,16 @@ export interface SoundViewModel {
   readonly setMuted: (muted: boolean) => void;
   readonly setVolume: (volume: number) => void;
   readonly play: (effect: SoundEffectId) => void;
+}
+
+export interface SeatControlsViewModel {
+  readonly claimSeat: (investigatorId: InvestigatorId) => void;
+  readonly stepAwayToSpectate: () => void;
+  readonly toggleProxySeat: (investigatorId: InvestigatorId, enable?: boolean) => void;
+  readonly releaseAfkSeat: (investigatorId: InvestigatorId) => void;
+  readonly canClaimAnySeat: boolean;
+  readonly claimableInvestigators: readonly InvestigatorId[];
+  readonly proxiedByMeInvestigators: readonly InvestigatorId[];
 }
 
 export type TelemetrySubmitResult =
@@ -210,11 +222,12 @@ export interface GameControllerViewModel {
   readonly pendingInviteAsSpectator: boolean;
   readonly mirroredSnapshot: SavedGameBundle | null;
 
-  // Spectators (Unlimited)
+  // Spectators (Unlimited) & Mid-Game Seat Controls
   readonly isSpectator: boolean;
   readonly spectators: readonly SpectatorPeer[];
   readonly spectatorCount: number;
   readonly setLocalRole: (role: ParticipantRole) => void;
+  readonly seatControls: SeatControlsViewModel;
 
   // Game & Playback State
   readonly liveState: GameState | null;
@@ -482,7 +495,6 @@ function isPlayerAuthorizedForAction(
   state: GameState,
   lobby: LobbyState | null,
   localPlayerId: string,
-  localInvestigatorIds: readonly InvestigatorId[],
   action: GameAction,
 ): boolean {
   if (!lobby || lobby.mode === 'solo' || lobby.mode === 'local') {
@@ -490,25 +502,15 @@ function isPlayerAuthorizedForAction(
   }
   const req = getActionActorRequirement(state, action);
   if (req.allowAnyAssignedPlayer) {
-    return lobby.players.some((p) => p.playerId === localPlayerId);
+    return (
+      lobby.players.some((p) => p.playerId === localPlayerId && p.openForClaim !== true) ||
+      lobby.players.some((p) => p.proxyByPlayerId === localPlayerId)
+    );
   }
   if (!req.requiredInvestigatorId) {
     return false;
   }
-  if (localInvestigatorIds.includes(req.requiredInvestigatorId)) {
-    return true;
-  }
-  // Host can act on behalf of a currently offline seat to avoid deadlocking the table.
-  const localPlayer = lobby.players.find((p) => p.playerId === localPlayerId);
-  if (localPlayer?.isHost) {
-    const owner = lobby.players.find((p) =>
-      p.assignedInvestigatorIds.includes(req.requiredInvestigatorId!),
-    );
-    if (!owner || owner.connectionStatus === 'offline') {
-      return true;
-    }
-  }
-  return false;
+  return canPlayerControlInvestigator(lobby, localPlayerId, req.requiredInvestigatorId);
 }
 
 export function useGameController(
@@ -1183,6 +1185,22 @@ export function useGameController(
     transportRef.current?.setLocalRole?.(role);
   }, []);
 
+  const claimSeat = useCallback((investigatorId: InvestigatorId) => {
+    transportRef.current?.claimSeat?.(investigatorId);
+  }, []);
+
+  const stepAwayToSpectate = useCallback(() => {
+    transportRef.current?.stepAwayToSpectate?.();
+  }, []);
+
+  const toggleProxySeat = useCallback((investigatorId: InvestigatorId, enable?: boolean) => {
+    transportRef.current?.toggleProxySeat?.(investigatorId, enable);
+  }, []);
+
+  const releaseAfkSeat = useCallback((investigatorId: InvestigatorId) => {
+    transportRef.current?.releaseAfkSeat?.(investigatorId);
+  }, []);
+
   const setLocalSeats = useCallback((seats: readonly LocalSeatDraft[]) => {
     transportRef.current?.setLocalSeats?.(seats);
     if (transportRef.current?.getLocalSeats) {
@@ -1411,14 +1429,84 @@ export function useGameController(
     return roomStatus.role === 'spectator';
   }, [mode, spectators, lobby, profile.playerId, roomStatus.role]);
 
+  const claimableInvestigators = useMemo<readonly InvestigatorId[]>(() => {
+    if (
+      !lobby ||
+      lobby.phase !== 'in_game' ||
+      (mode !== 'online_host' && mode !== 'online_guest')
+    ) {
+      return [];
+    }
+    const ids: InvestigatorId[] = [];
+    for (const seat of lobby.players) {
+      if (seat.playerId !== profile.playerId && isSeatOpenForClaim(seat)) {
+        for (const invId of seat.assignedInvestigatorIds) {
+          if (!ids.includes(invId)) {
+            ids.push(invId);
+          }
+        }
+      }
+    }
+    return ids;
+  }, [lobby, mode, profile.playerId]);
+
+  const proxiedByMeInvestigators = useMemo<readonly InvestigatorId[]>(() => {
+    if (
+      !lobby ||
+      lobby.phase !== 'in_game' ||
+      (mode !== 'online_host' && mode !== 'online_guest')
+    ) {
+      return [];
+    }
+    const ids: InvestigatorId[] = [];
+    for (const seat of lobby.players) {
+      if (seat.proxyByPlayerId === profile.playerId) {
+        for (const invId of seat.assignedInvestigatorIds) {
+          if (!ids.includes(invId)) {
+            ids.push(invId);
+          }
+        }
+      }
+    }
+    return ids;
+  }, [lobby, mode, profile.playerId]);
+
+  const seatControls = useMemo<SeatControlsViewModel>(
+    () => ({
+      claimSeat,
+      stepAwayToSpectate,
+      toggleProxySeat,
+      releaseAfkSeat,
+      canClaimAnySeat: claimableInvestigators.length > 0,
+      claimableInvestigators,
+      proxiedByMeInvestigators,
+    }),
+    [
+      claimSeat,
+      stepAwayToSpectate,
+      toggleProxySeat,
+      releaseAfkSeat,
+      claimableInvestigators,
+      proxiedByMeInvestigators,
+    ],
+  );
+
+  const canControlAnySeat = !isSpectator || proxiedByMeInvestigators.length > 0;
+
   const localInvestigatorIds = useMemo<readonly InvestigatorId[]>(() => {
-    if (!liveState || isSpectator) return [];
+    if (!liveState) return [];
     if (!lobby || lobby.mode === 'solo' || lobby.mode === 'local') {
       return liveState.investigators.map((inv) => inv.id);
     }
-    const me = lobby.players.find((p) => p.playerId === profile.playerId);
-    return me ? me.assignedInvestigatorIds : [];
-  }, [liveState, isSpectator, lobby, profile.playerId]);
+    if (!canControlAnySeat) return [];
+    const controlled: InvestigatorId[] = [];
+    for (const inv of liveState.investigators) {
+      if (canPlayerControlInvestigator(lobby, profile.playerId, inv.id)) {
+        controlled.push(inv.id);
+      }
+    }
+    return controlled;
+  }, [liveState, lobby, canControlAnySeat, profile.playerId]);
 
   const activeInvestigatorId = useMemo<InvestigatorId | null>(
     () => (liveState ? getActiveInvestigatorId(liveState) : null),
@@ -1426,7 +1514,7 @@ export function useGameController(
   );
 
   const isMyTurn = useMemo<boolean>(() => {
-    if (isSpectator || !liveState || liveState.outcome.status !== 'ongoing') {
+    if (!canControlAnySeat || !liveState || liveState.outcome.status !== 'ongoing') {
       return false;
     }
     if (!lobby || lobby.mode === 'solo' || lobby.mode === 'local') {
@@ -1434,41 +1522,35 @@ export function useGameController(
     }
     const promptOwner = getPendingPromptOwner(liveState);
     if (promptOwner === 'any') {
-      return lobby.players.some((p) => p.playerId === profile.playerId);
+      return (
+        lobby.players.some((p) => p.playerId === profile.playerId && p.openForClaim !== true) ||
+        proxiedByMeInvestigators.length > 0
+      );
     }
     const targetId = promptOwner ?? activeInvestigatorId;
     if (!targetId) return false;
-    if (localInvestigatorIds.includes(targetId)) {
-      return true;
-    }
-    const me = lobby.players.find((p) => p.playerId === profile.playerId);
-    if (me?.isHost) {
-      const owner = lobby.players.find((p) => p.assignedInvestigatorIds.includes(targetId));
-      if (!owner || owner.connectionStatus === 'offline') {
-        return true;
-      }
-    }
-    return false;
-  }, [isSpectator, liveState, lobby, profile.playerId, activeInvestigatorId, localInvestigatorIds]);
+    return canPlayerControlInvestigator(lobby, profile.playerId, targetId);
+  }, [
+    canControlAnySeat,
+    liveState,
+    lobby,
+    profile.playerId,
+    proxiedByMeInvestigators.length,
+    activeInvestigatorId,
+  ]);
 
   const legalActions = useMemo<readonly LegalAction[]>(() => {
-    if (isSpectator || !liveState || liveState.outcome.status !== 'ongoing') {
+    if (!canControlAnySeat || !liveState || liveState.outcome.status !== 'ongoing') {
       return [];
     }
     const rawLegal = engine.getLegalActions(liveState);
     return rawLegal.filter((entry) =>
-      isPlayerAuthorizedForAction(
-        liveState,
-        lobby,
-        profile.playerId,
-        localInvestigatorIds,
-        entry.action,
-      ),
+      isPlayerAuthorizedForAction(liveState, lobby, profile.playerId, entry.action),
     );
-  }, [isSpectator, engine, liveState, lobby, profile.playerId, localInvestigatorIds]);
+  }, [canControlAnySeat, engine, liveState, lobby, profile.playerId]);
 
   const blockedReasons = useMemo<readonly BlockedActionReason[]>(() => {
-    if (isSpectator || !liveState) {
+    if (!canControlAnySeat || !liveState) {
       return [];
     }
     const promptOwner = getPendingPromptOwner(liveState);
@@ -1478,11 +1560,11 @@ export function useGameController(
       localInvestigatorIds[0] ??
       liveState.investigators[0]?.id;
     return engine.getBlockedReasons(liveState, targetActor);
-  }, [isSpectator, engine, liveState, activeInvestigatorId, localInvestigatorIds]);
+  }, [canControlAnySeat, engine, liveState, activeInvestigatorId, localInvestigatorIds]);
 
   const inputsLocked = arePlaybackInputsLocked(playbackState);
   const canActNow =
-    !isSpectator &&
+    canControlAnySeat &&
     liveState !== null &&
     liveState.outcome.status === 'ongoing' &&
     !inputsLocked &&
@@ -1490,7 +1572,7 @@ export function useGameController(
 
   const dispatchAction = useCallback(
     async (action: GameAction): Promise<SendActionResult> => {
-      if (isSpectator) {
+      if (!canControlAnySeat) {
         return {
           ok: false,
           requestId: 'spectator_blocked',
@@ -1522,14 +1604,14 @@ export function useGameController(
       }
       return res;
     },
-    [isSpectator],
+    [canControlAnySeat],
   );
 
-  // Online "[Your Turn]" brass chime on false -> true transition (seated players only)
+  // Online "[Your Turn]" brass chime on false -> true transition (seated or proxying players)
   useEffect(() => {
     const isOnline = mode === 'online_host' || mode === 'online_guest';
     const isOngoing = liveState !== null && liveState.outcome.status === 'ongoing';
-    if (isOnline && isOngoing && !isSpectator) {
+    if (isOnline && isOngoing && canControlAnySeat) {
       if (!prevIsMyTurnRef.current && isMyTurn) {
         soundRef.current?.play('turn_ready');
       }
@@ -1537,7 +1619,7 @@ export function useGameController(
     } else {
       prevIsMyTurnRef.current = false;
     }
-  }, [isMyTurn, isSpectator, mode, liveState]);
+  }, [isMyTurn, canControlAnySeat, mode, liveState]);
 
   const allowUndo = lobby?.allowUndo ?? true;
 
@@ -1545,7 +1627,7 @@ export function useGameController(
     (mode === 'online_host' || mode === 'online_guest') && !isMyTurn;
 
   const canUndo =
-    !isSpectator &&
+    canControlAnySeat &&
     allowUndo &&
     liveState !== null &&
     liveState.outcome.status === 'ongoing' &&
@@ -1555,7 +1637,7 @@ export function useGameController(
 
   const undoBlockedReason: string | null = useMemo(() => {
     if (canUndo) return null;
-    if (isSpectator) return SPECTATOR_ACTION_DENIED;
+    if (!canControlAnySeat) return SPECTATOR_ACTION_DENIED;
     if (!allowUndo) return UNDO_BLOCKED_DISABLED;
     if (!liveState || liveState.outcome.status !== 'ongoing') return UNDO_BLOCKED_EMPTY;
     if (inputsLocked) return 'Wait for current events to finish';
@@ -1563,7 +1645,7 @@ export function useGameController(
     return undoStatusState.undoBlockedReason ?? UNDO_BLOCKED_EMPTY;
   }, [
     canUndo,
-    isSpectator,
+    canControlAnySeat,
     allowUndo,
     liveState,
     inputsLocked,
@@ -1572,7 +1654,7 @@ export function useGameController(
   ]);
 
   const undoLastAction = useCallback(async (): Promise<SendActionResult> => {
-    if (isSpectator) {
+    if (!canControlAnySeat) {
       return {
         ok: false,
         requestId: 'undo_spectator',
@@ -1604,14 +1686,14 @@ export function useGameController(
       setLastError(null);
     }
     return res;
-  }, [isSpectator]);
+  }, [canControlAnySeat]);
 
   const sendBoardPing = useCallback(
     (locationId: LocationId) => {
       const transport = transportRef.current;
       if (!transport || !transport.sendBoardPing) return;
       const investigatorId: InvestigatorId =
-        (isSpectator
+        (!canControlAnySeat
           ? 'investigator'
           : mode === 'solo' || mode === 'local'
             ? activeInvestigatorId ?? localInvestigatorIds[0]
@@ -1619,10 +1701,10 @@ export function useGameController(
         liveState?.investigators[0]?.id ??
         'investigator';
       transport.sendBoardPing(locationId, investigatorId, profile.name, {
-        isSpectator,
+        isSpectator: !canControlAnySeat,
       });
     },
-    [isSpectator, mode, activeInvestigatorId, localInvestigatorIds, liveState, profile.name],
+    [canControlAnySeat, mode, activeInvestigatorId, localInvestigatorIds, liveState, profile.name],
   );
 
   // -------------------------------------------------------------------------
@@ -1868,6 +1950,7 @@ export function useGameController(
     spectators,
     spectatorCount,
     setLocalRole,
+    seatControls,
     liveState,
     displaySnapshot,
     activeEvent: playbackState.activeEvent,

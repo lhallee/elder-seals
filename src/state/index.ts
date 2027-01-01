@@ -46,6 +46,7 @@ export {
   type GameControllerViewModel,
   type ImportSaveResult,
   type PlaybackViewModel,
+  type SeatControlsViewModel,
   type SoundViewModel,
   type TakeOverHostResult,
   type TelemetrySubmitResult,

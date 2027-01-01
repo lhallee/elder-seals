@@ -29,8 +29,10 @@ import {
   type ActionRejectedMessage,
   type ActionRejectionCode,
   type ActionRequestMessage,
+  type ClaimSeatRequestMessage,
   type ErrorNoticeMessage,
   type GameMode,
+  type HostSeatControlRequestMessage,
   type JoinRequestMessage,
   type LobbyPlayer,
   type LobbyState,
@@ -40,11 +42,13 @@ import {
   type PeerQuality,
   type PingMessage,
   type PongMessage,
+  type ProxySeatRequestMessage,
   type ResyncRequestMessage,
   type SavedGameBundle,
   type SetRoleRequestMessage,
   type SpectatorPeer,
   type StateUpdateMessage,
+  type StepAwayRequestMessage,
   type UndoRequestMessage,
   type UndoStatus,
   type WelcomeMessage,
@@ -146,6 +150,58 @@ export type SetRoleHandlingResult =
       readonly ok: false;
       readonly error: ErrorNoticeMessage;
     };
+
+export type SeatMutationResult =
+  | {
+      readonly ok: true;
+      readonly broadcastLobby: LobbyStateMessage;
+    }
+  | {
+      readonly ok: false;
+      readonly error: ErrorNoticeMessage;
+    };
+
+export function isSeatOpenForClaim(seat: LobbyPlayer): boolean {
+  return seat.connectionStatus !== 'connected' || seat.openForClaim === true;
+}
+
+/**
+ * Unified authorization check for whether `playerId` may control `investigatorId`
+ * in an online room:
+ * 1. Active seat owner (when connected and not stepped away/released)
+ * 2. Explicit proxy (`seat.proxyByPlayerId === playerId`)
+ * 3. Host fallback auto-proxy on any offline/open seat without an explicit proxy
+ */
+export function canPlayerControlInvestigator(
+  lobby: LobbyState,
+  playerId: string,
+  investigatorId: InvestigatorId,
+): boolean {
+  if (lobby.mode === 'solo' || lobby.mode === 'local') {
+    return true;
+  }
+  const seat = lobby.players.find((p) => p.assignedInvestigatorIds.includes(investigatorId));
+  if (!seat) {
+    return false;
+  }
+  if (seat.playerId === playerId && seat.openForClaim !== true && seat.connectionStatus !== 'offline') {
+    return true;
+  }
+  if (seat.proxyByPlayerId === playerId) {
+    return true;
+  }
+  const isSeatedHost =
+    playerId === lobby.hostPlayerId &&
+    lobby.players.some((p) => p.playerId === lobby.hostPlayerId && p.openForClaim !== true);
+  if (
+    isSeatedHost &&
+    (seat.connectionStatus === 'offline' || seat.openForClaim === true) &&
+    !seat.proxyByPlayerId
+  ) {
+    return true;
+  }
+  return false;
+}
 
 export type StartGameResult =
   | {
@@ -366,6 +422,9 @@ export class HostAuthority {
         peerId,
         name: sanitizedName,
         connectionStatus: 'connected',
+        openForClaim: false,
+        proxyByPlayerId: null,
+        lastOwnerPlayerId: msg.playerId,
         lastSeenAt: timestamp,
       };
       const nextPlayers = [...this.lobby.players];
@@ -441,22 +500,23 @@ export class HostAuthority {
     // importing a JSON save next day), allow non-spectator joiners to reclaim an
     // unclaimed/disconnected non-host seat before falling back to Spectator:
     //   1. Exact playerId match (already handled at top of handleJoin)
-    //   2. Case-insensitive name match on any disconnected/reconnecting non-host seat
-    //   3. First remaining disconnected/reconnecting non-host seat
-    //   4. Once all player seats are actively connected (or asSpectator=true), admit as Spectator
+    //   2. Exact lastOwnerPlayerId match on any open/disconnected seat (returning after step-away/release)
+    //   3. Case-insensitive name match on any disconnected/open non-host seat
+    //   4. First remaining disconnected/open non-host seat
+    //   5. Once all player seats are actively connected (or asSpectator=true), admit as Spectator
     if (this.lobby.phase === 'in_game') {
       if (msg.asSpectator !== true) {
         const lowerName = sanitizedName.toLowerCase();
         let reclaimIdx = this.lobby.players.findIndex(
-          (p) =>
-            !p.isHost &&
-            p.connectionStatus !== 'connected' &&
-            p.name.toLowerCase() === lowerName,
+          (p) => isSeatOpenForClaim(p) && p.lastOwnerPlayerId === msg.playerId,
         );
         if (reclaimIdx < 0) {
           reclaimIdx = this.lobby.players.findIndex(
-            (p) => !p.isHost && p.connectionStatus !== 'connected',
+            (p) => !p.isHost && isSeatOpenForClaim(p) && p.name.toLowerCase() === lowerName,
           );
+        }
+        if (reclaimIdx < 0) {
+          reclaimIdx = this.lobby.players.findIndex((p) => !p.isHost && isSeatOpenForClaim(p));
         }
         if (reclaimIdx >= 0) {
           const seat = this.lobby.players[reclaimIdx]!;
@@ -465,12 +525,19 @@ export class HostAuthority {
             playerId: msg.playerId,
             peerId,
             name: sanitizedName,
+            isHost: msg.playerId === this.lobby.hostPlayerId,
             connectionStatus: 'connected',
+            openForClaim: false,
+            proxyByPlayerId: null,
+            lastOwnerPlayerId: msg.playerId,
             lastSeenAt: timestamp,
           };
           const nextPlayers = [...this.lobby.players];
           nextPlayers[reclaimIdx] = rebound;
-          this.touchLobby({ players: nextPlayers });
+          this.touchLobby({
+            players: nextPlayers,
+            spectators: currentSpectators.filter((s) => s.playerId !== msg.playerId),
+          });
           return {
             ok: true,
             welcome: this.buildWelcome(rebound.playerId, 'player'),
@@ -667,6 +734,401 @@ export class HostAuthority {
       targetPlayerCount: clampPlayerCount(Math.max(this.lobby.targetPlayerCount, nextPlayers.length)),
     });
     return { ok: true, role: 'player', broadcastLobby: this.buildLobbyMessage() };
+  }
+
+  /**
+   * Mid-game `CLAIM_SEAT_REQUEST`: allows any Spectator OR any seated player
+   * (switching seats!) to take over an open/disconnected investigator seat.
+   * Automatically clears any active proxy on the claimed seat.
+   */
+  handleClaimSeat(msg: ClaimSeatRequestMessage): SeatMutationResult {
+    if (this.lobby.phase !== 'in_game' || this.state === null) {
+      return {
+        ok: false,
+        error: {
+          protocolVersion: PROTOCOL_VERSION,
+          type: 'ERROR_NOTICE',
+          code: 'not_in_game',
+          message: 'Seats can only be claimed during an active expedition.',
+        },
+      };
+    }
+
+    const timestamp = this.now();
+    const targetIdx = this.lobby.players.findIndex((p) =>
+      p.assignedInvestigatorIds.includes(msg.investigatorId),
+    );
+    if (targetIdx < 0) {
+      return {
+        ok: false,
+        error: {
+          protocolVersion: PROTOCOL_VERSION,
+          type: 'ERROR_NOTICE',
+          code: 'seat_not_found',
+          message: `No investigator seat found for ${msg.investigatorId}.`,
+        },
+      };
+    }
+
+    const targetSeat = this.lobby.players[targetIdx]!;
+    if (targetSeat.playerId === msg.playerId && targetSeat.openForClaim !== true) {
+      return { ok: true, broadcastLobby: this.buildLobbyMessage() };
+    }
+    if (!isSeatOpenForClaim(targetSeat)) {
+      return {
+        ok: false,
+        error: {
+          protocolVersion: PROTOCOL_VERSION,
+          type: 'ERROR_NOTICE',
+          code: 'seat_occupied',
+          message: `${targetSeat.name} is currently active in that seat.`,
+        },
+      };
+    }
+
+    const currentSpecs = this.getSpectators();
+    const specIdx = currentSpecs.findIndex((s) => s.playerId === msg.playerId);
+    const currentSeatIdx = this.lobby.players.findIndex((p) => p.playerId === msg.playerId);
+
+    if (specIdx < 0 && currentSeatIdx < 0) {
+      return {
+        ok: false,
+        error: {
+          protocolVersion: PROTOCOL_VERSION,
+          type: 'ERROR_NOTICE',
+          code: 'unknown_participant',
+          message: 'Join the room before claiming an investigator seat.',
+        },
+      };
+    }
+
+    const nextPlayers = [...this.lobby.players];
+    let nextSpecs = [...currentSpecs];
+
+    let claimerName = 'Investigator';
+    let claimerPeerId: string | null = null;
+    let claimerIsHost = msg.playerId === this.lobby.hostPlayerId;
+    let claimerLatency: number | null = claimerIsHost ? 0 : null;
+
+    if (specIdx >= 0) {
+      const spec = currentSpecs[specIdx]!;
+      claimerName = spec.name;
+      claimerPeerId = spec.peerId;
+      claimerIsHost = claimerIsHost || Boolean(spec.isHost);
+      claimerLatency = spec.latencyMs;
+      nextSpecs = currentSpecs.filter((s) => s.playerId !== msg.playerId);
+    } else if (currentSeatIdx >= 0) {
+      const prevSeat = this.lobby.players[currentSeatIdx]!;
+      claimerName = prevSeat.name;
+      claimerPeerId = prevSeat.peerId;
+      claimerIsHost = claimerIsHost || prevSeat.isHost;
+      claimerLatency = prevSeat.latencyMs;
+      const prevPrimary = prevSeat.assignedInvestigatorIds[0] ?? 'seat';
+      nextPlayers[currentSeatIdx] = {
+        ...prevSeat,
+        playerId: `vacant_${prevPrimary}_${timestamp}`,
+        peerId: null,
+        isHost: false,
+        connectionStatus: 'offline',
+        openForClaim: true,
+        proxyByPlayerId: null,
+        lastOwnerPlayerId: msg.playerId,
+        latencyMs: null,
+      };
+    }
+
+    nextPlayers[targetIdx] = {
+      ...targetSeat,
+      playerId: msg.playerId,
+      peerId: claimerPeerId,
+      name: claimerName,
+      isHost: claimerIsHost,
+      connectionStatus: 'connected',
+      openForClaim: false,
+      proxyByPlayerId: null,
+      lastOwnerPlayerId: msg.playerId,
+      lastSeenAt: timestamp,
+      latencyMs: claimerLatency,
+    };
+
+    this.touchLobby({ players: nextPlayers, spectators: nextSpecs });
+    return { ok: true, broadcastLobby: this.buildLobbyMessage() };
+  }
+
+  /**
+   * Mid-game `STEP_AWAY_REQUEST`: gracefully releases a seated player's
+   * investigator (`offline`, `openForClaim: true`) and transitions them to Spectator.
+   */
+  handleStepAway(msg: StepAwayRequestMessage): SeatMutationResult {
+    if (this.lobby.phase !== 'in_game' || this.state === null) {
+      return {
+        ok: false,
+        error: {
+          protocolVersion: PROTOCOL_VERSION,
+          type: 'ERROR_NOTICE',
+          code: 'not_in_game',
+          message: 'Step Away is only available during an active expedition.',
+        },
+      };
+    }
+
+    const seatIdx = this.lobby.players.findIndex((p) => p.playerId === msg.playerId);
+    if (seatIdx < 0) {
+      if (this.isSpectator(msg.playerId)) {
+        return { ok: true, broadcastLobby: this.buildLobbyMessage() };
+      }
+      return {
+        ok: false,
+        error: {
+          protocolVersion: PROTOCOL_VERSION,
+          type: 'ERROR_NOTICE',
+          code: 'unknown_participant',
+          message: 'No seated investigator found for this player.',
+        },
+      };
+    }
+
+    const timestamp = this.now();
+    const seat = this.lobby.players[seatIdx]!;
+    const primaryInv = seat.assignedInvestigatorIds[0] ?? 'seat';
+
+    const nextPlayers = this.lobby.players.map((p, idx) => {
+      if (idx === seatIdx) {
+        return {
+          ...p,
+          playerId: `vacant_${primaryInv}_${timestamp}`,
+          peerId: null,
+          isHost: false,
+          connectionStatus: 'offline' as const,
+          openForClaim: true,
+          proxyByPlayerId: null,
+          lastOwnerPlayerId: msg.playerId,
+          latencyMs: null,
+        };
+      }
+      if (p.proxyByPlayerId === msg.playerId) {
+        return { ...p, proxyByPlayerId: null };
+      }
+      return p;
+    });
+
+    const specEntry: SpectatorPeer = {
+      playerId: seat.playerId,
+      peerId: seat.peerId,
+      name: seat.name,
+      isHost: seat.isHost || seat.playerId === this.lobby.hostPlayerId,
+      connected: true,
+      connectedAt: timestamp,
+      lastSeenAt: timestamp,
+      latencyMs: seat.latencyMs,
+    };
+
+    const nextSpecs = [
+      ...this.getSpectators().filter((s) => s.playerId !== seat.playerId),
+      specEntry,
+    ];
+
+    this.touchLobby({ players: nextPlayers, spectators: nextSpecs });
+    return { ok: true, broadcastLobby: this.buildLobbyMessage() };
+  }
+
+  /**
+   * Mid-game `PROXY_SEAT_REQUEST`: lets any connected seated player (or Host)
+   * toggle playing on behalf of a disconnected/open investigator seat.
+   */
+  handleProxySeat(msg: ProxySeatRequestMessage): SeatMutationResult {
+    if (this.lobby.phase !== 'in_game' || this.state === null) {
+      return {
+        ok: false,
+        error: {
+          protocolVersion: PROTOCOL_VERSION,
+          type: 'ERROR_NOTICE',
+          code: 'not_in_game',
+          message: 'Proxy control is only available during an active expedition.',
+        },
+      };
+    }
+
+    const isHost = msg.playerId === this.lobby.hostPlayerId;
+    const isSeatedRequester = this.lobby.players.some(
+      (p) => p.playerId === msg.playerId && p.connectionStatus === 'connected' && p.openForClaim !== true,
+    );
+    if (!isHost && !isSeatedRequester) {
+      return {
+        ok: false,
+        error: {
+          protocolVersion: PROTOCOL_VERSION,
+          type: 'ERROR_NOTICE',
+          code: 'spectator_cannot_proxy',
+          message: 'Only seated players (or the host) may proxy a seat; claim the seat directly instead.',
+        },
+      };
+    }
+
+    const seatIdx = this.lobby.players.findIndex((p) =>
+      p.assignedInvestigatorIds.includes(msg.investigatorId),
+    );
+    if (seatIdx < 0) {
+      return {
+        ok: false,
+        error: {
+          protocolVersion: PROTOCOL_VERSION,
+          type: 'ERROR_NOTICE',
+          code: 'seat_not_found',
+          message: `No seat found for ${msg.investigatorId}.`,
+        },
+      };
+    }
+
+    const seat = this.lobby.players[seatIdx]!;
+    if (seat.playerId === msg.playerId) {
+      return { ok: true, broadcastLobby: this.buildLobbyMessage() };
+    }
+
+    if (msg.enable) {
+      if (!isHost && !isSeatOpenForClaim(seat)) {
+        return {
+          ok: false,
+          error: {
+            protocolVersion: PROTOCOL_VERSION,
+            type: 'ERROR_NOTICE',
+            code: 'seat_active',
+            message: `${seat.name} is currently connected. Ask the host to release or proxy an AFK seat.`,
+          },
+        };
+      }
+      const nextPlayers = [...this.lobby.players];
+      nextPlayers[seatIdx] = { ...seat, proxyByPlayerId: msg.playerId };
+      this.touchLobby({ players: nextPlayers });
+      return { ok: true, broadcastLobby: this.buildLobbyMessage() };
+    }
+
+    if (seat.proxyByPlayerId !== msg.playerId && !isHost) {
+      return {
+        ok: false,
+        error: {
+          protocolVersion: PROTOCOL_VERSION,
+          type: 'ERROR_NOTICE',
+          code: 'not_proxy_owner',
+          message: 'Only the proxying player or the host can clear proxy control.',
+        },
+      };
+    }
+    const nextPlayers = [...this.lobby.players];
+    nextPlayers[seatIdx] = { ...seat, proxyByPlayerId: null };
+    this.touchLobby({ players: nextPlayers });
+    return { ok: true, broadcastLobby: this.buildLobbyMessage() };
+  }
+
+  /**
+   * Host-only `HOST_SEAT_CONTROL_REQUEST`:
+   * - `release_seat`: immediately opens an AFK/stale-tab seat and moves that peer to Spectator.
+   * - `toggle_proxy`: lets Host take over / release proxy control of any non-host seat.
+   */
+  handleHostSeatControl(msg: HostSeatControlRequestMessage): SeatMutationResult {
+    if (msg.playerId !== this.lobby.hostPlayerId) {
+      return {
+        ok: false,
+        error: {
+          protocolVersion: PROTOCOL_VERSION,
+          type: 'ERROR_NOTICE',
+          code: 'host_only',
+          message: 'Only the room host may use host seat controls.',
+        },
+      };
+    }
+    if (this.lobby.phase !== 'in_game' || this.state === null) {
+      return {
+        ok: false,
+        error: {
+          protocolVersion: PROTOCOL_VERSION,
+          type: 'ERROR_NOTICE',
+          code: 'not_in_game',
+          message: 'Host seat controls are only available during an active expedition.',
+        },
+      };
+    }
+
+    const seatIdx = this.lobby.players.findIndex((p) =>
+      p.assignedInvestigatorIds.includes(msg.investigatorId),
+    );
+    if (seatIdx < 0) {
+      return {
+        ok: false,
+        error: {
+          protocolVersion: PROTOCOL_VERSION,
+          type: 'ERROR_NOTICE',
+          code: 'seat_not_found',
+          message: `No seat found for ${msg.investigatorId}.`,
+        },
+      };
+    }
+
+    const seat = this.lobby.players[seatIdx]!;
+    if (msg.mode === 'toggle_proxy') {
+      const enable = seat.proxyByPlayerId !== msg.playerId;
+      return this.handleProxySeat({
+        protocolVersion: PROTOCOL_VERSION,
+        type: 'PROXY_SEAT_REQUEST',
+        playerId: msg.playerId,
+        investigatorId: msg.investigatorId,
+        enable,
+      });
+    }
+
+    // mode === 'release_seat'
+    if (seat.playerId === this.lobby.hostPlayerId) {
+      return this.handleStepAway({
+        protocolVersion: PROTOCOL_VERSION,
+        type: 'STEP_AWAY_REQUEST',
+        playerId: msg.playerId,
+      });
+    }
+
+    const timestamp = this.now();
+    const primaryInv = seat.assignedInvestigatorIds[0] ?? msg.investigatorId;
+    const oldPlayerId = seat.playerId;
+    const wasRealParticipant = !oldPlayerId.startsWith('vacant_');
+
+    const nextPlayers = this.lobby.players.map((p, idx) => {
+      if (idx === seatIdx) {
+        return {
+          ...p,
+          playerId: `vacant_${primaryInv}_${timestamp}`,
+          peerId: null,
+          isHost: false,
+          connectionStatus: 'offline' as const,
+          openForClaim: true,
+          proxyByPlayerId: null,
+          lastOwnerPlayerId: wasRealParticipant ? oldPlayerId : (p.lastOwnerPlayerId ?? null),
+          latencyMs: null,
+        };
+      }
+      if (wasRealParticipant && p.proxyByPlayerId === oldPlayerId) {
+        return { ...p, proxyByPlayerId: null };
+      }
+      return p;
+    });
+
+    let nextSpecs = [...this.getSpectators()];
+    if (wasRealParticipant && seat.connectionStatus !== 'offline') {
+      nextSpecs = [
+        ...nextSpecs.filter((s) => s.playerId !== oldPlayerId),
+        {
+          playerId: oldPlayerId,
+          peerId: seat.peerId,
+          name: seat.name,
+          isHost: false,
+          connected: seat.connectionStatus === 'connected',
+          connectedAt: timestamp,
+          lastSeenAt: seat.lastSeenAt,
+          latencyMs: seat.latencyMs,
+        },
+      ];
+    }
+
+    this.touchLobby({ players: nextPlayers, spectators: nextSpecs });
+    return { ok: true, broadcastLobby: this.buildLobbyMessage() };
   }
 
   handleLobbyUpdate(msg: LobbyUpdateRequestMessage): LobbyStateMessage | null {
@@ -945,9 +1407,11 @@ export class HostAuthority {
       );
     }
 
-    const sender = this.lobby.players.find((p) => p.playerId === msg.playerId);
-    if (!sender) {
-      if (this.isSpectator(msg.playerId)) {
+    const senderPlayer = this.lobby.players.find((p) => p.playerId === msg.playerId);
+    const isHostSender = msg.playerId === this.lobby.hostPlayerId;
+    const isSpectatorSender = this.isSpectator(msg.playerId);
+    if (!senderPlayer && !isHostSender) {
+      if (isSpectatorSender) {
         return reject('unauthorized_player', SPECTATOR_ACTION_DENIED);
       }
       return reject('unauthorized_player', 'Unknown player cannot submit actions in this room.');
@@ -955,17 +1419,19 @@ export class HostAuthority {
 
     const actorReq = getActionActorRequirement(this.state, msg.action);
 
-    if (this.lobby.mode === 'online_host' && !actorReq.allowAnyAssignedPlayer) {
-      const requiredId = actorReq.requiredInvestigatorId;
-      if (requiredId && !sender.assignedInvestigatorIds.includes(requiredId)) {
-        // Allow host to step in ONLY if the owning peer is currently offline so a dropped
-        // teammate cannot permanently deadlock a cooperative session.
-        const seatOwner = this.lobby.players.find((p) =>
-          p.assignedInvestigatorIds.includes(requiredId),
-        );
-        const hostProxyAllowed =
-          sender.isHost && (!seatOwner || seatOwner.connectionStatus === 'offline');
-        if (!hostProxyAllowed) {
+    if (this.lobby.mode === 'online_host') {
+      if (actorReq.allowAnyAssignedPlayer) {
+        // Collective team allocations (Shudde M'ell, Tsathoggua): any seated player or explicit proxy
+        const hasExplicitProxy = this.lobby.players.some((p) => p.proxyByPlayerId === msg.playerId);
+        if (!senderPlayer && !hasExplicitProxy) {
+          return reject('unauthorized_player', SPECTATOR_ACTION_DENIED);
+        }
+      } else {
+        const requiredId = actorReq.requiredInvestigatorId;
+        if (requiredId && !canPlayerControlInvestigator(this.lobby, msg.playerId, requiredId)) {
+          if (isSpectatorSender && !senderPlayer) {
+            return reject('unauthorized_player', SPECTATOR_ACTION_DENIED);
+          }
           return reject(
             'unauthorized_player',
             `Action belongs to ${requiredId}, which is controlled by another investigator.`,
@@ -1089,9 +1555,11 @@ export class HostAuthority {
       );
     }
 
-    const sender = this.lobby.players.find((p) => p.playerId === msg.playerId);
-    if (!sender) {
-      if (this.isSpectator(msg.playerId)) {
+    const senderPlayer = this.lobby.players.find((p) => p.playerId === msg.playerId);
+    const isHostSender = msg.playerId === this.lobby.hostPlayerId;
+    const isSpectatorSender = this.isSpectator(msg.playerId);
+    if (!senderPlayer && !isHostSender) {
+      if (isSpectatorSender) {
         return reject('unauthorized_player', SPECTATOR_ACTION_DENIED);
       }
       return reject('unauthorized_player', 'Unknown player cannot undo in this room.');
@@ -1099,18 +1567,14 @@ export class HostAuthority {
 
     if (this.lobby.mode === 'online_host') {
       const activeId = getActiveInvestigatorId(this.state);
-      if (activeId && !sender.assignedInvestigatorIds.includes(activeId)) {
-        const seatOwner = this.lobby.players.find((p) =>
-          p.assignedInvestigatorIds.includes(activeId),
-        );
-        const hostProxyAllowed =
-          sender.isHost && (!seatOwner || seatOwner.connectionStatus === 'offline');
-        if (!hostProxyAllowed) {
-          return reject(
-            'unauthorized_player',
-            'Only the active investigator may undo actions this turn.',
-          );
+      if (activeId && !canPlayerControlInvestigator(this.lobby, msg.playerId, activeId)) {
+        if (isSpectatorSender && !senderPlayer) {
+          return reject('unauthorized_player', SPECTATOR_ACTION_DENIED);
         }
+        return reject(
+          'unauthorized_player',
+          'Only the active investigator (or their active proxy) may undo actions this turn.',
+        );
       }
     }
 

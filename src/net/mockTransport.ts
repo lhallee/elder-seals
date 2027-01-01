@@ -188,6 +188,49 @@ export class MockHostTransport implements GameTransport {
         this.emitter.emit('lobbyChanged', result.broadcastLobby.lobby);
         break;
       }
+      case 'CLAIM_SEAT_REQUEST': {
+        const result = this.authority.handleClaimSeat(msg);
+        if (!result.ok) {
+          this.bus.sendToGuest(this.roomCode, fromPeerId, result.error);
+          return;
+        }
+        this.broadcast(result.broadcastLobby);
+        this.emitter.emit('connectionChanged', this.getConnectionInfo());
+        this.emitter.emit('lobbyChanged', result.broadcastLobby.lobby);
+        break;
+      }
+      case 'STEP_AWAY_REQUEST': {
+        const result = this.authority.handleStepAway(msg);
+        if (!result.ok) {
+          this.bus.sendToGuest(this.roomCode, fromPeerId, result.error);
+          return;
+        }
+        this.broadcast(result.broadcastLobby);
+        this.emitter.emit('connectionChanged', this.getConnectionInfo());
+        this.emitter.emit('lobbyChanged', result.broadcastLobby.lobby);
+        break;
+      }
+      case 'PROXY_SEAT_REQUEST': {
+        const result = this.authority.handleProxySeat(msg);
+        if (!result.ok) {
+          this.bus.sendToGuest(this.roomCode, fromPeerId, result.error);
+          return;
+        }
+        this.broadcast(result.broadcastLobby);
+        this.emitter.emit('lobbyChanged', result.broadcastLobby.lobby);
+        break;
+      }
+      case 'HOST_SEAT_CONTROL_REQUEST': {
+        const result = this.authority.handleHostSeatControl(msg);
+        if (!result.ok) {
+          this.bus.sendToGuest(this.roomCode, fromPeerId, result.error);
+          return;
+        }
+        this.broadcast(result.broadcastLobby);
+        this.emitter.emit('connectionChanged', this.getConnectionInfo());
+        this.emitter.emit('lobbyChanged', result.broadcastLobby.lobby);
+        break;
+      }
       case 'LOBBY_UPDATE_REQUEST': {
         const lobbyMsg = this.authority.handleLobbyUpdate(msg);
         if (lobbyMsg) {
@@ -382,6 +425,79 @@ export class MockHostTransport implements GameTransport {
       type: 'SET_ROLE_REQUEST',
       playerId: this.localPlayerId,
       role,
+    });
+    if (!res.ok) {
+      this.emitter.emit('error', { code: res.error.code, message: res.error.message });
+      return;
+    }
+    this.broadcast(res.broadcastLobby);
+    this.emitter.emit('connectionChanged', this.getConnectionInfo());
+    this.emitter.emit('lobbyChanged', res.broadcastLobby.lobby);
+  }
+
+  claimSeat(investigatorId: InvestigatorId): void {
+    const res = this.authority.handleClaimSeat({
+      protocolVersion: PROTOCOL_VERSION,
+      type: 'CLAIM_SEAT_REQUEST',
+      playerId: this.localPlayerId,
+      investigatorId,
+    });
+    if (!res.ok) {
+      this.emitter.emit('error', { code: res.error.code, message: res.error.message });
+      return;
+    }
+    this.broadcast(res.broadcastLobby);
+    this.emitter.emit('connectionChanged', this.getConnectionInfo());
+    this.emitter.emit('lobbyChanged', res.broadcastLobby.lobby);
+  }
+
+  stepAwayToSpectate(): void {
+    const res = this.authority.handleStepAway({
+      protocolVersion: PROTOCOL_VERSION,
+      type: 'STEP_AWAY_REQUEST',
+      playerId: this.localPlayerId,
+    });
+    if (!res.ok) {
+      this.emitter.emit('error', { code: res.error.code, message: res.error.message });
+      return;
+    }
+    this.broadcast(res.broadcastLobby);
+    this.emitter.emit('connectionChanged', this.getConnectionInfo());
+    this.emitter.emit('lobbyChanged', res.broadcastLobby.lobby);
+  }
+
+  toggleProxySeat(investigatorId: InvestigatorId, enable?: boolean): void {
+    const res =
+      enable === undefined
+        ? this.authority.handleHostSeatControl({
+            protocolVersion: PROTOCOL_VERSION,
+            type: 'HOST_SEAT_CONTROL_REQUEST',
+            playerId: this.localPlayerId,
+            investigatorId,
+            mode: 'toggle_proxy',
+          })
+        : this.authority.handleProxySeat({
+            protocolVersion: PROTOCOL_VERSION,
+            type: 'PROXY_SEAT_REQUEST',
+            playerId: this.localPlayerId,
+            investigatorId,
+            enable,
+          });
+    if (!res.ok) {
+      this.emitter.emit('error', { code: res.error.code, message: res.error.message });
+      return;
+    }
+    this.broadcast(res.broadcastLobby);
+    this.emitter.emit('lobbyChanged', res.broadcastLobby.lobby);
+  }
+
+  releaseAfkSeat(investigatorId: InvestigatorId): void {
+    const res = this.authority.handleHostSeatControl({
+      protocolVersion: PROTOCOL_VERSION,
+      type: 'HOST_SEAT_CONTROL_REQUEST',
+      playerId: this.localPlayerId,
+      investigatorId,
+      mode: 'release_seat',
     });
     if (!res.ok) {
       this.emitter.emit('error', { code: res.error.code, message: res.error.message });
@@ -882,6 +998,47 @@ export class MockGuestTransport implements GameTransport {
       type: 'SET_ROLE_REQUEST',
       playerId: this.localPlayerId,
       role,
+    });
+  }
+
+  claimSeat(investigatorId: InvestigatorId): void {
+    this.bus.sendToHost(this.roomCode, this.peerId, {
+      protocolVersion: PROTOCOL_VERSION,
+      type: 'CLAIM_SEAT_REQUEST',
+      playerId: this.localPlayerId,
+      investigatorId,
+    });
+  }
+
+  stepAwayToSpectate(): void {
+    this.bus.sendToHost(this.roomCode, this.peerId, {
+      protocolVersion: PROTOCOL_VERSION,
+      type: 'STEP_AWAY_REQUEST',
+      playerId: this.localPlayerId,
+    });
+  }
+
+  toggleProxySeat(investigatorId: InvestigatorId, enable?: boolean): void {
+    const seat = this.lobby?.players.find((p) =>
+      p.assignedInvestigatorIds.includes(investigatorId),
+    );
+    const nextEnable = enable ?? seat?.proxyByPlayerId !== this.localPlayerId;
+    this.bus.sendToHost(this.roomCode, this.peerId, {
+      protocolVersion: PROTOCOL_VERSION,
+      type: 'PROXY_SEAT_REQUEST',
+      playerId: this.localPlayerId,
+      investigatorId,
+      enable: nextEnable,
+    });
+  }
+
+  releaseAfkSeat(investigatorId: InvestigatorId): void {
+    this.bus.sendToHost(this.roomCode, this.peerId, {
+      protocolVersion: PROTOCOL_VERSION,
+      type: 'HOST_SEAT_CONTROL_REQUEST',
+      playerId: this.localPlayerId,
+      investigatorId,
+      mode: 'release_seat',
     });
   }
 

@@ -116,6 +116,12 @@ export interface GameTransport {
 
   setLocalRole?(role: ParticipantRole): void;
 
+  /** Mid-game seat handoff, step-away, proxy, and AFK release controls (online rooms). */
+  claimSeat?(investigatorId: InvestigatorId): void;
+  stepAwayToSpectate?(): void;
+  toggleProxySeat?(investigatorId: InvestigatorId, enable?: boolean): void;
+  releaseAfkSeat?(investigatorId: InvestigatorId): void;
+
   setLocalSeats?(seats: readonly LocalSeatDraft[]): void;
   getLocalSeats?(): readonly LocalSeatDraft[];
 

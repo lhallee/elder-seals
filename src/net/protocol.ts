@@ -81,6 +81,12 @@ export interface LobbyPlayer {
   readonly connectionStatus: PeerQuality;
   readonly lastSeenAt: number;
   readonly latencyMs: number | null;
+  /** Optional playerId currently proxying/playing for this seat while the owner is away. */
+  readonly proxyByPlayerId?: string | null;
+  /** True when this seat was released or stepped away from and is open to claim mid-game. */
+  readonly openForClaim?: boolean;
+  /** Last owner's playerId so returning after stepping away/release rebinds cleanly. */
+  readonly lastOwnerPlayerId?: string | null;
 }
 
 export interface ActionLogEntry {
@@ -125,6 +131,35 @@ export interface SetRoleRequestMessage {
   readonly type: 'SET_ROLE_REQUEST';
   readonly playerId: string;
   readonly role: ParticipantRole;
+}
+
+export interface ClaimSeatRequestMessage {
+  readonly protocolVersion: typeof PROTOCOL_VERSION;
+  readonly type: 'CLAIM_SEAT_REQUEST';
+  readonly playerId: string;
+  readonly investigatorId: InvestigatorId;
+}
+
+export interface StepAwayRequestMessage {
+  readonly protocolVersion: typeof PROTOCOL_VERSION;
+  readonly type: 'STEP_AWAY_REQUEST';
+  readonly playerId: string;
+}
+
+export interface ProxySeatRequestMessage {
+  readonly protocolVersion: typeof PROTOCOL_VERSION;
+  readonly type: 'PROXY_SEAT_REQUEST';
+  readonly playerId: string;
+  readonly investigatorId: InvestigatorId;
+  readonly enable: boolean;
+}
+
+export interface HostSeatControlRequestMessage {
+  readonly protocolVersion: typeof PROTOCOL_VERSION;
+  readonly type: 'HOST_SEAT_CONTROL_REQUEST';
+  readonly playerId: string;
+  readonly investigatorId: InvestigatorId;
+  readonly mode: 'toggle_proxy' | 'release_seat';
 }
 
 export interface LobbyUpdateRequestMessage {
@@ -258,6 +293,10 @@ export interface ErrorNoticeMessage {
 export type GuestToHostMessage =
   | JoinRequestMessage
   | SetRoleRequestMessage
+  | ClaimSeatRequestMessage
+  | StepAwayRequestMessage
+  | ProxySeatRequestMessage
+  | HostSeatControlRequestMessage
   | LobbyUpdateRequestMessage
   | ActionRequestMessage
   | UndoRequestMessage
@@ -459,6 +498,22 @@ export function isNetMessage(raw: unknown): raw is NetMessage {
       return (
         typeof raw.playerId === 'string' &&
         (raw.role === 'player' || raw.role === 'spectator')
+      );
+    case 'CLAIM_SEAT_REQUEST':
+      return typeof raw.playerId === 'string' && isValidInvestigatorId(raw.investigatorId);
+    case 'STEP_AWAY_REQUEST':
+      return typeof raw.playerId === 'string';
+    case 'PROXY_SEAT_REQUEST':
+      return (
+        typeof raw.playerId === 'string' &&
+        isValidInvestigatorId(raw.investigatorId) &&
+        typeof raw.enable === 'boolean'
+      );
+    case 'HOST_SEAT_CONTROL_REQUEST':
+      return (
+        typeof raw.playerId === 'string' &&
+        isValidInvestigatorId(raw.investigatorId) &&
+        (raw.mode === 'toggle_proxy' || raw.mode === 'release_seat')
       );
     case 'LOBBY_UPDATE_REQUEST':
       return typeof raw.playerId === 'string';
