@@ -149,6 +149,8 @@ PHASE_PROMPT_IDS: tuple[str, ...] = (
     "prompt_bowdoin_folio_order",            # 10
     "prompt_between_dread_rising",           # 11
     "prompt_insane_illusionist_must_play_relic",  # 12
+    "prompt_between_summoning_cards",        # 13
+    "prompt_post_summoning_window",          # 14
 )
 
 # Display Names for readable action labels
@@ -291,7 +293,7 @@ LOSS_NO_SHOGGOTHS = 3
 LOSS_DECK_EXHAUSTED = 4
 LOSS_ALL_INSANE = 5
 
-# Prompt Kinds (0 = none, 1..9 = prompts; phase_prompt_id = 3 + prompt_kind)
+# Prompt Kinds (0 = none, 1..11 = prompts; phase_prompt_id = 3 + prompt_kind in 0..15)
 PROMPT_NONE = 0
 PROMPT_HAND_LIMIT = 1
 PROMPT_SHOGGOTH_TIE_BREAK = 2
@@ -302,6 +304,8 @@ PROMPT_TSATHOGGUA = 6
 PROMPT_BOWDOIN_FOLIO = 7
 PROMPT_BETWEEN_DREAD_RISING = 8
 PROMPT_INSANE_ILLUSIONIST_RELIC = 9
+PROMPT_BETWEEN_SUMMONING = 10
+PROMPT_POST_SUMMONING = 11
 
 # Continuation Frame Kinds
 CONT_DREAD_RISING_STEP = 1
@@ -315,6 +319,7 @@ CONT_RESUME_SUMMONING_STEP = 8
 CONT_FINISH_TURN = 9
 CONT_CHECK_HAND_LIMIT = 10
 CONT_POST_SANCTUARY_ARRIVAL = 11
+CONT_RESUME_ATLACH_NACHA = 12
 
 # Sanity Roll Reasons
 SANITY_USE_GATE = 0

@@ -24,7 +24,7 @@ const FORBIDDEN_DIGESTS = new Set<string>([
 ]);
 
 const REPO_ROOT = resolve('.');
-const SCAN_TARGETS = ['src', 'dist', 'docs', 'tests', 'scripts', 'public/ai', 'rl', '.github', 'README.md'] as const;
+const SCAN_TARGETS = ['src', 'dist', 'docs', 'tests', 'scripts', 'public/ai', 'rl', 'rl_catan', '.github', 'README.md'] as const;
 const SKIP_DIRS = new Set(['node_modules', '.git', 'checkpoints', '__pycache__', '.venv', '.numba_cache', 'traces']);
 const TEXT_EXTENSIONS = new Set([
   '.ts',

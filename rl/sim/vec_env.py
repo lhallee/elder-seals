@@ -45,6 +45,8 @@ from .catalog import (
     OLD_ONE_NAMES,
     OUTCOME_ONGOING,
     OUTCOME_WON,
+    PROMPT_BETWEEN_SUMMONING,
+    PROMPT_POST_SUMMONING,
     RELIC_CARD_BASE,
     RELIC_IDS,
     RELIC_NAMES,
@@ -64,10 +66,12 @@ from .engine import (
     MAX_LEGAL_ACTIONS,
     O_GATE_SEALED,
     O_INV,
+    O_PROMPT,
     S_ACTIVE_PLAYER,
     S_LOSS_REASON,
     S_NUM_PLAYERS,
     S_OUTCOME,
+    S_PROMPT_LEN,
     S_TURN_NUMBER,
 )
 from .featurizer import (
@@ -81,6 +85,38 @@ from .featurizer import (
     featurize_state,
     reset_batch_kernel,
     step_batch_kernel,
+)
+from .featurizer_v2 import (
+    ACT_CAT_V2_DIM,
+    ACT_DENSE_V2_DIM,
+    FOLIO_CAT_DIM,
+    FOLIO_MAX_LEN,
+    GLOBAL_CAT_DIM,
+    GLOBAL_DENSE_DIM,
+    HAND_CAT_DIM,
+    HAND_DENSE_DIM,
+    HAND_MAX_LEN,
+    HIDDEN_GLOBAL_DIM,
+    HIDDEN_PDECK_CAT_DIM,
+    HIDDEN_PDECK_MAX_LEN,
+    HIDDEN_RELIC_META_DIM,
+    HIDDEN_SDECK_CAT_DIM,
+    HIDDEN_SDECK_MAX_LEN,
+    INV_CAT_DIM,
+    INV_DENSE_DIM,
+    LOC_CAT_DIM,
+    LOC_DENSE_DIM,
+    OO_CAT_DIM,
+    OO_DENSE_DIM,
+    PDISC_CAT_DIM,
+    PDISC_MAX_LEN,
+    RELIC_CAT_DIM,
+    RELIC_DENSE_DIM,
+    encode_full_v2_batch_kernel,
+    encode_public_v2_batch_kernel,
+    featurize_full_v2_single,
+    featurize_public_v2_single,
+    step_batch_v2_kernel,
 )
 
 
@@ -191,6 +227,12 @@ def decode_action_label(bufs: EnvBuffers, env_idx: int, action_idx: int) -> str:
     if t == ACT_CONTINUE_AFTER_DREAD_RISING:
         return "Resolve Next Dread Rising"
     if t == ACT_ADVANCE_SUMMON:
+        if st[S_PROMPT_LEN] > 0:
+            pk = int(st[O_PROMPT])
+            if pk == PROMPT_BETWEEN_SUMMONING:
+                return "Continue Summoning"
+            if pk == PROMPT_POST_SUMMONING:
+                return "Finish Turn"
         return "Begin Summoning Phase"
     if t == ACT_RESOLVE_HAND_LIMIT_DISCARD:
         return f"Discard {_card_label(a2)}"
@@ -689,3 +731,378 @@ class SingleEnv:
     def get_ts_actions(self) -> list[dict[str, Any]]:
         n = int(self.bufs.legal_counts[0])
         return [decode_ts_action(self.bufs, 0, i) for i in range(n)]
+
+
+# ---------------------------------------------------------------------------
+# V2 Vectorized Batch Environment (`BatchEnvV2`) & Cloneable `SingleEnvV2`
+# ---------------------------------------------------------------------------
+
+class BatchEnvV2:
+    """Multi-core Numba-parallel vectorized Elder Seals environment (V2).
+
+    Emits structured entity-token public observations (`loc_cat..legal_counts`)
+    plus a strictly separate `"full"` sub-dict (when `include_full=True`) for
+    Asymmetric Actor-Critic PPO (`FullStateCriticV2`) and `OmniscientOracleV2`.
+    """
+
+    def __init__(
+        self,
+        num_envs: int,
+        difficulties: Sequence[str | int] = DIFFICULTY_IDS,
+        player_counts: Sequence[int] = (2, 3, 4),
+        gates_to_win: int = 4,
+        seed: int = 0,
+        auto_advance_forced: bool = True,
+        shaping_gamma: float = 1.0,
+        include_full: bool = True,
+        loss_reward: float = 0.0,
+        pad_actions_to: int | None = None,
+    ) -> None:
+        self.num_envs = int(num_envs)
+        self._diff_choices = _normalize_difficulties(difficulties)
+        self._pc_choices = _normalize_player_counts(player_counts)
+        self._gates_to_win = int(gates_to_win)
+        self.auto_advance_forced = bool(auto_advance_forced)
+        self.shaping_gamma = np.float32(shaping_gamma)
+        self.include_full = bool(include_full)
+        self.loss_reward = np.float32(loss_reward)
+        self.pad_actions_to = pad_actions_to
+        self._rng = np.random.default_rng(int(seed))
+
+        self.bufs = EnvBuffers.allocate(self.num_envs)
+        self._potentials = np.zeros(self.num_envs, dtype=np.float32)
+
+        self._out_term = np.zeros(self.num_envs, dtype=np.float32)
+        self._out_shaping = np.zeros(self.num_envs, dtype=np.float32)
+        self._out_done = np.zeros(self.num_envs, dtype=np.bool_)
+        self._fin_meta = np.zeros((self.num_envs, 9), dtype=np.int32)
+        self._fin_roles = np.zeros((self.num_envs, 4), dtype=np.int8)
+        self._fin_relics = np.zeros((self.num_envs, 12), dtype=np.int8)
+
+        # Pre-allocated V2 public observation buffers (zero per-step allocation)
+        n = self.num_envs
+        self._loc_cat = np.empty((n, 24, LOC_CAT_DIM), dtype=np.int16)
+        self._loc_dense = np.empty((n, 24, LOC_DENSE_DIM), dtype=np.float32)
+        self._inv_cat = np.empty((n, 4, INV_CAT_DIM), dtype=np.int16)
+        self._inv_dense = np.empty((n, 4, INV_DENSE_DIM), dtype=np.float32)
+        self._oo_cat = np.empty((n, 7, OO_CAT_DIM), dtype=np.int16)
+        self._oo_dense = np.empty((n, 7, OO_DENSE_DIM), dtype=np.float32)
+        self._relic_cat = np.empty((n, 12, RELIC_CAT_DIM), dtype=np.int16)
+        self._relic_dense = np.empty((n, 12, RELIC_DENSE_DIM), dtype=np.float32)
+        self._folio_cat = np.empty((n, FOLIO_MAX_LEN, FOLIO_CAT_DIM), dtype=np.int16)
+        self._folio_mask = np.empty((n, FOLIO_MAX_LEN), dtype=np.bool_)
+        self._hand_cat = np.empty((n, HAND_MAX_LEN, HAND_CAT_DIM), dtype=np.int16)
+        self._hand_dense = np.empty((n, HAND_MAX_LEN, HAND_DENSE_DIM), dtype=np.float32)
+        self._hand_mask = np.empty((n, HAND_MAX_LEN), dtype=np.bool_)
+        self._pdisc_cat = np.empty((n, PDISC_MAX_LEN, PDISC_CAT_DIM), dtype=np.int16)
+        self._pdisc_mask = np.empty((n, PDISC_MAX_LEN), dtype=np.bool_)
+        self._global_cat = np.empty((n, GLOBAL_CAT_DIM), dtype=np.int16)
+        self._global_dense = np.empty((n, GLOBAL_DENSE_DIM), dtype=np.float32)
+        self._act_cat = np.empty((n, MAX_LEGAL_ACTIONS, ACT_CAT_V2_DIM), dtype=np.int16)
+        self._act_dense = np.empty((n, MAX_LEGAL_ACTIONS, ACT_DENSE_V2_DIM), dtype=np.float32)
+        self._legal_mask = np.empty((n, MAX_LEGAL_ACTIONS), dtype=np.bool_)
+
+        # Pre-allocated V2 full-state hidden buffers
+        self._h_pdeck_cat = np.empty((n, HIDDEN_PDECK_MAX_LEN, HIDDEN_PDECK_CAT_DIM), dtype=np.int16)
+        self._h_pdeck_mask = np.empty((n, HIDDEN_PDECK_MAX_LEN), dtype=np.bool_)
+        self._h_sdeck_cat = np.empty((n, HIDDEN_SDECK_MAX_LEN, HIDDEN_SDECK_CAT_DIM), dtype=np.int16)
+        self._h_sdeck_mask = np.empty((n, HIDDEN_SDECK_MAX_LEN), dtype=np.bool_)
+        self._h_oo_id = np.empty((n, 7), dtype=np.int16)
+        self._h_relic_meta = np.empty((n, 12, HIDDEN_RELIC_META_DIM), dtype=np.float32)
+        self._h_global = np.empty((n, HIDDEN_GLOBAL_DIM), dtype=np.float32)
+
+    def set_curriculum(
+        self,
+        difficulties: Sequence[str | int] | None = None,
+        player_counts: Sequence[int] | None = None,
+        gates_to_win: int | None = None,
+    ) -> None:
+        if difficulties is not None:
+            self._diff_choices = _normalize_difficulties(difficulties)
+        if player_counts is not None:
+            self._pc_choices = _normalize_player_counts(player_counts)
+        if gates_to_win is not None:
+            if gates_to_win not in (1, 2, 3, 4):
+                raise ValueError(f"gates_to_win must be in 1..4, got {gates_to_win}")
+            self._gates_to_win = int(gates_to_win)
+
+    def _sample_reset_params(self) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        seeds = self._rng.integers(1, 0x7FFFFFFF, size=self.num_envs, dtype=np.int64)
+        diffs = self._diff_choices[self._rng.integers(0, len(self._diff_choices), size=self.num_envs)].astype(np.int8, copy=False)
+        pcs = self._pc_choices[self._rng.integers(0, len(self._pc_choices), size=self.num_envs)].astype(np.int8, copy=False)
+        return seeds, diffs, pcs
+
+    def featurize_full(self) -> dict[str, np.ndarray]:
+        encode_full_v2_batch_kernel(
+            self.bufs.state_i16,
+            self._h_pdeck_cat,
+            self._h_pdeck_mask,
+            self._h_sdeck_cat,
+            self._h_sdeck_mask,
+            self._h_oo_id,
+            self._h_relic_meta,
+            self._h_global,
+        )
+        return {
+            "hidden_pdeck_cat": self._h_pdeck_cat.copy(),
+            "hidden_pdeck_mask": self._h_pdeck_mask.copy(),
+            "hidden_sdeck_cat": self._h_sdeck_cat.copy(),
+            "hidden_sdeck_mask": self._h_sdeck_mask.copy(),
+            "hidden_oo_id": self._h_oo_id.copy(),
+            "hidden_relic_meta": self._h_relic_meta.copy(),
+            "hidden_global": self._h_global.copy(),
+        }
+
+    def _build_obs(self) -> dict[str, Any]:
+        max_k = int(self.bufs.legal_counts.max()) if self.num_envs > 0 else 1
+        k_pad = max(1, max_k if self.pad_actions_to is None else max(int(self.pad_actions_to), max_k))
+        act_cat = self._act_cat[:, :k_pad, :]
+        act_dense = self._act_dense[:, :k_pad, :]
+        legal_mask = self._legal_mask[:, :k_pad]
+
+        encode_public_v2_batch_kernel(
+            self.bufs.state_i16,
+            self.bufs.legal_actions,
+            self.bufs.legal_counts,
+            k_pad,
+            self._loc_cat,
+            self._loc_dense,
+            self._inv_cat,
+            self._inv_dense,
+            self._oo_cat,
+            self._oo_dense,
+            self._relic_cat,
+            self._relic_dense,
+            self._folio_cat,
+            self._folio_mask,
+            self._hand_cat,
+            self._hand_dense,
+            self._hand_mask,
+            self._pdisc_cat,
+            self._pdisc_mask,
+            self._global_cat,
+            self._global_dense,
+            act_cat,
+            act_dense,
+            legal_mask,
+        )
+        obs: dict[str, Any] = {
+            "loc_cat": self._loc_cat.copy(),
+            "loc_dense": self._loc_dense.copy(),
+            "inv_cat": self._inv_cat.copy(),
+            "inv_dense": self._inv_dense.copy(),
+            "oo_cat": self._oo_cat.copy(),
+            "oo_dense": self._oo_dense.copy(),
+            "relic_cat": self._relic_cat.copy(),
+            "relic_dense": self._relic_dense.copy(),
+            "folio_cat": self._folio_cat.copy(),
+            "folio_mask": self._folio_mask.copy(),
+            "hand_cat": self._hand_cat.copy(),
+            "hand_dense": self._hand_dense.copy(),
+            "hand_mask": self._hand_mask.copy(),
+            "pdisc_cat": self._pdisc_cat.copy(),
+            "pdisc_mask": self._pdisc_mask.copy(),
+            "global_cat": self._global_cat.copy(),
+            "global_dense": self._global_dense.copy(),
+            "act_cat": np.ascontiguousarray(act_cat),
+            "act_dense": np.ascontiguousarray(act_dense),
+            "legal_mask": np.ascontiguousarray(legal_mask),
+            "legal_counts": self.bufs.legal_counts.copy(),
+        }
+        if self.include_full:
+            obs["full"] = self.featurize_full()
+        return obs
+
+    def reset(self) -> dict[str, Any]:
+        seeds, diffs, pcs = self._sample_reset_params()
+        roles = np.full((self.num_envs, 4), -1, dtype=np.int8)
+        reset_batch_kernel(
+            self.bufs.state_i16,
+            self.bufs.rng_state,
+            self.bufs.seed,
+            self.bufs.legal_actions,
+            self.bufs.legal_counts,
+            seeds,
+            diffs,
+            pcs,
+            roles,
+            self._gates_to_win,
+            self.auto_advance_forced,
+            self._potentials,
+        )
+        return self._build_obs()
+
+    def step(
+        self, action_indices: np.ndarray
+    ) -> tuple[dict[str, Any], np.ndarray, np.ndarray, np.ndarray, dict[str, Any]]:
+        acts = np.ascontiguousarray(action_indices, dtype=np.int32)
+        reset_seeds, reset_diffs, reset_pcs = self._sample_reset_params()
+        step_batch_v2_kernel(
+            self.bufs.state_i16,
+            self.bufs.rng_state,
+            self.bufs.seed,
+            self.bufs.legal_actions,
+            self.bufs.legal_counts,
+            acts,
+            self.auto_advance_forced,
+            True,
+            self.shaping_gamma,
+            self.loss_reward,
+            reset_seeds,
+            reset_diffs,
+            reset_pcs,
+            self._gates_to_win,
+            self._potentials,
+            self._out_term,
+            self._out_shaping,
+            self._out_done,
+            self._fin_meta,
+            self._fin_roles,
+            self._fin_relics,
+        )
+
+        finished_episodes: list[dict[str, Any]] = []
+        for e in np.flatnonzero(self._out_done):
+            ei = int(e)
+            m = self._fin_meta[ei]
+            pc = int(m[3])
+            lr_code = int(m[1])
+            rl = int(m[8])
+            finished_episodes.append(
+                {
+                    "env_idx": ei,
+                    "won": bool(m[0]),
+                    "loss_reason": LOSS_REASONS[lr_code - 1] if lr_code > 0 else None,
+                    "difficulty": int(m[2]),
+                    "player_count": pc,
+                    "gates_sealed": int(m[4]),
+                    "turns": int(m[5]),
+                    "steps": int(m[6]),
+                    "role_ids": tuple(int(self._fin_roles[ei, j]) for j in range(pc)),
+                    "relics_played": tuple(int(self._fin_relics[ei, j]) for j in range(rl)),
+                    "first_action_type": int(m[7]),
+                }
+            )
+
+        obs = self._build_obs()
+        return (
+            obs,
+            self._out_term.copy(),
+            self._out_shaping.copy(),
+            self._out_done.copy(),
+            {"finished_episodes": finished_episodes},
+        )
+
+
+class SingleEnvV2(SingleEnv):
+    """Single-game cloneable V2 environment supporting both V2 (public/full) and V1 obs."""
+
+    def __init__(
+        self,
+        difficulty: str | int = "standard",
+        player_count: int = 4,
+        gates_to_win: int = 4,
+        seed: int = 0,
+        roles: Sequence[str | int] | None = None,
+        auto_advance_forced: bool = False,
+        shaping_gamma: float = 1.0,
+        include_full: bool = False,
+        loss_reward: float = 0.0,
+    ) -> None:
+        super().__init__(
+            difficulty=difficulty,
+            player_count=player_count,
+            gates_to_win=gates_to_win,
+            seed=seed,
+            roles=roles,
+            auto_advance_forced=auto_advance_forced,
+            shaping_gamma=shaping_gamma,
+        )
+        self.include_full = bool(include_full)
+        self.loss_reward = np.float32(loss_reward)
+
+    def clone(self) -> "SingleEnvV2":
+        other = SingleEnvV2.__new__(SingleEnvV2)
+        other._diff = self._diff
+        other._pc = self._pc
+        other._gates_to_win = self._gates_to_win
+        other._seed = self._seed
+        other._roles_override = self._roles_override.copy()
+        other.auto_advance_forced = self.auto_advance_forced
+        other.shaping_gamma = self.shaping_gamma
+        other.include_full = self.include_full
+        other.loss_reward = self.loss_reward
+        other.bufs = self.bufs.clone()
+        other._potentials = self._potentials.copy()
+        other._out_term = np.zeros(1, dtype=np.float32)
+        other._out_shaping = np.zeros(1, dtype=np.float32)
+        other._out_done = np.zeros(1, dtype=np.bool_)
+        other._fin_meta = np.zeros((1, 9), dtype=np.int32)
+        other._fin_roles = np.zeros((1, 4), dtype=np.int8)
+        other._fin_relics = np.zeros((1, 12), dtype=np.int8)
+        return other
+
+    def featurize_v1(self) -> dict[str, np.ndarray]:
+        return super().featurize()
+
+    def featurize_full(self) -> dict[str, np.ndarray]:
+        return featurize_full_v2_single(self.bufs, 0)
+
+    def featurize_v2(self, include_full: bool | None = None) -> dict[str, Any]:
+        inc = self.include_full if include_full is None else bool(include_full)
+        obs: dict[str, Any] = featurize_public_v2_single(self.bufs, 0)
+        if inc:
+            obs["full"] = featurize_full_v2_single(self.bufs, 0)
+        return obs
+
+    def featurize(self) -> dict[str, Any]:
+        return self.featurize_v2(include_full=self.include_full)
+
+    def step(
+        self, action_idx: int
+    ) -> tuple[dict[str, Any], float, float, bool, dict[str, Any]]:
+        step_batch_v2_kernel(
+            self.bufs.state_i16,
+            self.bufs.rng_state,
+            self.bufs.seed,
+            self.bufs.legal_actions,
+            self.bufs.legal_counts,
+            np.array([int(action_idx)], dtype=np.int32),
+            self.auto_advance_forced,
+            False,
+            self.shaping_gamma,
+            self.loss_reward,
+            np.zeros(1, dtype=np.int64),
+            np.zeros(1, dtype=np.int8),
+            np.zeros(1, dtype=np.int8),
+            self._gates_to_win,
+            self._potentials,
+            self._out_term,
+            self._out_shaping,
+            self._out_done,
+            self._fin_meta,
+            self._fin_roles,
+            self._fin_relics,
+        )
+        done = bool(self._out_done[0])
+        info: dict[str, Any] = {}
+        if done:
+            m = self._fin_meta[0]
+            pc = int(m[3])
+            lr_code = int(m[1])
+            rl = int(m[8])
+            ep = {
+                "env_idx": 0,
+                "won": bool(m[0]),
+                "loss_reason": LOSS_REASONS[lr_code - 1] if lr_code > 0 else None,
+                "difficulty": int(m[2]),
+                "player_count": pc,
+                "gates_sealed": int(m[4]),
+                "turns": int(m[5]),
+                "steps": int(m[6]),
+                "role_ids": tuple(int(self._fin_roles[0, j]) for j in range(pc)),
+                "relics_played": tuple(int(self._fin_relics[0, j]) for j in range(rl)),
+                "first_action_type": int(m[7]),
+            }
+            info = {"finished_episodes": [ep], **ep}
+        return self.featurize(), float(self._out_term[0]), float(self._out_shaping[0]), done, info

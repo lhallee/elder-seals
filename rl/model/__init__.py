@@ -13,16 +13,36 @@ from .policy import (
     ResMLPBlock,
     masked_categorical_stats,
 )
+from .flagship_v2 import (
+    FlagshipPublicTransformer,
+    FlagshipV2Config,
+    FullStateCriticV2,
+    OmniscientOracleV2,
+    PolicyV2Output,
+)
+from .cpu_student_v2 import (
+    CPUStudentV2,
+    CPUStudentV2Config,
+    LoopedCPUStudentV2,
+)
 
 
 __all__ = [
     "ActionSuggestion",
+    "CPUStudentV2",
+    "CPUStudentV2Config",
     "CoachSuggestionOutput",
     "ElderSealsPolicy",
+    "FlagshipPublicTransformer",
+    "FlagshipV2Config",
+    "FullStateCriticV2",
     "LOC_TO_TOWN_MAP",
+    "LoopedCPUStudentV2",
     "MASKED_LOGIT_FILL",
+    "OmniscientOracleV2",
     "PolicyConfig",
     "PolicyOutput",
+    "PolicyV2Output",
     "ResMLPBlock",
     "masked_categorical_stats",
 ]

@@ -1,0 +1,246 @@
+/*
+ * Isles of Casco. Loaded with the game's own chunk and by nothing else.
+ *
+ * Every keyframe here moves transform and opacity alone, every run is finite, and nothing blends, blurs or redraws.
+ * Two knobs are read throughout: --t is how long a run lasts and --d how long it waits.
+ */
+
+:root {
+  --casco-ink: #1b1206;
+  --casco-gilt: #ffe08a;
+}
+
+/* ------------------------------ The board stage ------------------------------ */
+/* Panned and zoomed by one transform, written by the gesture code. Touch belongs to the board, never the page. */
+.casco-board-stage {
+  position: absolute;
+  top: 0;
+  left: 0;
+  transform-origin: 0 0;
+  will-change: transform;
+  backface-visibility: hidden;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+/* ------------------------------ Dice ------------------------------ */
+.casco-die-tumble {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: casco-die-tumble var(--t, 820ms) cubic-bezier(.22, .7, .3, 1) var(--d, 0ms) both;
+}
+@keyframes casco-die-tumble {
+  0% { opacity: 0; transform: translate(-46px, -40px) rotate(-430deg) scale(.55); }
+  14% { opacity: 1; }
+  46% { transform: translate(5px, 5px) rotate(-64deg) scale(1.1); }
+  62% { transform: translate(2px, -11px) rotate(16deg) scale(1.04); }
+  78% { transform: translate(0, 2px) rotate(-6deg) scale(.97, .95); }
+  90% { transform: translate(0, -2px) rotate(2deg) scale(1.01); }
+  100% { opacity: 1; transform: none; }
+}
+
+/* ------------------------------ Harvest ------------------------------ */
+/* Three beats, then it rests as a plain gold ring until the board takes it away. */
+.casco-hex-pulse {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: casco-hex-pulse var(--t, 620ms) cubic-bezier(.3, .6, .4, 1) var(--d, 0ms) 3 both;
+}
+@keyframes casco-hex-pulse {
+  0% { opacity: .35; transform: scale(.9); }
+  45% { opacity: 1; transform: scale(1.035); }
+  100% { opacity: .8; transform: none; }
+}
+
+.casco-float-pill { animation: casco-float-pill var(--t, 1700ms) cubic-bezier(.2, .7, .3, 1) var(--d, 0ms) both; }
+@keyframes casco-float-pill {
+  0% { opacity: 0; transform: translateY(12px) scale(.5); }
+  14% { opacity: 1; transform: translateY(-7px) scale(1.14); }
+  24% { transform: translateY(-11px) scale(1); }
+  74% { opacity: 1; transform: translateY(-27px) scale(1); }
+  100% { opacity: 0; transform: translateY(-40px) scale(.94); }
+}
+
+/* ------------------------------ Building ------------------------------ */
+.casco-build-pop {
+  transform-box: fill-box;
+  transform-origin: 50% 82%;
+  animation: casco-build-pop var(--t, 520ms) cubic-bezier(.3, .7, .4, 1) var(--d, 0ms) both;
+}
+@keyframes casco-build-pop {
+  0% { opacity: 0; transform: translateY(-20px) scale(.5); }
+  38% { opacity: 1; transform: translateY(0) scale(1.18, .88); }
+  60% { transform: translateY(-4px) scale(.95, 1.09); }
+  80% { transform: translateY(0) scale(1.03, .98); }
+  100% { opacity: 1; transform: none; }
+}
+
+/* A place that can be built on calls three times, and its still ring stays behind. */
+.casco-site-pulse {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: casco-site-pulse 1100ms ease-out var(--d, 0ms) 3 both;
+}
+@keyframes casco-site-pulse {
+  0% { opacity: .95; transform: scale(.82); }
+  100% { opacity: 0; transform: scale(1.5); }
+}
+
+/* ------------------------------ The overlay ------------------------------ */
+.casco-vfx-stage {
+  position: absolute;
+  inset: 0;
+  z-index: 40;
+  overflow: hidden;
+  contain: strict;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+/* Each layer is positioned, so they stack in the order written and a fading veil stays behind the art. */
+.casco-vfx-stage > * { grid-area: 1 / 1; position: relative; }
+.casco-vfx-stage svg { display: block; overflow: visible; }
+.casco-vfx-stage text { font-family: 'Cinzel', 'Palatino Linotype', 'Book Antiqua', Palatino, serif; font-weight: 900; }
+.casco-stamp-box { width: min(94%, 660px); height: auto; margin-bottom: 8%; }
+/* Victory sets its plate low, clear of the lamp. */
+.casco-stamp-low { align-self: end; margin-bottom: 3%; }
+.casco-dice-box { width: min(56%, 250px); height: auto; margin-bottom: 8%; }
+.casco-full { width: 100%; height: 100%; }
+
+/* Drawn round its own (0,0), so that is the point it turns and grows about. */
+.casco-fx { transform-origin: 0 0; animation-duration: var(--t, 900ms); animation-delay: var(--d, 0ms); animation-fill-mode: both; animation-timing-function: cubic-bezier(.16, .8, .3, 1); }
+.casco-fx-shard { animation-name: casco-shard; }
+.casco-fx-ring { animation-name: casco-ring; }
+.casco-fx-flash { animation-name: casco-flash; }
+.casco-fx-sweep { animation-name: casco-sweep; animation-timing-function: cubic-bezier(.4, .1, .5, .95); }
+.casco-fx-close { animation-name: casco-close; }
+.casco-fx-burst { animation-name: casco-burst; }
+.casco-fx-veil { animation-name: casco-veil; animation-timing-function: linear; }
+.casco-fx-line { animation-name: casco-line; }
+.casco-fx-rise { animation-name: casco-rise; }
+
+/* A splinter thrown from the middle to (--x, --y), turning by --r as it goes. */
+@keyframes casco-shard {
+  0% { opacity: 0; transform: translate(0, 0) rotate(0deg) scale(.3); }
+  12% { opacity: 1; }
+  62% { opacity: 1; }
+  100% { opacity: 0; transform: translate(var(--x), var(--y)) rotate(var(--r)) scale(.72); }
+}
+@keyframes casco-ring {
+  0% { opacity: 0; transform: scale(.4); }
+  22% { opacity: 1; }
+  100% { opacity: 0; transform: scale(1.3); }
+}
+@keyframes casco-flash {
+  0% { opacity: 0; transform: scale(.3); }
+  22% { opacity: 1; transform: scale(1.08); }
+  100% { opacity: 0; transform: scale(.86); }
+}
+@keyframes casco-sweep {
+  0% { opacity: 0; transform: translate(-780px, var(--y, 0)) scale(.9); }
+  16% { opacity: .95; }
+  76% { opacity: .9; }
+  100% { opacity: 0; transform: translate(780px, var(--y, 0)) scale(1.1); }
+}
+/* Storm plates falling inward on the raided hex. */
+@keyframes casco-close {
+  0% { opacity: 0; transform: translate(var(--x), var(--y)) rotate(var(--r)) scale(1.3); }
+  34% { opacity: .95; transform: translate(0, 0) rotate(0deg) scale(1); }
+  66% { opacity: .9; transform: none; }
+  100% { opacity: 0; transform: scale(.82); }
+}
+@keyframes casco-burst {
+  0% { opacity: 0; transform: scale(.2) rotate(-26deg); }
+  18% { opacity: 1; transform: scale(1.08) rotate(2deg); }
+  30% { transform: scale(1) rotate(0deg); }
+  82% { opacity: 1; transform: scale(1.02) rotate(3deg); }
+  100% { opacity: 0; transform: scale(1.14) rotate(7deg); }
+}
+@keyframes casco-veil {
+  0% { opacity: 0; }
+  12% { opacity: 1; }
+  82% { opacity: 1; }
+  100% { opacity: 0; }
+}
+@keyframes casco-line {
+  0%, 16% { opacity: 0; transform: translateY(-14px) scale(.9); }
+  30% { opacity: 1; transform: translateY(2px) scale(1); }
+  36% { transform: none; }
+  84% { opacity: 1; transform: none; }
+  100% { opacity: 0; transform: translateY(-10px); }
+}
+@keyframes casco-rise {
+  0% { opacity: 0; transform: translateY(120px); }
+  16% { opacity: 1; transform: translateY(-8px); }
+  22% { transform: none; }
+  88% { opacity: 1; transform: none; }
+  100% { opacity: 0; transform: translateY(40px); }
+}
+
+/* ------------------------------ Stamps ------------------------------ */
+.casco-fanfare-stamp { transform-origin: 0 0; animation: casco-fanfare-stamp var(--t, 2200ms) cubic-bezier(.2, .7, .3, 1) var(--d, 0ms) both; }
+@keyframes casco-fanfare-stamp {
+  0% { opacity: 0; transform: scale(1.9) rotate(-7deg); }
+  11% { opacity: 1; transform: scale(.92) rotate(1.4deg); }
+  17% { transform: scale(1.045) rotate(-.6deg); }
+  23% { transform: none; }
+  84% { opacity: 1; transform: none; }
+  100% { opacity: 0; transform: translateY(-16px) scale(1.05); }
+}
+
+/* Heavier: it falls out of the dark, strikes, and shudders. */
+.casco-brigand-raid { transform-origin: 0 0; animation: casco-brigand-raid var(--t, 2000ms) cubic-bezier(.3, .6, .4, 1) var(--d, 0ms) both; }
+@keyframes casco-brigand-raid {
+  0% { opacity: 0; transform: translateY(-40px) scale(2.5) rotate(9deg); }
+  13% { opacity: 1; transform: translateY(0) scale(.88) rotate(-3deg); }
+  17% { transform: translate(-7px, 2px) scale(1.06) rotate(-1deg); }
+  21% { transform: translate(6px, -2px) scale(1) rotate(-2.6deg); }
+  25% { transform: translate(-3px, 1px) rotate(-1.6deg); }
+  29% { transform: rotate(-2deg); }
+  82% { opacity: 1; transform: rotate(-2deg); }
+  100% { opacity: 0; transform: translateX(46px) rotate(-3deg) scale(.96); }
+}
+
+/* ------------------------------ Victory ------------------------------ */
+.casco-victory-ray { transform-origin: 0 0; animation: casco-victory-ray var(--t, 5200ms) cubic-bezier(.2, .5, .5, 1) var(--d, 0ms) both; }
+@keyframes casco-victory-ray {
+  0% { opacity: 0; transform: rotate(-34deg) scale(.15); }
+  13% { opacity: 1; transform: rotate(-14deg) scale(1.04); }
+  86% { opacity: .92; transform: rotate(20deg) scale(1); }
+  100% { opacity: 0; transform: rotate(26deg) scale(1.08); }
+}
+/* Confetti goes up fast, hangs, and drifts down: (--x, --y) is the top of its flight and --f how far it falls. */
+.casco-victory-burst { transform-origin: 0 0; animation: casco-victory-burst var(--t, 3000ms) var(--d, 0ms) both; }
+@keyframes casco-victory-burst {
+  0% { opacity: 0; transform: translate(0, 0) rotate(0deg) scale(.3); animation-timing-function: cubic-bezier(.1, .7, .3, 1); }
+  5% { opacity: 1; }
+  34% { opacity: 1; transform: translate(var(--x), var(--y)) rotate(calc(var(--r) * .5)) scale(1); animation-timing-function: cubic-bezier(.5, 0, .8, .7); }
+  84% { opacity: 1; }
+  100% { opacity: 0; transform: translate(calc(var(--x) * 1.18), calc(var(--y) + var(--f))) rotate(var(--r)) scale(.9); }
+}
+
+/* ------------------------------ Phone sheets ------------------------------ */
+.casco-sheet-up { animation: casco-sheet-up var(--t, 320ms) cubic-bezier(.2, .9, .25, 1) both; }
+@keyframes casco-sheet-up {
+  from { opacity: .6; transform: translateY(100%); }
+  to { opacity: 1; transform: none; }
+}
+
+/* ------------------------------ Less motion ------------------------------ */
+@media (prefers-reduced-motion: reduce) {
+  .casco-die-tumble, .casco-hex-pulse, .casco-build-pop, .casco-site-pulse, .casco-sheet-up {
+    animation-duration: .001s !important;
+    animation-delay: 0s !important;
+    animation-iteration-count: 1 !important;
+  }
+  /* Effects stay off here until the player turns them on, and then they are wanted whole. */
+  .casco-vfx .casco-fx, .casco-vfx .casco-float-pill, .casco-vfx .casco-fanfare-stamp, .casco-vfx .casco-brigand-raid,
+  .casco-vfx .casco-victory-ray, .casco-vfx .casco-victory-burst, .casco-vfx .casco-die-tumble {
+    animation-duration: var(--t, 900ms) !important;
+    animation-delay: var(--d, 0ms) !important;
+  }
+}

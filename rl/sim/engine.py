@@ -55,6 +55,7 @@ from .catalog import (
     CONT_PLACE_CULTISTS,
     CONT_POST_DRAW_FINALIZE,
     CONT_POST_SANCTUARY_ARRIVAL,
+    CONT_RESUME_ATLACH_NACHA,
     CONT_RESUME_SUMMONING_STEP,
     CONT_SANITY_ROLLS,
     CONT_SHOGGOTH_MOVE_WAVE,
@@ -101,10 +102,12 @@ from .catalog import (
     PHASE_SUMMON,
     PROMPT_ATLACH_NACHA,
     PROMPT_BETWEEN_DREAD_RISING,
+    PROMPT_BETWEEN_SUMMONING,
     PROMPT_BOWDOIN_FOLIO,
     PROMPT_HAND_LIMIT,
     PROMPT_INSANE_ILLUSIONIST_RELIC,
     PROMPT_INSANE_SANCTUARY,
+    PROMPT_POST_SUMMONING,
     PROMPT_SHOGGOTH_TIE_BREAK,
     PROMPT_SHUDDE_MELL,
     PROMPT_TSATHOGGUA,
@@ -193,6 +196,11 @@ S_SDECK_LEN = 31
 S_SDISC_LEN = 32
 S_PROMPT_LEN = 33
 S_CONT_LEN = 34
+S_FOLIO_KNOWN_LEN = 35
+S_DREAD_DRAWS_LEN = 36
+S_ACTIONS_TAKEN = 37
+S_BONUS_ACTIONS = 38
+S_SPROG_WINDOW = 39
 
 O_CULTISTS = 40          # 24 (40..63)
 O_SHOGGOTHS = 64         # 24 (64..87)
@@ -228,6 +236,8 @@ O_SPROG_REV = 428        # 8  (428..435)
 
 O_WAVE_DEPTH = 440       # 24 (440..463)
 O_WAVE_STEP = 464        # 24 (464..487)
+O_FOLIO_KNOWN = 488      # 4  (488..491): exact known top playerDeck card IDs (-1 empty)
+O_DREAD_DRAW_AT = 492    # 4  (492..495): public draw indices when each Dread Rising was drawn (-1 undrawn)
 
 O_PROMPT = 496           # 16 * 14 = 224 (496..719)
 MAX_PROMPT_QUEUE = 16
@@ -237,9 +247,11 @@ O_CONT = 720             # 64 * 10 = 640 (720..1359)
 MAX_CONT_STACK = 64
 CONT_WIDTH = 10
 
-STATE_STRIDE = 1360
+O_PDISC_SEG = 1360       # 60 (1360..1419): removed_dread_count when each card entered playerDiscard
 
-MAX_LEGAL_ACTIONS = 384
+STATE_STRIDE = 1424
+
+MAX_LEGAL_ACTIONS = 512
 ACTION_WIDTH = 10
 
 
@@ -444,6 +456,7 @@ def _append_hand_card(st: np.ndarray, p: int, card_id: int) -> None:
 def _append_pdisc(st: np.ndarray, card_id: int) -> None:
     dlen = int(st[S_PDISC_LEN])
     st[O_PDISC + dlen] = card_id
+    st[O_PDISC_SEG + dlen] = st[S_REMOVED_DREAD]
     st[S_PDISC_LEN] = dlen + 1
 
 
@@ -454,7 +467,9 @@ def _remove_pdisc(st: np.ndarray, card_id: int) -> None:
         if st[O_PDISC + i] == card_id:
             for j in range(i, dlen - 1):
                 st[O_PDISC + j] = st[O_PDISC + j + 1]
+                st[O_PDISC_SEG + j] = st[O_PDISC_SEG + j + 1]
             st[O_PDISC + dlen - 1] = -1
+            st[O_PDISC_SEG + dlen - 1] = 0
             st[S_PDISC_LEN] = dlen - 1
             return
 
@@ -584,6 +599,120 @@ def _trigger_defeat(st: np.ndarray, reason: int) -> None:
     st[S_PROMPT_LEN] = 0
     st[S_CONT_LEN] = 0
     st[S_SPROG_ACTIVE] = 0
+    st[S_SPROG_WINDOW] = 0
+    for i in range(24):
+        st[O_WAVE_STEP + i] = 0
+
+
+@njit(cache=True, inline="always")
+def _recompute_actions_rem(st: np.ndarray) -> None:
+    if st[S_TURN_PHASE] != PHASE_ACTIONS:
+        return
+    apo = _inv_off(int(st[S_ACTIVE_PLAYER]))
+    rem = (
+        _max_actions(int(st[apo + I_ROLE]), int(st[apo + I_INSANE]))
+        + int(st[S_BONUS_ACTIONS])
+        - int(st[S_ACTIONS_TAKEN])
+    )
+    st[S_ACTIONS_REM] = rem if rem > 0 else 0
+
+
+@njit(cache=True, inline="always")
+def _has_prompt_kind(st: np.ndarray, target_pk: int) -> bool:
+    pl = int(st[S_PROMPT_LEN])
+    for i in range(pl):
+        if int(st[O_PROMPT + i * PROMPT_WIDTH]) == target_pk:
+            return True
+    return False
+
+
+@njit(cache=True)
+def _has_voluntary_relic_or_free_trade(st: np.ndarray) -> bool:
+    if st[S_OUTCOME] != OUTCOME_ONGOING:
+        return False
+    np_cnt = int(st[S_NUM_PLAYERS])
+    act_p = int(st[S_ACTIVE_PLAYER])
+    yog = _is_oo_active(st, OO_YOG_SOTHOTH)
+
+    for p in range(np_cnt):
+        po = _inv_off(p)
+        hlen = int(st[po + I_HAND_LEN])
+
+        # 1. Check voluntary non-actionsPhaseOnly Relic play (allowNoop=False)
+        if (not yog) or (p == act_p):
+            for hi in range(hlen):
+                cid = int(st[po + I_HAND + hi])
+                if cid < RELIC_CARD_BASE or cid >= DREAD_CARD_BASE:
+                    continue
+                rid = cid - RELIC_CARD_BASE
+                if RELIC_ACTIONS_PHASE_ONLY[rid] != 0:
+                    continue
+                if (
+                    rid == REL_GRANITE_FETISH
+                    or rid == REL_BOWDOIN_FOLIO
+                    or rid == REL_FRESNEL_LENS
+                    or rid == REL_SILVER_HARBOR_KEY
+                    or rid == REL_FOG_BELL_CHIME
+                    or rid == REL_CAULKED_IRON_BOX
+                ):
+                    return True
+                if rid == REL_BEACON_LAMP:
+                    for loc in range(24):
+                        if st[O_CULTISTS + loc] > 0 or st[O_SHOGGOTHS + loc] > 0:
+                            return True
+                elif rid == REL_GRANITE_WARD_STONE:
+                    for t in range(4):
+                        if st[O_GATE_SEALED + t] != 0 and st[O_GATE_WARDED + t] == 0:
+                            return True
+                elif rid == REL_MARINERS_SANDGLASS:
+                    dlen = int(st[S_PDISC_LEN])
+                    for di in range(dlen):
+                        if int(st[O_PDISC + di]) < RELIC_CARD_BASE:
+                            return True
+                elif rid == REL_SIGIL_OF_LENG:
+                    for s in range(7):
+                        if st[O_OO_REV + s] != 0 and st[O_OO_CANC + s] == 0:
+                            if OLD_ONE_KIND[int(st[O_OO_ID + s])] == 1:
+                                return True
+                elif rid == REL_BINNACLE_MIRROR:
+                    has_my_clue = False
+                    for k in range(hlen):
+                        if int(st[po + I_HAND + k]) < RELIC_CARD_BASE:
+                            has_my_clue = True
+                            break
+                    if has_my_clue:
+                        for other in range(np_cnt):
+                            if other == p:
+                                continue
+                            opo = _inv_off(other)
+                            ohlen = int(st[opo + I_HAND_LEN])
+                            for k in range(ohlen):
+                                if int(st[opo + I_HAND + k]) < RELIC_CARD_BASE:
+                                    return True
+
+        # 2. Check Sane Illusionist co-located free Relic trade (not blocked by Yog-Sothoth)
+        if st[po + I_ROLE] == ROLE_ILLUSIONIST and st[po + I_INSANE] == 0:
+            iloc = int(st[po + I_LOC])
+            ill_has_rel = False
+            for k in range(hlen):
+                c = int(st[po + I_HAND + k])
+                if c >= RELIC_CARD_BASE and c < DREAD_CARD_BASE:
+                    ill_has_rel = True
+                    break
+            for peer in range(np_cnt):
+                if peer == p:
+                    continue
+                ppo = _inv_off(peer)
+                if st[ppo + I_LOC] != iloc:
+                    continue
+                if ill_has_rel:
+                    return True
+                phlen = int(st[ppo + I_HAND_LEN])
+                for k in range(phlen):
+                    c = int(st[ppo + I_HAND + k])
+                    if c >= RELIC_CARD_BASE and c < DREAD_CARD_BASE:
+                        return True
+    return False
 
 
 # ---------------------------------------------------------------------------
@@ -727,8 +856,8 @@ def _apply_sanity_loss(st: np.ndarray, p: int, amount: int) -> None:
     st[po + I_SANITY] = new_san
     if became_insane:
         st[po + I_INSANE] = 1
-        if p == st[S_ACTIVE_PLAYER] and st[S_TURN_PHASE] == PHASE_ACTIONS and st[S_ACTIONS_REM] > 0:
-            st[S_ACTIONS_REM] -= 1
+        if p == st[S_ACTIVE_PLAYER] and st[S_TURN_PHASE] == PHASE_ACTIONS:
+            _recompute_actions_rem(st)
         np_cnt = int(st[S_NUM_PLAYERS])
         all_ins = True
         for i in range(np_cnt):
@@ -876,7 +1005,9 @@ def _resolve_sanity_roll(st: np.ndarray, p: int, reason: int, rng: np.uint32) ->
     elif face == 2:
         _apply_sanity_loss(st, p, 2)
     elif face == 3:
-        _push_cont(st, CONT_PLACE_CULTISTS, int(st[_inv_off(p) + I_LOC]), 2)
+        loc = int(st[_inv_off(p) + I_LOC])
+        cnt = 1 if st[O_CULTISTS + loc] >= MAX_CULTISTS_PER_LOC else 2
+        _push_cont(st, CONT_PLACE_CULTISTS, loc, cnt)
     return rng
 
 
@@ -896,9 +1027,21 @@ def _drain_continuations(st: np.ndarray, rng: np.uint32, stop_at_len: int) -> np
         if st[S_PROMPT_LEN] > 0:
             pk = int(st[O_PROMPT])
             can_drain_between = (
-                pk == PROMPT_BETWEEN_DREAD_RISING
-                and top_kind != CONT_POST_DRAW_FINALIZE
-                and top_kind != CONT_DREAD_RISING_STEP
+                (
+                    pk == PROMPT_BETWEEN_DREAD_RISING
+                    and top_kind != CONT_POST_DRAW_FINALIZE
+                    and top_kind != CONT_DREAD_RISING_STEP
+                    and top_kind != CONT_CHECK_HAND_LIMIT
+                )
+                or (
+                    pk == PROMPT_BETWEEN_SUMMONING
+                    and top_kind != CONT_RESUME_SUMMONING_STEP
+                    and top_kind != CONT_FINISH_TURN
+                )
+                or (
+                    pk == PROMPT_POST_SUMMONING
+                    and top_kind != CONT_FINISH_TURN
+                )
             )
             if not can_drain_between:
                 break
@@ -1035,6 +1178,22 @@ def _drain_continuations(st: np.ndarray, rng: np.uint32, stop_at_len: int) -> np
                 st[S_SPROG_SHOG_MOVES] -= 1
                 _push_cont(st, CONT_RESUME_SUMMONING_STEP)
                 _push_shoggoth_wave_if_any(st, 0)
+            elif st[S_SPROG_WINDOW] != 0:
+                st[S_SPROG_WINDOW] = 0
+                if st[S_SPROG_REM_DRAWS] > 0:
+                    if _has_voluntary_relic_or_free_trade(st):
+                        _push_cont(st, CONT_RESUME_SUMMONING_STEP)
+                        _push_prompt_front(st, PROMPT_BETWEEN_SUMMONING, int(st[S_SPROG_REM_DRAWS]))
+                        continue
+                    # No voluntary Relic or free Magician trade available: draw next card immediately
+                    _push_cont(st, CONT_RESUME_SUMMONING_STEP)
+                else:
+                    st[S_SPROG_ACTIVE] = 0
+                    st[S_SPROG_REV_LEN] = 0
+                    for i in range(24):
+                        st[O_WAVE_STEP + i] = 0
+                    if _has_voluntary_relic_or_free_trade(st):
+                        _push_prompt_front(st, PROMPT_POST_SUMMONING)
             elif st[S_SPROG_REM_DRAWS] > 0:
                 if st[S_SDECK_LEN] == 0:
                     excl = np.zeros(24, dtype=np.int8)
@@ -1078,6 +1237,7 @@ def _drain_continuations(st: np.ndarray, rng: np.uint32, stop_at_len: int) -> np
                 st[O_SPROG_REV + rlen] = loc
                 st[S_SPROG_REV_LEN] = rlen + 1
                 st[S_SPROG_REM_DRAWS] -= 1
+                st[S_SPROG_WINDOW] = 1
                 if LOC_HAS_SHOGGOTH_ICON[loc] != 0:
                     st[S_SPROG_SHOG_MOVES] += 1
 
@@ -1087,6 +1247,9 @@ def _drain_continuations(st: np.ndarray, rng: np.uint32, stop_at_len: int) -> np
             else:
                 st[S_SPROG_ACTIVE] = 0
                 st[S_SPROG_REV_LEN] = 0
+                st[S_SPROG_WINDOW] = 0
+                for i in range(24):
+                    st[O_WAVE_STEP + i] = 0
 
         elif top_kind == CONT_FINISH_TURN:
             act_p = int(st[S_ACTIVE_PLAYER])
@@ -1129,6 +1292,8 @@ def _drain_continuations(st: np.ndarray, rng: np.uint32, stop_at_len: int) -> np
             st[S_TURN_NUMBER] += 1
             st[S_ACTIVE_PLAYER] = next_p
             st[S_TURN_PHASE] = PHASE_ACTIONS
+            st[S_ACTIONS_TAKEN] = 0
+            st[S_BONUS_ACTIONS] = 0
             npo = _inv_off(next_p)
             st[S_ACTIONS_REM] = _max_actions(int(st[npo + I_ROLE]), int(st[npo + I_INSANE]))
             for i in range(24):
@@ -1143,6 +1308,10 @@ def _drain_continuations(st: np.ndarray, rng: np.uint32, stop_at_len: int) -> np
         elif top_kind == CONT_POST_SANCTUARY_ARRIVAL:
             if st[O_SHOGGOTHS + f2] > 0:
                 _push_cont(st, CONT_SANITY_ROLLS, 1, f1, SANITY_ENTERED_SHOGGOTH)
+
+        elif top_kind == CONT_RESUME_ATLACH_NACHA:
+            if f1 > 0:
+                _push_prompt_front(st, PROMPT_ATLACH_NACHA, f1, f2, f3, f4, f5)
 
     return rng
 
@@ -1311,10 +1480,18 @@ def create_game_row(
     st[S_TURN_NUMBER] = 1
     st[S_ACTIVE_PLAYER] = 0
     st[S_TURN_PHASE] = PHASE_ACTIONS
+    st[S_ACTIONS_TAKEN] = 0
+    st[S_BONUS_ACTIONS] = 0
+    st[S_SPROG_WINDOW] = 0
     st[S_ACTIONS_REM] = _max_actions(int(st[O_INV + I_ROLE]), 0)
     st[S_STRONGBOX_OWNER] = -1
     st[S_FOLIO_DRAW_AT] = -1
     st[S_FIRST_ACTION] = -1
+    st[S_FOLIO_KNOWN_LEN] = 0
+    st[S_DREAD_DRAWS_LEN] = 0
+    for k in range(4):
+        st[O_FOLIO_KNOWN + k] = -1
+        st[O_DREAD_DRAW_AT + k] = -1
 
     if init_shog_loc == START_LOC:
         _push_occupant_rolls(st, START_LOC, SANITY_SHOGGOTH_ENTERED)
@@ -1333,8 +1510,7 @@ def _emit(
     a0: int, a1: int = -1, a2: int = -1, a3: int = -1, a4: int = -1,
     a5: int = -1, a6: int = -1, a7: int = -1, a8: int = -1, a9: int = -1,
 ) -> int:
-    if count >= MAX_LEGAL_ACTIONS:
-        return count
+    assert count < MAX_LEGAL_ACTIONS, "MAX_LEGAL_ACTIONS overflow"
     la[count, 0] = a0
     la[count, 1] = a1
     la[count, 2] = a2
@@ -1357,18 +1533,33 @@ def _check_relic_timing(st: np.ndarray, actor_p: int, rid: int) -> bool:
     if st[S_PROMPT_LEN] > 0:
         pk = int(st[O_PROMPT])
         if pk == PROMPT_INSANE_ILLUSIONIST_RELIC:
-            return actor_p == int(st[O_PROMPT + 1])
+            if actor_p != int(st[O_PROMPT + 1]):
+                return False
+            if RELIC_ACTIONS_PHASE_ONLY[rid] != 0 and st[S_TURN_PHASE] != PHASE_ACTIONS:
+                # Allow Scrimshaw Idol no-op escape ONLY if no other Relic is held in hand
+                po = _inv_off(actor_p)
+                hlen = int(st[po + I_HAND_LEN])
+                for k in range(hlen):
+                    c = int(st[po + I_HAND + k])
+                    if c >= RELIC_CARD_BASE and c < DREAD_CARD_BASE:
+                        if RELIC_ACTIONS_PHASE_ONLY[c - RELIC_CARD_BASE] == 0:
+                            return False
+            return True
         if pk == PROMPT_HAND_LIMIT:
             if actor_p != int(st[O_PROMPT + 1]):
                 return False
-            if st[S_SPROG_ACTIVE] != 0 or _has_dread_cont(st):
+            if (st[S_SPROG_ACTIVE] != 0 and (not _has_prompt_kind(st, PROMPT_BETWEEN_SUMMONING))) or _has_dread_cont(st):
                 return False
             if RELIC_ACTIONS_PHASE_ONLY[rid] != 0 and st[S_TURN_PHASE] != PHASE_ACTIONS:
                 return False
             if yog and actor_p != act_p:
                 return False
             return True
-        if pk == PROMPT_BETWEEN_DREAD_RISING:
+        if (
+            pk == PROMPT_BETWEEN_DREAD_RISING
+            or pk == PROMPT_BETWEEN_SUMMONING
+            or pk == PROMPT_POST_SUMMONING
+        ):
             if RELIC_ACTIONS_PHASE_ONLY[rid] != 0:
                 return False
             if yog and actor_p != act_p:
@@ -1441,6 +1632,23 @@ def _append_relics_for_player(st: np.ndarray, actor_p: int, la: np.ndarray, coun
                     la, count, ACT_PLAY_RELIC, actor_p, cid, rid, 1,
                     int(g[0]), int(g[1]), int(g[2]), int(g[3]),
                 )
+                # Spread bundle: 1 Cultist off each of top min(4, c_len) distinct hotspots
+                if c_len >= 2:
+                    sp = np.full(4, -1, dtype=np.int16)
+                    sp_len = c_len if c_len < 4 else 4
+                    for k in range(sp_len):
+                        sp[k] = c_locs[k]
+                    same_sp = sp_len == glen
+                    if same_sp:
+                        for k in range(sp_len):
+                            if g[k] != sp[k]:
+                                same_sp = False
+                                break
+                    if not same_sp:
+                        count = _emit(
+                            la, count, ACT_PLAY_RELIC, actor_p, cid, rid, 1,
+                            int(sp[0]), int(sp[1]), int(sp[2]), int(sp[3]),
+                        )
                 for ci in range(c_len):
                     loc = int(c_locs[ci])
                     cc = int(st[O_CULTISTS + loc])
@@ -1558,14 +1766,16 @@ def _append_free_illusionist_trades(st: np.ndarray, ill_p: int, la: np.ndarray, 
     ipo = _inv_off(ill_p)
     if st[ipo + I_ROLE] != ROLE_ILLUSIONIST or st[ipo + I_INSANE] != 0:
         return count
-    if st[S_OUTCOME] != OUTCOME_ONGOING or st[S_SPROG_ACTIVE] != 0:
+    if st[S_OUTCOME] != OUTCOME_ONGOING:
         return count
     if st[S_PROMPT_LEN] == 0:
-        if st[S_CONT_LEN] > 0:
+        if st[S_SPROG_ACTIVE] != 0 or st[S_CONT_LEN] > 0:
             return count
     elif st[O_PROMPT] == PROMPT_BETWEEN_DREAD_RISING:
-        if _has_dread_cont(st):
+        if st[S_SPROG_ACTIVE] != 0 or _has_dread_cont(st):
             return count
+    elif st[O_PROMPT] == PROMPT_BETWEEN_SUMMONING or st[O_PROMPT] == PROMPT_POST_SUMMONING:
+        pass
     else:
         return count
 
@@ -1592,13 +1802,7 @@ def _append_free_illusionist_trades(st: np.ndarray, ill_p: int, la: np.ndarray, 
 
 @njit(cache=True, inline="always")
 def _is_legal_cultist_dest(st: np.ndarray, frm: int, to: int, cur_to_cnt: int) -> bool:
-    if frm == to or cur_to_cnt >= MAX_CULTISTS_PER_LOC:
-        return False
-    ft = int(LOC_TOWN[frm])
-    tt = int(LOC_TOWN[to])
-    if tt != ft and st[O_GATE_WARDED + tt] != 0:
-        return False
-    return True
+    return frm != to and cur_to_cnt < MAX_CULTISTS_PER_LOC
 
 
 @njit(cache=True)
@@ -1643,9 +1847,12 @@ def gen_legal_actions_row(st: np.ndarray, la: np.ndarray) -> int:
         if pk == PROMPT_ATLACH_NACHA:
             p = int(st[O_PROMPT + 2])
             po = _inv_off(p)
-            if st[po + I_INSANE] == 0 and st[po + I_SANITY] >= 2:
+            can_lose = st[po + I_INSANE] == 0 and st[po + I_SANITY] >= 2
+            warded = st[O_GATE_WARDED + int(LOC_TOWN[int(st[po + I_LOC])])] != 0
+            if can_lose:
                 count = _emit(la, count, ACT_RESOLVE_ATLACH_NACHA, p, 0)
-            count = _emit(la, count, ACT_RESOLVE_ATLACH_NACHA, p, 1)
+            if not (warded and can_lose):
+                count = _emit(la, count, ACT_RESOLVE_ATLACH_NACHA, p, 1)
             return count
 
         if pk == PROMPT_SHUDDE_MELL:
@@ -1805,6 +2012,14 @@ def gen_legal_actions_row(st: np.ndarray, la: np.ndarray) -> int:
 
         if pk == PROMPT_BETWEEN_DREAD_RISING:
             count = _emit(la, count, ACT_CONTINUE_AFTER_DREAD_RISING)
+            for p in range(np_cnt):
+                count = _append_relics_for_player(st, p, la, count)
+                if st[_inv_off(p) + I_ROLE] == ROLE_ILLUSIONIST:
+                    count = _append_free_illusionist_trades(st, p, la, count)
+            return count
+
+        if pk == PROMPT_BETWEEN_SUMMONING or pk == PROMPT_POST_SUMMONING:
+            count = _emit(la, count, ACT_ADVANCE_SUMMON)
             for p in range(np_cnt):
                 count = _append_relics_for_player(st, p, la, count)
                 if st[_inv_off(p) + I_ROLE] == ROLE_ILLUSIONIST:
@@ -2045,10 +2260,10 @@ def gen_legal_actions_row(st: np.ndarray, la: np.ndarray) -> int:
             deg = int(ADJ_DEG[frm])
             for k in range(deg):
                 to = int(ADJ_LIST[frm, k])
-                if _is_legal_cultist_dest(st, frm, to, int(st[O_CULTISTS + to])):
-                    sf[slen] = frm
-                    st_arr[slen] = to
-                    slen += 1
+                sf[slen] = frm
+                st_arr[slen] = to
+                slen += 1
+                if int(st[O_CULTISTS + to]) < MAX_CULTISTS_PER_LOC:
                     count = _emit(la, count, ACT_ESOTERICIST_INSANE_MOVE_CULTISTS, 1, frm, to, -1, -1)
         pcnt = 0
         for i in range(slen):
@@ -2063,8 +2278,11 @@ def gen_legal_actions_row(st: np.ndarray, la: np.ndarray) -> int:
                 t2 = int(st_arr[j])
                 if f1 == f2 and st[O_CULTISTS + f1] < 2:
                     continue
-                after_to = int(st[O_CULTISTS + t2]) + (1 if t1 == t2 else 0) - (1 if f1 == t2 else 0)
-                if not _is_legal_cultist_dest(st, f2, t2, after_to):
+                fin_t1 = int(st[O_CULTISTS + t1]) + 1 + (1 if t2 == t1 else 0) - (1 if f2 == t1 else 0)
+                if fin_t1 > MAX_CULTISTS_PER_LOC:
+                    continue
+                fin_t2 = int(st[O_CULTISTS + t2]) + 1 + (1 if t1 == t2 else 0) - (1 if f1 == t2 else 0)
+                if fin_t2 > MAX_CULTISTS_PER_LOC:
                     continue
                 count = _emit(la, count, ACT_ESOTERICIST_INSANE_MOVE_CULTISTS, 2, f1, t1, f2, t2)
                 pcnt += 1
@@ -2100,14 +2318,16 @@ def apply_action_row(st: np.ndarray, rng: np.uint32, la: np.ndarray, action_idx:
 
     if atype == ACT_WALK:
         prev = int(st[apo + I_LOC])
-        st[S_ACTIONS_REM] -= 1
+        st[S_ACTIONS_TAKEN] += 1
+        _recompute_actions_rem(st)
         st[apo + I_LOC] = a1
         st[apo + I_DEF_CULT_LOC] = -1
         _apply_arrival_rolls(st, act_p, a1, a1 != prev, -1)
         need_drain = True
 
     elif atype == ACT_TAKE_BUS:
-        st[S_ACTIONS_REM] -= 1
+        st[S_ACTIONS_TAKEN] += 1
+        _recompute_actions_rem(st)
         _remove_hand_card(st, act_p, a2)
         _append_pdisc(st, a2)
         st[apo + I_LOC] = a1
@@ -2116,14 +2336,16 @@ def apply_action_row(st: np.ndarray, rng: np.uint32, la: np.ndarray, action_idx:
         need_drain = True
 
     elif atype == ACT_CORRESPONDENT_BUS_HOP:
-        st[S_ACTIONS_REM] -= 1
+        st[S_ACTIONS_TAKEN] += 1
+        _recompute_actions_rem(st)
         st[apo + I_LOC] = a1
         st[apo + I_DEF_CULT_LOC] = -1
         _apply_arrival_rolls(st, act_p, a1, True, -1)
         need_drain = True
 
     elif atype == ACT_USE_GATE:
-        st[S_ACTIONS_REM] -= 1
+        st[S_ACTIONS_TAKEN] += 1
+        _recompute_actions_rem(st)
         st[apo + I_LOC] = a1
         st[apo + I_DEF_CULT_LOC] = -1
         _apply_arrival_rolls(st, act_p, a1, True, SANITY_USE_GATE)
@@ -2133,7 +2355,8 @@ def apply_action_row(st: np.ndarray, rng: np.uint32, la: np.ndarray, action_idx:
         loc = int(st[apo + I_LOC])
         pres = int(st[O_CULTISTS + loc])
         rem = pres if st[apo + I_ROLE] == ROLE_SLAYER else 1
-        st[S_ACTIONS_REM] -= 1
+        st[S_ACTIONS_TAKEN] += 1
+        _recompute_actions_rem(st)
         st[O_CULTISTS + loc] = pres - rem
         st[S_CULTIST_SUPPLY] += rem
         st[apo + I_DEF_CULT_LOC] = loc
@@ -2141,7 +2364,8 @@ def apply_action_row(st: np.ndarray, rng: np.uint32, la: np.ndarray, action_idx:
     elif atype == ACT_DEFEAT_SHOGGOTH:
         loc = int(st[apo + I_LOC])
         used_d = st[apo + I_ROLE] == ROLE_SLAYER and st[apo + I_INSANE] == 0 and st[apo + I_USED_SLAYER] == 0
-        st[S_ACTIONS_REM] -= 1 if used_d else 3
+        st[S_ACTIONS_TAKEN] += 1 if used_d else 3
+        _recompute_actions_rem(st)
         st[O_SHOGGOTHS + loc] -= 1
         st[S_SHOGGOTH_SUPPLY] += 1
         if used_d:
@@ -2160,7 +2384,8 @@ def apply_action_row(st: np.ndarray, rng: np.uint32, la: np.ndarray, action_idx:
     elif atype == ACT_GIVE_CLUE:
         tpo = _inv_off(a1)
         cost = 2 if ((st[apo + I_ROLE] == ROLE_INVESTIGATOR and st[apo + I_INSANE] != 0) or (st[tpo + I_ROLE] == ROLE_INVESTIGATOR and st[tpo + I_INSANE] != 0)) else 1
-        st[S_ACTIONS_REM] -= cost
+        st[S_ACTIONS_TAKEN] += cost
+        _recompute_actions_rem(st)
         _remove_hand_card(st, act_p, a2)
         _append_hand_card(st, a1, a2)
         _push_cont(st, CONT_CHECK_HAND_LIMIT, a1)
@@ -2169,7 +2394,8 @@ def apply_action_row(st: np.ndarray, rng: np.uint32, la: np.ndarray, action_idx:
     elif atype == ACT_TAKE_CLUE:
         spo = _inv_off(a1)
         cost = 2 if ((st[apo + I_ROLE] == ROLE_INVESTIGATOR and st[apo + I_INSANE] != 0) or (st[spo + I_ROLE] == ROLE_INVESTIGATOR and st[spo + I_INSANE] != 0)) else 1
-        st[S_ACTIONS_REM] -= cost
+        st[S_ACTIONS_TAKEN] += cost
+        _recompute_actions_rem(st)
         _remove_hand_card(st, a1, a2)
         _append_hand_card(st, act_p, a2)
         _push_cont(st, CONT_CHECK_HAND_LIMIT, act_p)
@@ -2179,7 +2405,8 @@ def apply_action_row(st: np.ndarray, rng: np.uint32, la: np.ndarray, action_idx:
         po = _inv_off(a1)
         is_free = st[po + I_ROLE] == ROLE_ILLUSIONIST and st[po + I_INSANE] == 0
         if not is_free:
-            st[S_ACTIONS_REM] -= 1
+            st[S_ACTIONS_TAKEN] += 1
+            _recompute_actions_rem(st)
         _remove_hand_card(st, a1, a3)
         _append_hand_card(st, a2, a3)
         _push_cont(st, CONT_CHECK_HAND_LIMIT, a2)
@@ -2189,7 +2416,8 @@ def apply_action_row(st: np.ndarray, rng: np.uint32, la: np.ndarray, action_idx:
         po = _inv_off(a1)
         is_free = st[po + I_ROLE] == ROLE_ILLUSIONIST and st[po + I_INSANE] == 0
         if not is_free:
-            st[S_ACTIONS_REM] -= 1
+            st[S_ACTIONS_TAKEN] += 1
+            _recompute_actions_rem(st)
         _remove_hand_card(st, a2, a3)
         _append_hand_card(st, a1, a3)
         _push_cont(st, CONT_CHECK_HAND_LIMIT, a1)
@@ -2215,7 +2443,8 @@ def apply_action_row(st: np.ndarray, rng: np.uint32, la: np.ndarray, action_idx:
         for k in range(wi, hlen):
             st[apo + I_HAND + k] = -1
         st[apo + I_HAND_LEN] = wi
-        st[S_ACTIONS_REM] -= 1
+        st[S_ACTIONS_TAKEN] += 1
+        _recompute_actions_rem(st)
         st[O_GATE_SEALED + town] = 1
         st[S_GATE_DISCOUNT] = 0
 
@@ -2230,6 +2459,9 @@ def apply_action_row(st: np.ndarray, rng: np.uint32, la: np.ndarray, action_idx:
             st[S_PROMPT_LEN] = 0
             st[S_CONT_LEN] = 0
             st[S_SPROG_ACTIVE] = 0
+            st[S_SPROG_WINDOW] = 0
+            for i in range(24):
+                st[O_WAVE_STEP + i] = 0
             return rng
 
         bl = town * 6
@@ -2243,19 +2475,22 @@ def apply_action_row(st: np.ndarray, rng: np.uint32, la: np.ndarray, action_idx:
             _push_prompt_front(st, PROMPT_INSANE_SANCTUARY, act_p)
 
     elif atype == ACT_ESOTERICIST_MOVE_CULTIST:
-        st[S_ACTIONS_REM] -= 1
+        st[S_ACTIONS_TAKEN] += 1
+        _recompute_actions_rem(st)
         st[O_CULTISTS + a1] -= 1
         st[O_CULTISTS + a2] += 1
 
     elif atype == ACT_ESOTERICIST_MOVE_SHOGGOTH:
-        st[S_ACTIONS_REM] -= 2
+        st[S_ACTIONS_TAKEN] += 2
+        _recompute_actions_rem(st)
         st[O_SHOGGOTHS + a1] -= 1
         st[O_SHOGGOTHS + a2] += 1
         _push_occupant_rolls(st, a2, SANITY_SHOGGOTH_ENTERED)
         need_drain = True
 
     elif atype == ACT_ESOTERICIST_INSANE_MOVE_CULTISTS:
-        st[S_ACTIONS_REM] -= 1
+        st[S_ACTIONS_TAKEN] += 1
+        _recompute_actions_rem(st)
         st[O_CULTISTS + a2] -= 1
         st[O_CULTISTS + a3] += 1
         if a1 == 2:
@@ -2284,7 +2519,8 @@ def apply_action_row(st: np.ndarray, rng: np.uint32, la: np.ndarray, action_idx:
                 _pop_prompt_front(st)
 
         if rid == REL_SCRIMSHAW_IDOL and st[S_TURN_PHASE] == PHASE_ACTIONS and sub == 0:
-            st[S_ACTIONS_REM] += 3
+            st[S_BONUS_ACTIONS] += 3
+            _recompute_actions_rem(st)
         _remove_hand_card(st, actor_p, cid)
         rlen = int(st[S_REM_RELICS_LEN])
         st[O_REM_RELICS + rlen] = rid
@@ -2322,6 +2558,16 @@ def apply_action_row(st: np.ndarray, rng: np.uint32, la: np.ndarray, action_idx:
                     int(st[O_PDECK + 3]) if pcnt > 3 else -1,
                     1 if needs_san else 0,
                 )
+            elif pcnt == 1:
+                st[O_FOLIO_KNOWN + 0] = st[O_PDECK + 0]
+                st[O_FOLIO_KNOWN + 1] = -1
+                st[O_FOLIO_KNOWN + 2] = -1
+                st[O_FOLIO_KNOWN + 3] = -1
+                st[S_FOLIO_KNOWN_LEN] = 1
+            else:
+                for fk_i in range(4):
+                    st[O_FOLIO_KNOWN + fk_i] = -1
+                st[S_FOLIO_KNOWN_LEN] = 0
         elif rid == REL_GRANITE_WARD_STONE:
             if sub == 0 and a5 >= 0:
                 st[O_GATE_WARDED + a5] = 1
@@ -2362,7 +2608,7 @@ def apply_action_row(st: np.ndarray, rng: np.uint32, la: np.ndarray, action_idx:
                     st[tpo + I_SANITY] = ns
                     st[tpo + I_INSANE] = 0
                     if was_i and p == act_p and st[S_TURN_PHASE] == PHASE_ACTIONS:
-                        st[S_ACTIONS_REM] += 1
+                        _recompute_actions_rem(st)
             else:
                 tpo = _inv_off(a5)
                 old_s = int(st[tpo + I_SANITY])
@@ -2371,7 +2617,7 @@ def apply_action_row(st: np.ndarray, rng: np.uint32, la: np.ndarray, action_idx:
                     st[tpo + I_SANITY] = MAX_SANITY
                     st[tpo + I_INSANE] = 0
                     if was_i and a5 == act_p and st[S_TURN_PHASE] == PHASE_ACTIONS:
-                        st[S_ACTIONS_REM] += 1
+                        _recompute_actions_rem(st)
         elif rid == REL_CAULKED_IRON_BOX:
             st[S_STRONGBOX_OWNER] = actor_p
             st[S_STRONGBOX_OWN_TURN] = 1 if actor_p == act_p else 0
@@ -2403,15 +2649,40 @@ def apply_action_row(st: np.ndarray, rng: np.uint32, la: np.ndarray, action_idx:
         st[O_PDECK + dlen - 2] = -1
         st[O_PDECK + dlen - 1] = -1
         st[S_PDECK_LEN] = dlen - 2
-        st[S_PLAYER_DRAWS] += 2
+
+        # Pop up to 2 cards from publicly known Bowdoin Folio top-of-deck memory
+        fk_len = int(st[S_FOLIO_KNOWN_LEN])
+        if fk_len > 2:
+            rem_fk = fk_len - 2
+            for i in range(rem_fk):
+                st[O_FOLIO_KNOWN + i] = st[O_FOLIO_KNOWN + i + 2]
+            for i in range(rem_fk, 4):
+                st[O_FOLIO_KNOWN + i] = -1
+            st[S_FOLIO_KNOWN_LEN] = rem_fk
+        elif fk_len > 0:
+            for i in range(4):
+                st[O_FOLIO_KNOWN + i] = -1
+            st[S_FOLIO_KNOWN_LEN] = 0
 
         dread_cnt = 0
+        # Card 0 draw
+        st[S_PLAYER_DRAWS] += 1
         if c0 >= DREAD_CARD_BASE:
             dread_cnt += 1
+            dd_i = int(st[S_DREAD_DRAWS_LEN])
+            if dd_i < 4:
+                st[O_DREAD_DRAW_AT + dd_i] = st[S_PLAYER_DRAWS]
+                st[S_DREAD_DRAWS_LEN] = dd_i + 1
         else:
             _append_hand_card(st, act_p, c0)
+        # Card 1 draw
+        st[S_PLAYER_DRAWS] += 1
         if c1 >= DREAD_CARD_BASE:
             dread_cnt += 1
+            dd_i = int(st[S_DREAD_DRAWS_LEN])
+            if dd_i < 4:
+                st[O_DREAD_DRAW_AT + dd_i] = st[S_PLAYER_DRAWS]
+                st[S_DREAD_DRAWS_LEN] = dd_i + 1
         else:
             _append_hand_card(st, act_p, c1)
         st[S_REMOVED_DREAD] += dread_cnt
@@ -2430,7 +2701,11 @@ def apply_action_row(st: np.ndarray, rng: np.uint32, la: np.ndarray, action_idx:
         need_drain = True
 
     elif atype == ACT_ADVANCE_SUMMON:
-        if st[S_SKIP_SUMMON] != 0:
+        if st[S_PROMPT_LEN] > 0 and (
+            st[O_PROMPT] == PROMPT_BETWEEN_SUMMONING or st[O_PROMPT] == PROMPT_POST_SUMMONING
+        ):
+            _pop_prompt_front(st)
+        elif st[S_SKIP_SUMMON] != 0:
             st[S_SKIP_SUMMON] = 0
             _push_cont(st, CONT_FINISH_TURN)
         else:
@@ -2440,6 +2715,7 @@ def apply_action_row(st: np.ndarray, rng: np.uint32, la: np.ndarray, action_idx:
             st[S_SPROG_REM_DRAWS] = rate
             st[S_SPROG_SHOG_MOVES] = 0
             st[S_SPROG_REV_LEN] = 0
+            st[S_SPROG_WINDOW] = 0
             _push_cont(st, CONT_FINISH_TURN)
             _push_cont(st, CONT_RESUME_SUMMONING_STEP)
         need_drain = True
@@ -2474,11 +2750,12 @@ def apply_action_row(st: np.ndarray, rng: np.uint32, la: np.ndarray, action_idx:
         po = _inv_off(a1)
         prev = int(st[po + I_LOC])
         _pop_prompt_front(st)
-        st[S_ACTIONS_REM] += 1
         st[po + I_LOC] = a2
         st[po + I_SANITY] = MAX_SANITY
         st[po + I_INSANE] = 0
         st[po + I_DEF_CULT_LOC] = -1
+        if a1 == act_p and st[S_TURN_PHASE] == PHASE_ACTIONS:
+            _recompute_actions_rem(st)
         if prev != a2:
             _push_cont(st, CONT_POST_SANCTUARY_ARRIVAL, a1, a2)
         need_drain = True
@@ -2488,41 +2765,14 @@ def apply_action_row(st: np.ndarray, rng: np.uint32, la: np.ndarray, action_idx:
         r0 = int(st[O_PROMPT + 3])
         r1 = int(st[O_PROMPT + 4])
         r2 = int(st[O_PROMPT + 5])
+        _pop_prompt_front(st)
+        if pcnt > 1:
+            _push_cont(st, CONT_RESUME_ATLACH_NACHA, pcnt - 1, r0, r1, r2, -1)
         if a2 == 0:
-            _pop_prompt_front(st)
-            if pcnt > 1:
-                _push_prompt_front(st, PROMPT_ATLACH_NACHA, pcnt - 1, r0, r1, r2, -1)
             _apply_sanity_loss(st, a1, 1)
-            need_drain = True
         else:
-            saved_len = int(st[S_PROMPT_LEN]) - 1 + (1 if pcnt > 1 else 0)
-            saved = np.zeros((MAX_PROMPT_QUEUE, PROMPT_WIDTH), dtype=np.int16)
-            w = 0
-            if pcnt > 1:
-                saved[0, 0] = PROMPT_ATLACH_NACHA
-                saved[0, 1] = pcnt - 1
-                saved[0, 2] = r0
-                saved[0, 3] = r1
-                saved[0, 4] = r2
-                saved[0, 5] = -1
-                w = 1
-            for pi in range(1, int(st[S_PROMPT_LEN])):
-                src = O_PROMPT + pi * PROMPT_WIDTH
-                for k in range(PROMPT_WIDTH):
-                    saved[w, k] = st[src + k]
-                w += 1
-            outer_depth = int(st[S_CONT_LEN])
-            st[S_PROMPT_LEN] = 0
             _push_cont(st, CONT_PLACE_CULTISTS, int(st[_inv_off(a1) + I_LOC]), 1)
-            rng = _drain_continuations(st, rng, outer_depth)
-            if st[S_OUTCOME] == OUTCOME_ONGOING:
-                cpl = int(st[S_PROMPT_LEN])
-                for si in range(saved_len):
-                    dst = O_PROMPT + (cpl + si) * PROMPT_WIDTH
-                    for k in range(PROMPT_WIDTH):
-                        st[dst + k] = saved[si, k]
-                st[S_PROMPT_LEN] = cpl + saved_len
-                need_drain = True
+        need_drain = True
 
     elif atype == ACT_RESOLVE_SHUDDE_MELL:
         _pop_prompt_front(st)
@@ -2548,6 +2798,10 @@ def apply_action_row(st: np.ndarray, rng: np.uint32, la: np.ndarray, action_idx:
         ords = (a2, a3, a4, a5)
         for k in range(a1):
             st[O_PDECK + k] = ords[k]
+            st[O_FOLIO_KNOWN + k] = ords[k]
+        for k in range(a1, 4):
+            st[O_FOLIO_KNOWN + k] = -1
+        st[S_FOLIO_KNOWN_LEN] = a1
         if req_san != 0:
             _push_cont(st, CONT_SANITY_ROLLS, 1, actor_p, SANITY_RELIC_PLAY)
         need_drain = True

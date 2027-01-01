@@ -6,6 +6,7 @@ on:
     paths-ignore:
       - 'data/**'
       - 'rl/**'
+      - 'rl_catan/**'
       - 'README.md'
   workflow_dispatch:
 
