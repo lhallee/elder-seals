@@ -190,6 +190,8 @@ const PROMPT_KIND_TO_CODE: Readonly<Record<PendingInteraction['kind'], number>> 
   bowdoin_folio_order: 7,
   between_dread_rising: 8,
   insane_illusionist_must_play_relic: 9,
+  between_summoning_cards: 10,
+  post_summoning_window: 11,
 };
 
 const GATE_LOC_INDICES: readonly [number, number, number, number] = [

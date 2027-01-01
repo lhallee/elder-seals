@@ -124,6 +124,8 @@ export function createStubEngineAdapter(): EngineAdapter {
       activePlayerIndex: 0,
       turnPhase: 'actions',
       actionsRemaining: INVESTIGATORS[config.players[0]!.investigatorId].sane.maxActions,
+      actionsTakenThisTurn: 0,
+      bonusActionsThisTurn: 0,
       locations,
       gates,
       investigators,

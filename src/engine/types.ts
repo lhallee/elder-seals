@@ -153,8 +153,8 @@ export interface BoardEdge {
 }
 
 export interface BoardTopology {
-  readonly width: 1000;
-  readonly height: 700;
+  readonly width: 1360;
+  readonly height: 680;
   readonly towns: Readonly<Record<TownId, TownDefinition>>;
   readonly locations: Readonly<Record<LocationId, LocationDefinition>>;
   readonly edges: readonly BoardEdge[];
@@ -409,6 +409,15 @@ export interface PendingBetweenDreadRisingPrompt {
   readonly remainingDreadRisingCount: number;
 }
 
+export interface PendingBetweenSummoningCardsPrompt {
+  readonly kind: 'between_summoning_cards';
+  readonly cardsRemainingToDraw: number;
+}
+
+export interface PendingPostSummoningWindowPrompt {
+  readonly kind: 'post_summoning_window';
+}
+
 export interface PendingInsaneIllusionistRelicPrompt {
   readonly kind: 'insane_illusionist_must_play_relic';
   readonly investigatorId: InvestigatorId;
@@ -423,17 +432,21 @@ export type PendingInteraction =
   | PendingTsathogguaPrompt
   | PendingFolioOrderPrompt
   | PendingBetweenDreadRisingPrompt
+  | PendingBetweenSummoningCardsPrompt
+  | PendingPostSummoningWindowPrompt
   | PendingInsaneIllusionistRelicPrompt;
 
 /**
  * Resume bookkeeping for multi-step Summoning flows paused by a prompt
- * (e.g. a Shoggoth tie-break or an Old One interactive choice mid-Summoning).
+ * (e.g. a Shoggoth tie-break, inter-card Relic window, or an Old One choice).
  */
 export interface SummoningStepProgress {
   readonly lockedRate: number;
   readonly cardsRemainingToDraw: number;
   readonly revealedThisStep: readonly LocationId[];
   readonly pendingShoggothMoves: number;
+  /** True right after drawing a Summoning card until its inter/post-card Relic window runs. */
+  readonly awaitingCardWindow?: boolean;
 }
 
 /**
@@ -488,6 +501,10 @@ export type ResolutionContinuation =
       readonly kind: 'post_sanctuary_arrival';
       readonly investigatorId: InvestigatorId;
       readonly sanctuary: SanctuaryLocationId;
+    }
+  | {
+      readonly kind: 'resume_atlach_nacha';
+      readonly pendingInvestigatorIds: readonly InvestigatorId[];
     };
 
 export interface GameState {
@@ -499,6 +516,10 @@ export interface GameState {
   readonly activePlayerIndex: number;
   readonly turnPhase: TurnPhase;
   readonly actionsRemaining: number;
+  /** Total paid action points spent by the active investigator this turn (0 at turn start). */
+  readonly actionsTakenThisTurn: number;
+  /** Bonus action points granted to the active investigator this turn (e.g., +3 from Scrimshaw Idol). */
+  readonly bonusActionsThisTurn: number;
   readonly locations: Readonly<Record<LocationId, LocationState>>;
   readonly gates: Readonly<Record<TownId, GateState>>;
   readonly investigators: readonly InvestigatorState[];

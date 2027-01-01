@@ -48,6 +48,7 @@ import {
   isIthaquaBlockingWalk,
   isNyarlathotepBlockingGates,
   isYigActive,
+  isYogSothothActive,
   validateShuddeMellAllocations,
   validateTsathogguaDiscards,
 } from './oldOnes';
@@ -226,7 +227,7 @@ function enumerateSealGateOptions(
 // ---------------------------------------------------------------------------
 
 function isLegalCultistDestination(
-  state: GameState,
+  _state: GameState,
   from: LocationId,
   to: LocationId,
   currentToCount: number,
@@ -236,11 +237,6 @@ function isLegalCultistDestination(
   }
   if (currentToCount >= MAX_CULTISTS_PER_LOCATION) {
     return `${LOCATIONS[to].name} already has ${String(MAX_CULTISTS_PER_LOCATION)} Cultists.`;
-  }
-  const fromTown = LOCATIONS[from].town;
-  const toTown = LOCATIONS[to].town;
-  if (toTown !== fromTown && state.gates[toTown].warded) {
-    return `Cannot move a Cultist into Granite-Warded ${TOWNS[toTown].name}.`;
   }
   return null;
 }
@@ -253,15 +249,57 @@ export function isFreeIllusionistRelicTradeWindowOpen(state: GameState): boolean
   if (state.outcome.status !== 'ongoing') {
     return false;
   }
-  if (state.summoningProgress !== null) {
-    return false;
-  }
   const top = state.pendingPromptQueue[0];
   if (top === undefined) {
-    return state.continuationStack.length === 0;
+    return state.summoningProgress === null && state.continuationStack.length === 0;
   }
   if (top.kind === 'between_dread_rising') {
     return !state.continuationStack.some((f) => f.kind === 'dread_rising_step');
+  }
+  if (top.kind === 'between_summoning_cards' || top.kind === 'post_summoning_window') {
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Returns `true` iff at least one investigator currently has a voluntary
+ * non-actions-phase-only Relic play OR a Sane Illusionist free Relic trade
+ * available in an inter-card / post-Summoning window.
+ */
+export function hasAnyVoluntaryRelicOrFreeTradeWindowAction(state: GameState): boolean {
+  if (state.outcome.status !== 'ongoing') {
+    return false;
+  }
+  const active = getActiveInvestigator(state);
+  const yogActive = isYogSothothActive(state);
+
+  for (const inv of state.investigators) {
+    if (!yogActive || inv.id === active.id) {
+      for (const card of getRelicCardsInHand(inv)) {
+        if (RELICS[card.relicId].actionsPhaseOnly) {
+          continue;
+        }
+        if (enumerateLegalRelicPayloads(state, inv.id, card.relicId, false).length > 0) {
+          return true;
+        }
+      }
+    }
+    if (canFreeTradeRelic(inv)) {
+      const coLocated = getInvestigatorsAtLocation(state, inv.locationId).filter(
+        (other) => other.id !== inv.id,
+      );
+      if (coLocated.length > 0) {
+        if (getRelicCardsInHand(inv).length > 0) {
+          return true;
+        }
+        for (const other of coLocated) {
+          if (canGiveRelic(other) && getRelicCardsInHand(other).length > 0) {
+            return true;
+          }
+        }
+      }
+    }
   }
   return false;
 }
@@ -366,6 +404,13 @@ export function validateAction(state: GameState, action: GameAction): string | n
       if (action.choice === 'lose_sanity' && !canChooseLoseSanityForAtlachNacha(inv)) {
         return `${inv.displayName} cannot choose to lose Sanity for Atlach-Nacha (must be Sane with at least 2 Sanity).`;
       }
+      if (
+        action.choice === 'place_cultist' &&
+        state.gates[LOCATIONS[inv.locationId].town].warded &&
+        canChooseLoseSanityForAtlachNacha(inv)
+      ) {
+        return `${inv.displayName} cannot choose Cultist placement inside Granite-Warded ${TOWNS[LOCATIONS[inv.locationId].town].name} while able to lose 1 Sanity.`;
+      }
       return null;
     }
 
@@ -461,7 +506,9 @@ export function validateAction(state: GameState, action: GameAction): string | n
           (actor.id !== active.id ||
             state.turnPhase !== 'actions' ||
             state.actionsRemaining < 1 ||
-            topPrompt?.kind === 'between_dread_rising'));
+            topPrompt?.kind === 'between_dread_rising' ||
+            topPrompt?.kind === 'between_summoning_cards' ||
+            topPrompt?.kind === 'post_summoning_window'));
 
       if (wantsFree) {
         if (!canFreeTradeRelic(actor)) {
@@ -514,7 +561,9 @@ export function validateAction(state: GameState, action: GameAction): string | n
           (actor.id !== active.id ||
             state.turnPhase !== 'actions' ||
             state.actionsRemaining < 1 ||
-            topPrompt?.kind === 'between_dread_rising'));
+            topPrompt?.kind === 'between_dread_rising' ||
+            topPrompt?.kind === 'between_summoning_cards' ||
+            topPrompt?.kind === 'post_summoning_window'));
 
       if (wantsFree) {
         if (!canFreeTradeRelic(actor)) {
@@ -542,6 +591,13 @@ export function validateAction(state: GameState, action: GameAction): string | n
     }
 
     default:
+      if (
+        action.type === 'advance_summon' &&
+        (topPrompt?.kind === 'between_summoning_cards' ||
+          topPrompt?.kind === 'post_summoning_window')
+      ) {
+        return null;
+      }
       break;
   }
 
@@ -798,36 +854,32 @@ export function validateAction(state: GameState, action: GameAction): string | n
       if (action.moves.length < 1 || action.moves.length > 2) {
         return 'Insane Lighthouse Keeper must move 1 or 2 distinct Cultists.';
       }
-      const initialOut = new Map<LocationId, number>();
-      const liveCounts = {} as Record<LocationId, number>;
-      for (const id of LOCATION_IDS) {
-        liveCounts[id] = state.locations[id].cultists;
-      }
+      const outgoing = new Map<LocationId, number>();
+      const incoming = new Map<LocationId, number>();
 
       for (const move of action.moves) {
         if (!LOCATIONS[move.from] || !LOCATIONS[move.to]) {
           return 'Invalid location in Insane Lighthouse Keeper Cultist moves.';
         }
+        if (move.from === move.to) {
+          return 'Cultist destination must differ from origin.';
+        }
         if (!areAdjacent(move.from, move.to)) {
           return `Each Cultist may only move 1 connected step (${move.from} -> ${move.to} is not adjacent).`;
         }
-        const out = (initialOut.get(move.from) ?? 0) + 1;
+        const out = (outgoing.get(move.from) ?? 0) + 1;
         if (out > state.locations[move.from].cultists) {
           return `Cannot move ${String(out)} distinct Cultists from ${LOCATIONS[move.from].name} (only ${String(state.locations[move.from].cultists)} initially present).`;
         }
-        initialOut.set(move.from, out);
+        outgoing.set(move.from, out);
+        incoming.set(move.to, (incoming.get(move.to) ?? 0) + 1);
+      }
 
-        const destErr = isLegalCultistDestination(
-          state,
-          move.from,
-          move.to,
-          liveCounts[move.to],
-        );
-        if (destErr) {
-          return destErr;
+      for (const [locId, inc] of incoming.entries()) {
+        const finalCount = state.locations[locId].cultists - (outgoing.get(locId) ?? 0) + inc;
+        if (finalCount > MAX_CULTISTS_PER_LOCATION) {
+          return `${LOCATIONS[locId].name} would exceed ${String(MAX_CULTISTS_PER_LOCATION)} Cultists (${String(finalCount)}).`;
         }
-        liveCounts[move.from] -= 1;
-        liveCounts[move.to] += 1;
       }
       return null;
     }
@@ -1044,7 +1096,8 @@ export function getLegalActions(
         const nextId = topPrompt.pendingInvestigatorIds[0];
         if (nextId !== undefined && isPlayerMatch(nextId)) {
           const inv = getInvestigator(state, nextId);
-          if (canChooseLoseSanityForAtlachNacha(inv)) {
+          const canLoseSanity = canChooseLoseSanityForAtlachNacha(inv);
+          if (canLoseSanity) {
             actions.push({
               action: {
                 type: 'resolve_atlach_nacha',
@@ -1057,19 +1110,23 @@ export function getLegalActions(
               summary: 'Pay 1 Sanity to prevent Atlach-Nacha from placing a Cultist on your space.',
             });
           }
-          actions.push({
-            action: {
-              type: 'resolve_atlach_nacha',
-              investigatorId: inv.id,
-              choice: 'place_cultist',
-            },
-            category: 'resolve_prompt',
-            actionCost: 0,
-            label: `${inv.displayName}: Place 1 Cultist at ${LOCATIONS[inv.locationId].name}`,
-            summary: canChooseLoseSanityForAtlachNacha(inv)
-              ? `Keep your Sanity and place 1 Cultist at ${LOCATIONS[inv.locationId].name}.`
-              : `Mandatory (Insane or 1 Sanity remaining): place 1 Cultist at ${LOCATIONS[inv.locationId].name}.`,
-          });
+          const blockedByWard =
+            state.gates[LOCATIONS[inv.locationId].town].warded && canLoseSanity;
+          if (!blockedByWard) {
+            actions.push({
+              action: {
+                type: 'resolve_atlach_nacha',
+                investigatorId: inv.id,
+                choice: 'place_cultist',
+              },
+              category: 'resolve_prompt',
+              actionCost: 0,
+              label: `${inv.displayName}: Place 1 Cultist at ${LOCATIONS[inv.locationId].name}`,
+              summary: canLoseSanity
+                ? `Keep your Sanity and place 1 Cultist at ${LOCATIONS[inv.locationId].name}.`
+                : `Mandatory (Insane or 1 Sanity remaining): place 1 Cultist at ${LOCATIONS[inv.locationId].name}.`,
+            });
+          }
         }
         return actions;
       }
@@ -1160,6 +1217,50 @@ export function getLegalActions(
           });
         }
         // Any eligible player may play Relics (non-actions-phase-only) or Sane Illusionist free trade
+        for (const inv of state.investigators) {
+          if (!isPlayerMatch(inv.id)) {
+            continue;
+          }
+          appendPlayRelicActionsForPlayer(state, inv, actions);
+          if (inv.id === 'illusionist') {
+            appendFreeIllusionistRelicTrades(state, inv, actions);
+          }
+        }
+        return actions;
+      }
+
+      case 'between_summoning_cards': {
+        if (isPlayerMatch(active.id)) {
+          actions.push({
+            action: { type: 'advance_summon' },
+            category: 'advance_phase',
+            actionCost: 0,
+            label: 'Draw Next Summoning Card',
+            summary: `Continue Summoning (${String(topPrompt.cardsRemainingToDraw)} card${topPrompt.cardsRemainingToDraw === 1 ? '' : 's'} remaining).`,
+          });
+        }
+        for (const inv of state.investigators) {
+          if (!isPlayerMatch(inv.id)) {
+            continue;
+          }
+          appendPlayRelicActionsForPlayer(state, inv, actions);
+          if (inv.id === 'illusionist') {
+            appendFreeIllusionistRelicTrades(state, inv, actions);
+          }
+        }
+        return actions;
+      }
+
+      case 'post_summoning_window': {
+        if (isPlayerMatch(active.id)) {
+          actions.push({
+            action: { type: 'advance_summon' },
+            category: 'advance_phase',
+            actionCost: 0,
+            label: 'End Turn',
+            summary: 'Finish the Summoning phase and pass the turn to the next investigator.',
+          });
+        }
         for (const inv of state.investigators) {
           if (!isPlayerMatch(inv.id)) {
             continue;
@@ -1507,16 +1608,14 @@ export function getLegalActions(
     }
   } else if (active.id === 'esotericist' && active.isInsane) {
     // Insane Lighthouse Keeper: move 1 or 2 distinct Cultists 1 step each (1 action)
-    const singleMoves: { readonly from: LocationId; readonly to: LocationId }[] = [];
+    const candidateEdges: { from: LocationId; to: LocationId }[] = [];
     for (const from of LOCATION_IDS) {
       if (state.locations[from].cultists < 1) {
         continue;
       }
       for (const to of getWalkOptions(from, 'one').map((w) => w.to)) {
-        if (
-          isLegalCultistDestination(state, from, to, state.locations[to].cultists) === null
-        ) {
-          singleMoves.push({ from, to });
+        candidateEdges.push({ from, to });
+        if (state.locations[to].cultists < MAX_CULTISTS_PER_LOCATION) {
           actions.push({
             action: { type: 'esotericist_insane_move_cultists', moves: [{ from, to }] },
             category: 'role_ability',
@@ -1528,22 +1627,30 @@ export function getLegalActions(
       }
     }
 
-    // Canonical 2-cultist pairs (unordered pairs i <= j)
+    // Canonical 2-cultist pairs (unordered pairs i <= j) using net-delta capacity check
     const MAX_PAIR_ACTIONS = 160;
     let pairCount = 0;
-    for (let i = 0; i < singleMoves.length && pairCount < MAX_PAIR_ACTIONS; i += 1) {
-      const m1 = singleMoves[i]!;
-      for (let j = i; j < singleMoves.length && pairCount < MAX_PAIR_ACTIONS; j += 1) {
-        const m2 = singleMoves[j]!;
+    for (let i = 0; i < candidateEdges.length && pairCount < MAX_PAIR_ACTIONS; i += 1) {
+      const m1 = candidateEdges[i]!;
+      for (let j = i; j < candidateEdges.length && pairCount < MAX_PAIR_ACTIONS; j += 1) {
+        const m2 = candidateEdges[j]!;
         if (m1.from === m2.from && state.locations[m1.from].cultists < 2) {
           continue;
         }
-        // Check sequential cap after m1 applied
-        const afterM1ToCount =
+        const netTo1 =
+          state.locations[m1.to].cultists +
+          1 +
+          (m2.to === m1.to ? 1 : 0) -
+          (m2.from === m1.to ? 1 : 0);
+        if (netTo1 > MAX_CULTISTS_PER_LOCATION) {
+          continue;
+        }
+        const netTo2 =
           state.locations[m2.to].cultists +
+          1 +
           (m1.to === m2.to ? 1 : 0) -
           (m1.from === m2.to ? 1 : 0);
-        if (isLegalCultistDestination(state, m2.from, m2.to, afterM1ToCount) !== null) {
+        if (netTo2 > MAX_CULTISTS_PER_LOCATION) {
           continue;
         }
         actions.push({

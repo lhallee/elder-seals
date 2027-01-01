@@ -39,7 +39,10 @@ import {
   getShoggothNextSteps,
   getTownLocations,
 } from './board';
-import { validateAction } from './actions';
+import {
+  hasAnyVoluntaryRelicOrFreeTradeWindowAction,
+  validateAction,
+} from './actions';
 import {
   areAllInvestigatorsInsane,
   canFreeTradeRelic,
@@ -404,13 +407,8 @@ function applySanityLoss(
   }));
 
   const active = getActiveInvestigator(cur);
-  if (
-    becameInsane &&
-    investigatorId === active.id &&
-    cur.turnPhase === 'actions' &&
-    cur.actionsRemaining > 0
-  ) {
-    cur = { ...cur, actionsRemaining: Math.max(0, cur.actionsRemaining - 1) };
+  if (becameInsane && investigatorId === active.id && cur.turnPhase === 'actions') {
+    cur = recomputeActiveActionsRemaining(cur);
   }
 
   cur = recordEvent(before, cur, events, {
@@ -1001,13 +999,18 @@ function resolveSingleSanityRoll(
       return applySanityLoss(cur, inv.id, 1, `Sanity Die (${faceLabel})`, events);
     case 'lose_2_sanity':
       return applySanityLoss(cur, inv.id, 2, `Sanity Die (${faceLabel})`, events);
-    case 'spawn_2_cultists':
+    case 'spawn_2_cultists': {
+      // Official FAQ (D4): Ambush (+2 Cultists) on a non-warded 3-Cultist space triggers 1 Awakening Ritual, not 2.
+      const alreadyAtCap =
+        !cur.gates[LOCATIONS[inv.locationId].town].warded &&
+        cur.locations[inv.locationId].cultists >= MAX_CULTISTS_PER_LOCATION;
       return pushContinuations(cur, {
         kind: 'place_cultists',
         locationId: inv.locationId,
-        countRemaining: 2,
+        countRemaining: alreadyAtCap ? 1 : 2,
         source: `Sanity Die Ambush (${inv.displayName})`,
       });
+    }
   }
 }
 
@@ -1028,15 +1031,19 @@ function drainContinuations(
   ) {
     const topPrompt = cur.pendingPromptQueue[0];
     if (topPrompt !== undefined) {
-      // During the between_dread_rising Relic/trade window, drain any inner
-      // continuations triggered by Relics/trades played inside the window
-      // (Sanity rolls, Cultist/Shoggoth cascades, Hand Limit checks), while
-      // stopping before the outer post_draw_finalize or dread_rising_step frames.
+      // Inside voluntary Relic/trade windows, drain inner continuations triggered by
+      // Relics/trades while stopping before the outer phase/card-sequence frames.
+      // Per Rulebook p. 7 (D7), check_hand_limit stays deferred until after Dread Rising #2.
       const nextFrame = cur.continuationStack[0]!;
       const canDrainInsideBetweenWindow =
-        topPrompt.kind === 'between_dread_rising' &&
-        nextFrame.kind !== 'post_draw_finalize' &&
-        nextFrame.kind !== 'dread_rising_step';
+        (topPrompt.kind === 'between_dread_rising' &&
+          nextFrame.kind !== 'post_draw_finalize' &&
+          nextFrame.kind !== 'dread_rising_step' &&
+          nextFrame.kind !== 'check_hand_limit') ||
+        (topPrompt.kind === 'between_summoning_cards' &&
+          nextFrame.kind !== 'resume_summoning_step' &&
+          nextFrame.kind !== 'finish_turn') ||
+        (topPrompt.kind === 'post_summoning_window' && nextFrame.kind !== 'finish_turn');
       if (!canDrainInsideBetweenWindow) {
         break;
       }
@@ -1436,6 +1443,39 @@ function drainContinuations(
           }
           frames.push({ kind: 'resume_summoning_step' });
           cur = pushContinuations(cur, ...frames);
+        } else if (prog.awaitingCardWindow === true) {
+          // Rulebook p. 8 (D1): offer Relic/free-trade window between resolved Summoning
+          // cards and after the last card before turn handoff, auto-skipping if none exist.
+          if (prog.cardsRemainingToDraw > 0) {
+            cur = {
+              ...cur,
+              summoningProgress: { ...prog, awaitingCardWindow: false },
+            };
+            cur = pushContinuations(cur, { kind: 'resume_summoning_step' });
+            if (hasAnyVoluntaryRelicOrFreeTradeWindowAction(cur)) {
+              cur = {
+                ...cur,
+                pendingPromptQueue: [
+                  {
+                    kind: 'between_summoning_cards',
+                    cardsRemainingToDraw: prog.cardsRemainingToDraw,
+                  },
+                  ...cur.pendingPromptQueue,
+                ],
+              };
+            }
+          } else {
+            cur = { ...cur, summoningProgress: null };
+            if (hasAnyVoluntaryRelicOrFreeTradeWindowAction(cur)) {
+              cur = {
+                ...cur,
+                pendingPromptQueue: [
+                  { kind: 'post_summoning_window' },
+                  ...cur.pendingPromptQueue,
+                ],
+              };
+            }
+          }
         } else if (prog.cardsRemainingToDraw > 0) {
           // Empty Summoning Deck Mid-Step: reshuffle discard EXCLUDING cards revealed this step
           if (cur.summoningDeck.length === 0) {
@@ -1472,6 +1512,7 @@ function drainContinuations(
               cardsRemainingToDraw: prog.cardsRemainingToDraw - 1,
               revealedThisStep: [...prog.revealedThisStep, locId],
               pendingShoggothMoves: prog.pendingShoggothMoves + (hasMoveIcon ? 1 : 0),
+              awaitingCardWindow: true,
             },
           };
           cur = recordEvent(beforeCard, cur, events, {
@@ -1502,6 +1543,22 @@ function drainContinuations(
           );
         } else {
           cur = { ...cur, summoningProgress: null };
+        }
+        break;
+      }
+
+      case 'resume_atlach_nacha': {
+        if (top!.pendingInvestigatorIds.length > 0) {
+          cur = {
+            ...cur,
+            pendingPromptQueue: [
+              {
+                kind: 'atlach_nacha_choice',
+                pendingInvestigatorIds: top!.pendingInvestigatorIds,
+              },
+              ...cur.pendingPromptQueue,
+            ],
+          };
         }
         break;
       }
@@ -1550,6 +1607,8 @@ function drainContinuations(
           activePlayerIndex: nextPlayerIndex,
           turnPhase: 'actions',
           actionsRemaining: getInvestigatorMaxActions(nextActive),
+          actionsTakenThisTurn: 0,
+          bonusActionsThisTurn: 0,
           investigators: resetInvestigators,
           activeRelicEffects: {
             ...cur.activeRelicEffects,
@@ -1837,6 +1896,8 @@ export function createGame(config: SetupConfig): EngineStepResult {
     activePlayerIndex: 0,
     turnPhase: 'actions',
     actionsRemaining: getInvestigatorMaxActions(investigators[0]!),
+    actionsTakenThisTurn: 0,
+    bonusActionsThisTurn: 0,
     locations,
     gates,
     investigators,
@@ -1908,10 +1969,39 @@ export function createInitialState(config: SetupConfig): GameState {
 // Primary Reducer (`applyAction`)
 // ---------------------------------------------------------------------------
 
+function recomputeActiveActionsRemaining(state: GameState): GameState {
+  if (state.turnPhase !== 'actions') {
+    return state;
+  }
+  const active = getActiveInvestigator(state);
+  const remaining = Math.max(
+    0,
+    getInvestigatorMaxActions(active) + state.bonusActionsThisTurn - state.actionsTakenThisTurn,
+  );
+  if (remaining === state.actionsRemaining) {
+    return state;
+  }
+  return { ...state, actionsRemaining: remaining };
+}
+
+function spendActions(state: GameState, cost: number): GameState {
+  const nextTaken = state.actionsTakenThisTurn + cost;
+  const active = getActiveInvestigator(state);
+  const nextRemaining = Math.max(
+    0,
+    getInvestigatorMaxActions(active) + state.bonusActionsThisTurn - nextTaken,
+  );
+  return {
+    ...state,
+    actionsTakenThisTurn: nextTaken,
+    actionsRemaining: nextRemaining,
+  };
+}
+
 /**
  * Normalize a `GameState` (including legacy pre-V2 JSON saves) so strictly
- * public table-history memory fields always have valid defaults (`[]`, `0`, `[]`).
- * Returns `state` unchanged by reference when already normalized.
+ * public table-history memory and turn-action accounting fields always have
+ * valid defaults. Returns `state` unchanged by reference when already normalized.
  */
 export function normalizeGameState(state: GameState): GameState {
   const raw = state as Partial<GameState>;
@@ -1921,8 +2011,51 @@ export function normalizeGameState(state: GameState): GameState {
     Number.isInteger(raw.totalPlayerDeckDraws) &&
     raw.totalPlayerDeckDraws >= 0;
   const hasDreadIndices = Array.isArray(raw.dreadRisingDrawIndices);
+  const hasActionsTaken =
+    typeof raw.actionsTakenThisTurn === 'number' &&
+    Number.isInteger(raw.actionsTakenThisTurn) &&
+    raw.actionsTakenThisTurn >= 0;
+  const hasBonusActions =
+    typeof raw.bonusActionsThisTurn === 'number' &&
+    Number.isInteger(raw.bonusActionsThisTurn) &&
+    raw.bonusActionsThisTurn >= 0;
 
-  if (hasKnownTopDeck && hasTotalDraws && hasDreadIndices) {
+  const active = state.investigators[state.activePlayerIndex];
+  const maxActions = active ? getInvestigatorMaxActions(active) : 4;
+  let actionsTaken = hasActionsTaken
+    ? raw.actionsTakenThisTurn!
+    : state.turnPhase === 'actions'
+      ? Math.max(0, maxActions - state.actionsRemaining)
+      : 0;
+  let bonusActions = hasBonusActions
+    ? raw.bonusActionsThisTurn!
+    : state.turnPhase === 'actions'
+      ? Math.max(0, state.actionsRemaining - maxActions)
+      : 0;
+
+  // Keep manually-patched test states consistent when external code modifies
+  // actionsRemaining or isInsane directly without updating actionsTakenThisTurn.
+  let syncedBudget = false;
+  if (state.turnPhase === 'actions' && active !== undefined) {
+    const computed = Math.max(0, maxActions + bonusActions - actionsTaken);
+    if (computed !== state.actionsRemaining) {
+      syncedBudget = true;
+      if (state.actionsRemaining <= maxActions + bonusActions) {
+        actionsTaken = maxActions + bonusActions - state.actionsRemaining;
+      } else {
+        bonusActions = state.actionsRemaining + actionsTaken - maxActions;
+      }
+    }
+  }
+
+  if (
+    hasKnownTopDeck &&
+    hasTotalDraws &&
+    hasDreadIndices &&
+    hasActionsTaken &&
+    hasBonusActions &&
+    !syncedBudget
+  ) {
     return state;
   }
 
@@ -1931,6 +2064,8 @@ export function normalizeGameState(state: GameState): GameState {
     knownTopDeck: hasKnownTopDeck ? raw.knownTopDeck! : [],
     totalPlayerDeckDraws: hasTotalDraws ? raw.totalPlayerDeckDraws! : 0,
     dreadRisingDrawIndices: hasDreadIndices ? raw.dreadRisingDrawIndices! : [],
+    actionsTakenThisTurn: actionsTaken,
+    bonusActionsThisTurn: bonusActions,
   };
 }
 
@@ -1957,7 +2092,7 @@ export function applyAction(state: GameState, action: GameAction): EngineStepRes
       const route: LocationId[] =
         action.via !== undefined ? [prevLoc, action.via, action.to] : [prevLoc, action.to];
       cur = updateInvestigator(
-        { ...cur, actionsRemaining: cur.actionsRemaining - 1 },
+        spendActions(cur, 1),
         active.id,
         (inv) => ({
           ...inv,
@@ -1989,8 +2124,7 @@ export function applyAction(state: GameState, action: GameAction): EngineStepRes
       const before = createBoardSnapshot(cur);
       cur = updateInvestigator(
         {
-          ...cur,
-          actionsRemaining: cur.actionsRemaining - 1,
+          ...spendActions(cur, 1),
           playerDiscard: [...cur.playerDiscard, card],
         },
         active.id,
@@ -2020,7 +2154,7 @@ export function applyAction(state: GameState, action: GameAction): EngineStepRes
       const prevLoc = active.locationId;
       const before = createBoardSnapshot(cur);
       cur = updateInvestigator(
-        { ...cur, actionsRemaining: cur.actionsRemaining - 1 },
+        spendActions(cur, 1),
         active.id,
         (inv) => ({
           ...inv,
@@ -2047,7 +2181,7 @@ export function applyAction(state: GameState, action: GameAction): EngineStepRes
       const prevLoc = active.locationId;
       const before = createBoardSnapshot(cur);
       cur = updateInvestigator(
-        { ...cur, actionsRemaining: cur.actionsRemaining - 1 },
+        spendActions(cur, 1),
         active.id,
         (inv) => ({
           ...inv,
@@ -2078,8 +2212,7 @@ export function applyAction(state: GameState, action: GameAction): EngineStepRes
       const before = createBoardSnapshot(cur);
       cur = updateLocation(
         {
-          ...cur,
-          actionsRemaining: cur.actionsRemaining - 1,
+          ...spendActions(cur, 1),
           cultistSupply: cur.cultistSupply + removed,
         },
         locId,
@@ -2110,8 +2243,7 @@ export function applyAction(state: GameState, action: GameAction): EngineStepRes
       const before = createBoardSnapshot(cur);
       cur = updateLocation(
         {
-          ...cur,
-          actionsRemaining: cur.actionsRemaining - cost,
+          ...spendActions(cur, cost),
           shoggothSupply: cur.shoggothSupply + 1,
         },
         locId,
@@ -2173,7 +2305,7 @@ export function applyAction(state: GameState, action: GameAction): EngineStepRes
           ? 2
           : 1;
       const before = createBoardSnapshot(cur);
-      cur = { ...cur, actionsRemaining: cur.actionsRemaining - cost };
+      cur = spendActions(cur, cost);
       cur = updateInvestigator(cur, active.id, (inv) => ({
         ...inv,
         hand: inv.hand.filter((c) => c.uid !== card.uid),
@@ -2205,7 +2337,7 @@ export function applyAction(state: GameState, action: GameAction): EngineStepRes
           ? 2
           : 1;
       const before = createBoardSnapshot(cur);
-      cur = { ...cur, actionsRemaining: cur.actionsRemaining - cost };
+      cur = spendActions(cur, cost);
       cur = updateInvestigator(cur, source.id, (inv) => ({
         ...inv,
         hand: inv.hand.filter((c) => c.uid !== card.uid),
@@ -2235,7 +2367,7 @@ export function applyAction(state: GameState, action: GameAction): EngineStepRes
       const isFree = canFreeTradeRelic(actor);
       const before = createBoardSnapshot(cur);
       if (!isFree) {
-        cur = { ...cur, actionsRemaining: cur.actionsRemaining - 1 };
+        cur = spendActions(cur, 1);
       }
       cur = updateInvestigator(cur, actor.id, (inv) => ({
         ...inv,
@@ -2267,7 +2399,7 @@ export function applyAction(state: GameState, action: GameAction): EngineStepRes
       const isFree = canFreeTradeRelic(actor);
       const before = createBoardSnapshot(cur);
       if (!isFree) {
-        cur = { ...cur, actionsRemaining: cur.actionsRemaining - 1 };
+        cur = spendActions(cur, 1);
       }
       cur = updateInvestigator(cur, giver.id, (inv) => ({
         ...inv,
@@ -2301,8 +2433,7 @@ export function applyAction(state: GameState, action: GameAction): EngineStepRes
 
       cur = updateInvestigator(
         {
-          ...cur,
-          actionsRemaining: cur.actionsRemaining - 1,
+          ...spendActions(cur, 1),
           playerDiscard: [...cur.playerDiscard, ...discardedCards],
           gates: {
             ...cur.gates,
@@ -2403,7 +2534,7 @@ export function applyAction(state: GameState, action: GameAction): EngineStepRes
       const before = createBoardSnapshot(cur);
       const route: LocationId[] =
         action.via !== undefined ? [action.from, action.via, action.to] : [action.from, action.to];
-      cur = { ...cur, actionsRemaining: cur.actionsRemaining - 1 };
+      cur = spendActions(cur, 1);
       cur = updateLocation(cur, action.from, {
         cultists: cur.locations[action.from].cultists - 1,
       });
@@ -2425,7 +2556,7 @@ export function applyAction(state: GameState, action: GameAction): EngineStepRes
 
     case 'esotericist_move_shoggoth': {
       const before = createBoardSnapshot(cur);
-      cur = { ...cur, actionsRemaining: cur.actionsRemaining - 2 };
+      cur = spendActions(cur, 2);
       cur = updateLocation(cur, action.from, {
         shoggoths: cur.locations[action.from].shoggoths - 1,
       });
@@ -2458,29 +2589,44 @@ export function applyAction(state: GameState, action: GameAction): EngineStepRes
     }
 
     case 'esotericist_insane_move_cultists': {
-      for (let i = 0; i < action.moves.length; i += 1) {
-        const move = action.moves[i]!;
-        const before = createBoardSnapshot(cur);
-        if (i === 0) {
-          cur = { ...cur, actionsRemaining: cur.actionsRemaining - 1 };
-        }
-        cur = updateLocation(cur, move.from, {
-          cultists: cur.locations[move.from].cultists - 1,
-        });
-        cur = updateLocation(cur, move.to, {
-          cultists: cur.locations[move.to].cultists + 1,
-        });
-        cur = recordEvent(before, cur, events, {
-          kind: 'cultist_moved',
-          severity: 'info',
-          title: `Cultist Shifted to ${LOCATIONS[move.to].name}`,
-          narrative: `Insane ${active.displayName} shifts 1 Cultist from ${LOCATIONS[move.from].name} to ${LOCATIONS[move.to].name}.`,
-          actorId: active.id,
-          affectedLocations: [move.from, move.to],
-          affectedRoute: [move.from, move.to],
-          affectedInvestigators: [active.id],
-        });
+      // Apply net deltas atomically when a chain/swap touches a 3-Cultist space
+      // so intermediate snapshots never temporarily exceed 3 Cultists.
+      const before = createBoardSnapshot(cur);
+      cur = spendActions(cur, 1);
+      const deltas = new Map<LocationId, number>();
+      for (const move of action.moves) {
+        deltas.set(move.from, (deltas.get(move.from) ?? 0) - 1);
+        deltas.set(move.to, (deltas.get(move.to) ?? 0) + 1);
       }
+      for (const [locId, delta] of deltas.entries()) {
+        if (delta !== 0) {
+          cur = updateLocation(cur, locId, {
+            cultists: cur.locations[locId].cultists + delta,
+          });
+        }
+      }
+      const affectedLocs = Array.from(
+        new Set(action.moves.flatMap((m) => [m.from, m.to])),
+      );
+      const lastMove = action.moves[action.moves.length - 1]!;
+      cur = recordEvent(before, cur, events, {
+        kind: 'cultist_moved',
+        severity: 'info',
+        title:
+          action.moves.length === 1
+            ? `Cultist Shifted to ${LOCATIONS[lastMove.to].name}`
+            : `2 Cultists Shifted`,
+        narrative: action.moves
+          .map(
+            (m) =>
+              `Insane ${active.displayName} shifts 1 Cultist from ${LOCATIONS[m.from].name} to ${LOCATIONS[m.to].name}.`,
+          )
+          .join(' '),
+        actorId: active.id,
+        affectedLocations: affectedLocs,
+        affectedRoute: [action.moves[0]!.from, action.moves[0]!.to],
+        affectedInvestigators: [active.id],
+      });
       return { state: cur, events };
     }
 
@@ -2547,12 +2693,13 @@ export function applyAction(state: GameState, action: GameAction): EngineStepRes
         action.payload.relicId === 'scrimshaw_idol' &&
         cur.turnPhase === 'actions' &&
         action.payload.mode !== 'noop';
+      const nextBonus = grantsScrimshawActions
+        ? cur.bonusActionsThisTurn + 3
+        : cur.bonusActionsThisTurn;
       cur = updateInvestigator(
         {
           ...cur,
-          actionsRemaining: grantsScrimshawActions
-            ? cur.actionsRemaining + 3
-            : cur.actionsRemaining,
+          bonusActionsThisTurn: nextBonus,
           removedRelics: [...cur.removedRelics, relicCard.relicId],
         },
         actor.id,
@@ -2563,6 +2710,9 @@ export function applyAction(state: GameState, action: GameAction): EngineStepRes
             inv.id === active.id ? true : inv.playedRelicThisTurn,
         }),
       );
+      if (grantsScrimshawActions) {
+        cur = recomputeActiveActionsRemaining(cur);
+      }
       cur = recordEvent(beforePlay, cur, events, {
         kind: 'relic_played',
         severity: 'info',
@@ -2829,9 +2979,11 @@ export function applyAction(state: GameState, action: GameAction): EngineStepRes
               sanity: newSanity,
               isInsane: false,
             }));
+            const prevRem = cur.actionsRemaining;
             if (wasInsane && targetId === active.id && cur.turnPhase === 'actions') {
-              cur = { ...cur, actionsRemaining: cur.actionsRemaining + 1 };
+              cur = recomputeActiveActionsRemaining(cur);
             }
+            const gainedAction = cur.actionsRemaining > prevRem;
             cur = recordEvent(beforeHeal, cur, events, {
               kind: wasInsane ? 'investigator_cured' : 'sanity_changed',
               severity: 'triumph',
@@ -2839,7 +2991,7 @@ export function applyAction(state: GameState, action: GameAction): EngineStepRes
                 ? `${targetInv.displayName} Cured of Insanity!`
                 : `${targetInv.displayName} Restores Sanity`,
               narrative: wasInsane
-                ? `${relicDef.name} restores ${targetInv.displayName} to Sanity (${String(newSanity)}/${String(targetInv.maxSanity)})${targetId === active.id && cur.turnPhase === 'actions' ? ' and grants +1 action!' : '.'}`
+                ? `${relicDef.name} restores ${targetInv.displayName} to Sanity (${String(newSanity)}/${String(targetInv.maxSanity)})${gainedAction ? ' and grants +1 action!' : '.'}`
                 : `${targetInv.displayName} recovers Sanity (${String(targetInv.sanity)} → ${String(newSanity)}).`,
               actorId: actor.id,
               affectedLocations: [targetInv.locationId],
@@ -3038,6 +3190,16 @@ export function applyAction(state: GameState, action: GameAction): EngineStepRes
     }
 
     case 'advance_summon': {
+      const topPrompt = cur.pendingPromptQueue[0];
+      if (
+        topPrompt?.kind === 'between_summoning_cards' ||
+        topPrompt?.kind === 'post_summoning_window'
+      ) {
+        cur = { ...cur, pendingPromptQueue: cur.pendingPromptQueue.slice(1) };
+        cur = drainContinuations(cur, events);
+        return { state: cur, events };
+      }
+
       if (cur.activeRelicEffects.skipNextSummoningStep) {
         const beforeSkip = createBoardSnapshot(cur);
         cur = {
@@ -3069,6 +3231,7 @@ export function applyAction(state: GameState, action: GameAction): EngineStepRes
           cardsRemainingToDraw: lockedRate,
           revealedThisStep: [],
           pendingShoggothMoves: 0,
+          awaitingCardWindow: false,
         },
       };
       cur = pushContinuations(
@@ -3189,7 +3352,6 @@ export function applyAction(state: GameState, action: GameAction): EngineStepRes
         {
           ...cur,
           pendingPromptQueue: cur.pendingPromptQueue.slice(1),
-          actionsRemaining: cur.actionsRemaining + 1,
         },
         inv.id,
         (i) => ({
@@ -3200,6 +3362,9 @@ export function applyAction(state: GameState, action: GameAction): EngineStepRes
           defeatedCultistAtLocationThisTurn: null,
         }),
       );
+      if (inv.id === active.id && cur.turnPhase === 'actions') {
+        cur = recomputeActiveActionsRemaining(cur);
+      }
       cur = recordEvent(before, cur, events, {
         kind: 'investigator_cured',
         severity: 'triumph',
@@ -3228,41 +3393,33 @@ export function applyAction(state: GameState, action: GameAction): EngineStepRes
         throw new Error('Expected atlach_nacha_choice prompt.');
       }
       const restIds = prompt.pendingInvestigatorIds.slice(1);
-      const outerPrompts: PendingInteraction[] = [
-        ...(restIds.length > 0
-          ? [{ kind: 'atlach_nacha_choice' as const, pendingInvestigatorIds: restIds }]
-          : []),
-        ...cur.pendingPromptQueue.slice(1),
-      ];
+      cur = { ...cur, pendingPromptQueue: cur.pendingPromptQueue.slice(1) };
+
+      // Push remaining Atlach-Nacha investigators onto continuationStack BELOW any inner
+      // Old One (e.g. Hastur + shoggoth_tie_break) or hand-limit frames so inner effects
+      // finish completely before the next investigator chooses (Rulebook p. 8).
+      if (restIds.length > 0) {
+        cur = pushContinuations(cur, {
+          kind: 'resume_atlach_nacha',
+          pendingInvestigatorIds: restIds,
+        });
+      }
 
       if (action.choice === 'lose_sanity') {
-        cur = { ...cur, pendingPromptQueue: outerPrompts };
         cur = applySanityLoss(cur, action.investigatorId, 1, 'Atlach-Nacha', events);
         cur = drainContinuations(cur, events);
         return { state: cur, events };
       }
 
-      // Keep outer continuationStack intact so syncOuterShoggothWaves sees outer
-      // shoggoth_move_wave frames if a nested Hastur awakens; stop inner drain at outerDepth.
-      const outerDepth = cur.continuationStack.length;
       const inv = getInvestigator(cur, action.investigatorId);
       const forcedCultist = !canChooseLoseSanityForAtlachNacha(inv);
-      cur = { ...cur, pendingPromptQueue: [] };
       cur = pushContinuations(cur, {
         kind: 'place_cultists',
         locationId: inv.locationId,
         countRemaining: 1,
         source: `Atlach-Nacha (${inv.displayName}${forcedCultist ? ', forced' : ''})`,
       });
-      cur = drainContinuations(cur, events, outerDepth);
-
-      if (cur.outcome.status === 'ongoing') {
-        cur = {
-          ...cur,
-          pendingPromptQueue: [...cur.pendingPromptQueue, ...outerPrompts],
-        };
-        cur = drainContinuations(cur, events);
-      }
+      cur = drainContinuations(cur, events);
       return { state: cur, events };
     }
 

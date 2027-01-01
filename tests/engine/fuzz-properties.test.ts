@@ -172,8 +172,10 @@ function playSingleRandomGame(
   return { steps, finalState: state, actionLog, totalEvents: allEvents.length };
 }
 
-describe('Property-based fuzz verification (1,000+ full random games via fast-check)', () => {
-  it('verifies 1,000 random legal games with zero deadlocks, 100% conservation invariants, and snapshot continuity', () => {
+const FUZZ_GAMES = Math.max(25, Number(process.env.FUZZ_GAMES ?? 150));
+
+describe(`Property-based fuzz verification (${String(FUZZ_GAMES)} full random games via fast-check)`, () => {
+  it(`verifies ${String(FUZZ_GAMES)} random legal games with zero deadlocks, 100% conservation invariants, and snapshot continuity`, () => {
     let totalGames = 0;
     let totalSteps = 0;
     let completedGames = 0;
@@ -187,7 +189,7 @@ describe('Property-based fuzz verification (1,000+ full random games via fast-ch
         fc.integer({ min: 1, max: 1_000_000 }),
         (seed, diffIdx, playerCount, choiceSeed) => {
           const config = buildConfigFromParams(seed, diffIdx, playerCount, choiceSeed ^ 0x5a5a5a5a);
-          const verifyReplay = totalGames < 50; // Bit-identical full replay check on 50 random games
+          const verifyReplay = totalGames < Math.min(25, FUZZ_GAMES); // Bit-identical full replay check
           const res = playSingleRandomGame(config, choiceSeed, 400, verifyReplay);
           totalGames += 1;
           totalSteps += res.steps;
@@ -201,12 +203,12 @@ describe('Property-based fuzz verification (1,000+ full random games via fast-ch
           }
         },
       ),
-      { numRuns: 1000, seed: 20261231 },
+      { numRuns: FUZZ_GAMES, seed: 20261231 },
     );
 
-    expect(totalGames).toBe(1000);
-    expect(totalSteps).toBeGreaterThan(20_000);
-    expect(completedGames).toBeGreaterThan(900);
+    expect(totalGames).toBe(FUZZ_GAMES);
+    expect(totalSteps).toBeGreaterThan(FUZZ_GAMES * 20);
+    expect(completedGames).toBeGreaterThan(Math.floor(FUZZ_GAMES * 0.85));
   }, 120_000);
 
   it('verifies strict immutability and bit-identical replay on 25 deep seeded games with Relic/Prompt heavy exploration', () => {

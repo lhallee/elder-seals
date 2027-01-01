@@ -560,8 +560,8 @@ export const BOARD_ADJACENCY: Readonly<Record<LocationId, readonly LocationId[]>
   buildAdjacency();
 
 export const BOARD_TOPOLOGY: BoardTopology = {
-  width: 1000,
-  height: 700,
+  width: 1360,
+  height: 680,
   towns: TOWNS,
   locations: LOCATIONS,
   edges: BOARD_EDGES,

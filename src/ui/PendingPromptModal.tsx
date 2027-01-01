@@ -24,7 +24,7 @@ export interface PendingPromptProps {
 }
 
 /** Prompts answered on the board or in one click stay in a banner, so the map remains in view. */
-const BANNER_KINDS: readonly PendingInteraction['kind'][] = ['shoggoth_tie_break', 'insane_seal_sanctuary', 'atlach_nacha_choice', 'between_dread_rising'];
+const BANNER_KINDS: readonly PendingInteraction['kind'][] = ['shoggoth_tie_break', 'insane_seal_sanctuary', 'atlach_nacha_choice', 'between_dread_rising', 'between_summoning_cards', 'post_summoning_window'];
 export const isBannerPrompt = (prompt: PendingInteraction, isMine: boolean): boolean => !isMine || BANNER_KINDS.includes(prompt.kind);
 
 export const PROMPT_TITLE: Readonly<Record<PendingInteraction['kind'], string>> = {
@@ -36,6 +36,8 @@ export const PROMPT_TITLE: Readonly<Record<PendingInteraction['kind'], string>> 
   tsathoggua_discard: 'Tsathoggua Demands Tribute',
   bowdoin_folio_order: 'The Bowdoin Folio Lies Open',
   between_dread_rising: 'Another Dread Rising Looms',
+  between_summoning_cards: 'Between Summoning Cards',
+  post_summoning_window: 'End of Summoning Phase',
   insane_illusionist_must_play_relic: 'The Curios Will Not Be Still',
 };
 
@@ -93,6 +95,16 @@ export function promptBrief({ state, prompt, legal, isMine, ownerName, watching 
       return {
         art: <DreadEyeSvg size={48} />, title, text: `${prompt.remainingDreadRisingCount === 1 ? 'One more card' : `${prompt.remainingDreadRisingCount} more cards`} must resolve. ${relics ? 'A glowing Relic may be played first.' : 'No Relic can be played now.'}`,
         choices: actionsOf(legal, 'continue_after_dread_rising').map((a) => ({ key: a.type, label: 'Resolve Next Dread Rising', run: answer(a) })),
+      };
+    case 'between_summoning_cards':
+      return {
+        art: <DreadEyeSvg size={48} />, title, text: `${prompt.cardsRemainingToDraw === 1 ? 'One Summoning card remains.' : `${prompt.cardsRemainingToDraw} Summoning cards remain.`} ${relics ? 'Any investigator may play a Relic first.' : 'Continue when ready.'}`,
+        choices: actionsOf(legal, 'advance_summon').map((a) => ({ key: a.type, label: 'Draw Next Card', run: answer(a) })),
+      };
+    case 'post_summoning_window':
+      return {
+        art: <DreadEyeSvg size={48} />, title, text: `Summoning cards finished. ${relics ? 'Play a Relic before turn handoff, or end the turn.' : 'Ready to pass the turn.'}`,
+        choices: actionsOf(legal, 'advance_summon').map((a) => ({ key: a.type, label: 'End Turn', run: answer(a) })),
       };
     default:
       return null;
@@ -235,6 +247,18 @@ export function PendingPromptModal({ state, prompt, legal, isMine, ownerName, wa
       return (
         <Banner art={<DreadEyeSvg size={74} />} title={PROMPT_TITLE.between_dread_rising} text={<>The coast draws one breath. {prompt.remainingDreadRisingCount === 1 ? 'One more card' : `${prompt.remainingDreadRisingCount} more cards`} must resolve. {playable.size > 0 ? 'Any investigator may play a glowing Relic first.' : 'No Relic can be played now.'}</>}>
           {actionsOf(legal, 'continue_after_dread_rising').map((a) => <button key={a.type} type="button" className="gilt-btn h-[48px] px-6 font-display text-[16px] font-bold" onClick={() => onAct(a)}>Resolve Next Dread Rising</button>)}
+        </Banner>
+      );
+    case 'between_summoning_cards':
+      return (
+        <Banner art={<DreadEyeSvg size={74} />} title={PROMPT_TITLE.between_summoning_cards} text={<>{prompt.cardsRemainingToDraw === 1 ? 'One Summoning card remains.' : `${prompt.cardsRemainingToDraw} Summoning cards remain.`} {playable.size > 0 ? 'Any eligible investigator may play a glowing Relic or trade before the next card.' : 'Ready for the next Summoning card.'}</>}>
+          {actionsOf(legal, 'advance_summon').map((a) => <button key={a.type} type="button" className="gilt-btn h-[48px] px-6 font-display text-[16px] font-bold" onClick={() => onAct(a)}>Draw Next Summoning Card</button>)}
+        </Banner>
+      );
+    case 'post_summoning_window':
+      return (
+        <Banner art={<DreadEyeSvg size={74} />} title={PROMPT_TITLE.post_summoning_window} text={<>Summoning resolved. {playable.size > 0 ? 'Any eligible investigator may play a glowing Relic before the turn passes.' : 'Ready to pass the turn.'}</>}>
+          {actionsOf(legal, 'advance_summon').map((a) => <button key={a.type} type="button" className="gilt-btn h-[48px] px-6 font-display text-[16px] font-bold" onClick={() => onAct(a)}>End Turn</button>)}
         </Banner>
       );
     case 'insane_illusionist_must_play_relic': {

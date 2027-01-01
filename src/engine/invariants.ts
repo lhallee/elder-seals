@@ -52,6 +52,21 @@ export function assertInvariants(state: GameState): void {
     Number.isInteger(state.actionsRemaining) && state.actionsRemaining >= 0,
     `actionsRemaining must be >= 0, got ${String(state.actionsRemaining)}`,
   );
+  const rawActionBookkeeping = state as Partial<GameState>;
+  if (rawActionBookkeeping.actionsTakenThisTurn !== undefined) {
+    assert(
+      Number.isInteger(rawActionBookkeeping.actionsTakenThisTurn) &&
+        rawActionBookkeeping.actionsTakenThisTurn >= 0,
+      `actionsTakenThisTurn must be a non-negative integer, got ${String(rawActionBookkeeping.actionsTakenThisTurn)}`,
+    );
+  }
+  if (rawActionBookkeeping.bonusActionsThisTurn !== undefined) {
+    assert(
+      Number.isInteger(rawActionBookkeeping.bonusActionsThisTurn) &&
+        rawActionBookkeeping.bonusActionsThisTurn >= 0,
+      `bonusActionsThisTurn must be a non-negative integer, got ${String(rawActionBookkeeping.bonusActionsThisTurn)}`,
+    );
+  }
 
   // 1. Cultist & Shoggoth conservation
   let cultistsOnBoard = 0;

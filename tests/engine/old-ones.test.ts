@@ -46,9 +46,11 @@ describe('All 12 Great Old Ones — Instant, Permanent, and Nested Chains', () =
     const s1 = applyAction(state, { type: 'advance_summon' });
     assertInvariants(s1.state);
     expect(s1.state.azathothRemovedCultists).toBe(3);
-    expect(s1.state.cultistSupply).toBe(26 - 3 - 1 - 3); // 3 on union_station, 1 on observatory_hill, 3 Azathoth
+    // Card 1 awakened Azathoth; since investigator holds Sigil of Leng, the inter-Summoning window opens BEFORE Card 2!
+    expect(s1.state.pendingPromptQueue[0]?.kind).toBe('between_summoning_cards');
+    expect(s1.state.cultistSupply).toBe(26 - 3 - 3); // 3 on union_station, 3 removed by Azathoth
 
-    // Cancel Azathoth with Sigil of Leng -> 3 Cultists return to supply!
+    // Cancel Azathoth with Sigil of Leng RIGHT between Card 1 and Card 2 -> 3 Cultists return to supply!
     const preCancel = { ...s1.state, rngState: findRngStateForDieSequence(['blank']) };
     const s2 = applyAction(preCancel, {
       type: 'play_relic',
@@ -59,6 +61,11 @@ describe('All 12 Great Old Ones — Instant, Permanent, and Nested Chains', () =
     assertInvariants(s2.state);
     expect(s2.state.azathothRemovedCultists).toBe(0);
     expect(s2.state.cultistSupply).toBe(preCancel.cultistSupply + 3);
+    // Resume Card 2 (observatory_hill) now that Azathoth is canceled
+    const s3 = applyAction(s2.state, { type: 'advance_summon' });
+    assertInvariants(s3.state);
+    expect(s3.state.locations.observatory_hill.cultists).toBe(1);
+    expect(s3.state.cultistSupply).toBe(26 - 3 - 1);
 
     // Azathoth revealed when only 2 Cultists remain in supply -> immediate defeat!
     let lowSupply = makeCleanGame(['investigator', 'physician']);
@@ -111,6 +118,13 @@ describe('All 12 Great Old Ones — Instant, Permanent, and Nested Chains', () =
       isInsane: true,
     }); // MUST place cultist!
     state = setBoardMonsters(state, { union_station: 3 }, {});
+    state = arrangeCards(state, {
+      hands: {
+        investigator: [isClueOf('portland')],
+        physician: [isClueOf('bangor')],
+        slayer: [isClueOf('eastport')],
+      },
+    });
     state = arrangeSummoningDeck(state, { top: ['union_station', 'munjoy_wharf'] });
     assertInvariants(state);
 
@@ -466,6 +480,13 @@ describe('All 12 Great Old Ones — Instant, Permanent, and Nested Chains', () =
     );
     state = { ...state, turnPhase: 'summon', actionsRemaining: 0 };
     state = setBoardMonsters(state, { union_station: 3 }, {});
+    state = arrangeCards(state, {
+      hands: {
+        investigator: [isClueOf('portland'), isClueOf('portland')],
+        physician: [isClueOf('bangor'), isClueOf('bangor')],
+        slayer: [isClueOf('eastport'), isClueOf('eastport')],
+      },
+    });
     state = arrangeSummoningDeck(state, { top: ['union_station', 'munjoy_wharf'] });
     assertInvariants(state);
 

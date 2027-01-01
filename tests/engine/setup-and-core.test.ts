@@ -456,6 +456,12 @@ describe('Shoggoth BFS, Tie-Breaking, Summoning Rate Locking & Mid-Step Reshuffl
     );
     state = { ...state, turnPhase: 'summon', actionsRemaining: 0 };
     state = setBoardMonsters(state, { union_station: 3 }, {});
+    state = arrangeCards(state, {
+      hands: {
+        investigator: [isClueOf('portland')],
+        physician: [isClueOf('bangor')],
+      },
+    });
     state = arrangeSummoningDeck(state, {
       top: ['union_station', 'observatory_hill', 'old_port_precinct'],
     });
@@ -480,6 +486,12 @@ describe('Shoggoth BFS, Tie-Breaking, Summoning Rate Locking & Mid-Step Reshuffl
     );
     state = { ...state, turnPhase: 'summon', actionsRemaining: 0 };
     state = setBoardMonsters(state, {}, {});
+    state = arrangeCards(state, {
+      hands: {
+        investigator: [isClueOf('portland')],
+        physician: [isClueOf('bangor')],
+      },
+    });
     // Only 1 card left in summoningDeck ('union_station'); 23 cards in summoningDiscard
     state = arrangeSummoningDeck(state, { top: ['union_station'], deckCount: 1 });
     assertInvariants(state);
@@ -618,7 +630,7 @@ describe('Dread Rising (Evil Stirs) 4-step sequence & Double Dread Rising Relic 
     expect(s4.state.turnPhase).toBe('summon');
   });
 
-  it('enforces Hand Limit immediately if a Sane Illusionist free trade exceeds 7 cards during between_dread_rising', () => {
+  it('defers Hand Limit if a Sane Illusionist free trade exceeds 7 cards during between_dread_rising until after Dread Rising #2 resolves', () => {
     let state = makeCleanGame(['illusionist', 'physician']);
     state = withOldOneTrack(
       state,
@@ -629,7 +641,7 @@ describe('Dread Rising (Evil Stirs) 4-step sequence & Double Dread Rising Relic 
       ...state,
       turnPhase: 'draw',
       actionsRemaining: 0,
-      rngState: findRngStateForDieSequence(['blank']),
+      rngState: findRngStateForDieSequence(['blank', 'blank']),
     };
     state = setBoardMonsters(state, {}, {});
     state = arrangeCards(state, {
@@ -661,17 +673,23 @@ describe('Dread Rising (Evil Stirs) 4-step sequence & Double Dread Rising Relic 
       asFreeIllusionistAction: true,
     });
     assertInvariants(s2.state);
-    // Physician MUST immediately face hand_limit_discard BEFORE continuing to Dread Rising #2!
-    expect(s2.state.pendingPromptQueue[0]?.kind).toBe('hand_limit_discard');
-    const discardCardUid = s2.state.investigators[1]!.hand[0]!.uid;
-    const s3 = applyAction(s2.state, {
+    // Hand Limit is DEFERRED while Dread Rising #2 is still pending (`between_dread_rising` stays active)
+    expect(s2.state.pendingPromptQueue[0]?.kind).toBe('between_dread_rising');
+    expect(s2.state.investigators[1]!.hand).toHaveLength(8);
+
+    // Continuing resolves Dread Rising #2, after which Physician MUST face `hand_limit_discard` before Summoning!
+    const s3 = applyAction(s2.state, { type: 'continue_after_dread_rising' });
+    assertInvariants(s3.state);
+    expect(s3.state.pendingPromptQueue[0]?.kind).toBe('hand_limit_discard');
+    const discardCardUid = s3.state.investigators[1]!.hand[0]!.uid;
+    const s4 = applyAction(s3.state, {
       type: 'resolve_hand_limit_discard',
       investigatorId: 'physician',
       cardUid: discardCardUid,
     });
-    assertInvariants(s3.state);
-    expect(s3.state.investigators[1]!.hand).toHaveLength(7);
-    expect(s3.state.pendingPromptQueue[0]?.kind).toBe('between_dread_rising');
+    assertInvariants(s4.state);
+    expect(s4.state.investigators[1]!.hand).toHaveLength(7);
+    expect(s4.state.turnPhase).toBe('summon');
   });
 });
 

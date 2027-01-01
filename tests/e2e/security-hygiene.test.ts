@@ -1,11 +1,15 @@
+import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_GM_PASSPHRASE_HASH,
   DEFAULT_WARD_PASSPHRASE_HASH,
-  sha256HexSync,
 } from '../../src/auth/wardGate';
+
+function sha256Native(input: string): string {
+  return createHash('sha256').update(input).digest('hex');
+}
 
 /**
  * Legacy retired Ward Gate digest (kept as a one-way SHA-256 hash only so
@@ -80,6 +84,8 @@ describe('Public-Repo Security & Isolation Hygiene', () => {
     const tokenRe = /[A-Za-z0-9][A-Za-z0-9_-]{5,39}/g;
 
     const leaks: string[] = [];
+    const safeTokens = new Set<string>();
+    const numericOnlyRe = /^\d+$/;
 
     for (const file of files) {
       const content = readFileSync(file, 'utf8');
@@ -97,23 +103,29 @@ describe('Public-Repo Security & Isolation Hygiene', () => {
         leaks.push(`ELDER_SEALS_GM_PASS plaintext found in ${file}`);
       }
 
-      const seenTokens = new Set<string>();
+      const isWinnableSeedsJson =
+        file.endsWith('winnable_seeds.json') || file.endsWith('winnable_seeds_v2.json');
+      const seenInFile = new Set<string>();
       let match: RegExpExecArray | null;
       tokenRe.lastIndex = 0;
       while ((match = tokenRe.exec(content)) !== null) {
         const raw = match[0];
-        const lower = raw.toLowerCase();
-        if (seenTokens.has(raw) && seenTokens.has(lower)) continue;
-        seenTokens.add(raw);
-        seenTokens.add(lower);
+        if (isWinnableSeedsJson && numericOnlyRe.test(raw)) continue;
+        if (safeTokens.has(raw) || seenInFile.has(raw)) continue;
+        seenInFile.add(raw);
 
+        const lower = raw.toLowerCase();
         const upper = raw.toUpperCase();
         if (
-          FORBIDDEN_DIGESTS.has(sha256HexSync(raw)) ||
-          FORBIDDEN_DIGESTS.has(sha256HexSync(lower)) ||
-          FORBIDDEN_DIGESTS.has(sha256HexSync(upper))
+          FORBIDDEN_DIGESTS.has(sha256Native(raw)) ||
+          FORBIDDEN_DIGESTS.has(sha256Native(lower)) ||
+          FORBIDDEN_DIGESTS.has(sha256Native(upper))
         ) {
           leaks.push(`Plaintext passphrase token matched forbidden SHA-256 digest in ${file}`);
+        } else {
+          safeTokens.add(raw);
+          safeTokens.add(lower);
+          safeTokens.add(upper);
         }
       }
     }

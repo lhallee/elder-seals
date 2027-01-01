@@ -88,6 +88,8 @@ export function getPendingPromptOwner(state: GameState): InvestigatorId | 'any' 
       return top.actorId;
     case 'shoggoth_tie_break':
     case 'between_dread_rising':
+    case 'between_summoning_cards':
+    case 'post_summoning_window':
       return getActiveInvestigatorId(state);
     case 'shudde_mell_loss':
     case 'tsathoggua_discard':

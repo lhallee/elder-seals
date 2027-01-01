@@ -1,0 +1,2779 @@
+{
+  "schemaVersion": 1,
+  "game": "Pandemic: Reign of Cthulhu (2016) <-> Elder Seals Formal Conformance Specification",
+  "primarySources": [
+    "Official 2016 Z-Man Games 12-page Rulebook PDF (R p.2-12)",
+    "Physical 24-card Summoning deck photograph (photo:summoning1)",
+    "Physical 12-card Relic deck photograph (photo:relics_all12)",
+    "Physical 12-card Old Ones deck photograph (photo:ebay_oldones)",
+    "Physical 7 Investigator reference cards & board photographs (photo:m4, photo:m8)",
+    "Official Designer-Credited BGG FAQ Thread (FAQ)"
+  ],
+  "setup": {
+    "source": "R p.3-5, p.8, p.11; photo:m8",
+    "cultistSupply": 26,
+    "shoggothSupply": 3,
+    "startingSanity": 4,
+    "maxSanity": 4,
+    "baseHandLimit": 7,
+    "saneMagicianHandLimit": 8,
+    "baseGateSealClues": 5,
+    "detectiveGateSealClues": 4,
+    "shoggothDefeatCost": 3,
+    "hunterFirstShoggothCost": 1,
+    "maxCultistsPerLocation": 3,
+    "dreadRisingCount": 4,
+    "oldOnesOnTrack": 7,
+    "cthulhuSlotIndex": 6,
+    "summoningRateByRevealedCount": [2, 2, 2, 2, 3, 3, 3],
+    "printedSlotRates": [2, 2, 2, 3, 3, 3, "X"],
+    "initialBoardCultists": [3, 3, 2, 2, 1, 1],
+    "initialBoardShoggoths": 1,
+    "sanityDieFaces": {
+      "blank": 2,
+      "lose_1_sanity": 2,
+      "lose_2_sanity": 1,
+      "spawn_2_cultists": 1
+    },
+    "difficulties": {
+      "introductory": { "cluesRemovedPerTown": 0, "totalClues": 44 },
+      "standard": { "cluesRemovedPerTown": 1, "totalClues": 40 },
+      "expert": { "cluesRemovedPerTown": 2, "totalClues": 36 }
+    },
+    "playerCounts": {
+      "2": {
+        "startingHandSize": 4,
+        "relicsInPlayerDeck": 4,
+        "relicsInReserve": 8,
+        "shuddeMellSanityLoss": 3,
+        "tsathogguaDiscardCount": 2
+      },
+      "3": {
+        "startingHandSize": 3,
+        "relicsInPlayerDeck": 5,
+        "relicsInReserve": 7,
+        "shuddeMellSanityLoss": 4,
+        "tsathogguaDiscardCount": 3
+      },
+      "4": {
+        "startingHandSize": 2,
+        "relicsInPlayerDeck": 6,
+        "relicsInReserve": 6,
+        "shuddeMellSanityLoss": 5,
+        "tsathogguaDiscardCount": 4
+      }
+    }
+  },
+  "towns": [
+    {
+      "persistentId": "T0",
+      "id": "portland",
+      "canonicalName": "Arkham",
+      "gateLocationId": "portland_head_light",
+      "connectedTowns": ["bangor", "eastport"],
+      "source": "R p.3; photo:m8"
+    },
+    {
+      "persistentId": "T1",
+      "id": "bangor",
+      "canonicalName": "Dunwich",
+      "gateLocationId": "sawmill_ruins",
+      "connectedTowns": ["portland", "bar_harbor"],
+      "source": "R p.3; photo:m8"
+    },
+    {
+      "persistentId": "T2",
+      "id": "eastport",
+      "canonicalName": "Innsmouth",
+      "gateLocationId": "passamaquoddy_infirmary",
+      "connectedTowns": ["portland", "bar_harbor"],
+      "source": "R p.3; photo:m8"
+    },
+    {
+      "persistentId": "T3",
+      "id": "bar_harbor",
+      "canonicalName": "Kingsport",
+      "gateLocationId": "bass_harbor_light",
+      "connectedTowns": ["bangor", "eastport"],
+      "source": "R p.3; photo:m8"
+    }
+  ],
+  "locations": [
+    { "persistentId": "L00", "id": "union_station", "canonicalName": "Train Station", "town": "portland", "isGate": false, "isBusStop": true, "isSanctuary": false, "isStart": true, "hasShoggothMoveIcon": false, "source": "R p.3; photo:summoning1" },
+    { "persistentId": "L01", "id": "observatory_hill", "canonicalName": "University", "town": "portland", "isGate": false, "isBusStop": false, "isSanctuary": false, "isStart": false, "hasShoggothMoveIcon": true, "source": "R p.3; photo:summoning1" },
+    { "persistentId": "L02", "id": "old_port_precinct", "canonicalName": "Police Station", "town": "portland", "isGate": false, "isBusStop": false, "isSanctuary": false, "isStart": false, "hasShoggothMoveIcon": false, "source": "R p.3; photo:summoning1" },
+    { "persistentId": "L03", "id": "portland_head_light", "canonicalName": "Park", "town": "portland", "isGate": true, "isBusStop": false, "isSanctuary": false, "isStart": false, "hasShoggothMoveIcon": false, "source": "R p.3; photo:summoning1" },
+    { "persistentId": "L04", "id": "custom_house_lodge", "canonicalName": "Secret Lodge", "town": "portland", "isGate": false, "isBusStop": false, "isSanctuary": false, "isStart": false, "hasShoggothMoveIcon": true, "source": "R p.3; photo:summoning1" },
+    { "persistentId": "L05", "id": "munjoy_wharf", "canonicalName": "Diner", "town": "portland", "isGate": false, "isBusStop": true, "isSanctuary": false, "isStart": false, "hasShoggothMoveIcon": false, "source": "R p.3; photo:summoning1" },
+    { "persistentId": "L06", "id": "kenduskeag_cafe", "canonicalName": "Cafe", "town": "bangor", "isGate": false, "isBusStop": false, "isSanctuary": false, "isStart": false, "hasShoggothMoveIcon": false, "source": "R p.3; photo:summoning1" },
+    { "persistentId": "L07", "id": "sawmill_ruins", "canonicalName": "Old Mill", "town": "bangor", "isGate": true, "isBusStop": false, "isSanctuary": false, "isStart": false, "hasShoggothMoveIcon": false, "source": "R p.3; photo:summoning1" },
+    { "persistentId": "L08", "id": "cedar_chapel", "canonicalName": "Church", "town": "bangor", "isGate": false, "isBusStop": false, "isSanctuary": true, "isStart": false, "hasShoggothMoveIcon": false, "source": "R p.3, p.9; photo:summoning1" },
+    { "persistentId": "L09", "id": "penobscot_inn", "canonicalName": "Historic Inn", "town": "bangor", "isGate": false, "isBusStop": true, "isSanctuary": false, "isStart": false, "hasShoggothMoveIcon": true, "source": "R p.3; photo:summoning1" },
+    { "persistentId": "L10", "id": "timber_homestead", "canonicalName": "Farmstead", "town": "bangor", "isGate": false, "isBusStop": false, "isSanctuary": false, "isStart": false, "hasShoggothMoveIcon": false, "source": "R p.3; photo:summoning1" },
+    { "persistentId": "L11", "id": "caribou_bog", "canonicalName": "Swamp", "town": "bangor", "isGate": false, "isBusStop": false, "isSanctuary": false, "isStart": false, "hasShoggothMoveIcon": true, "source": "R p.3; photo:summoning1" },
+    { "persistentId": "L12", "id": "quoddy_shipyard", "canonicalName": "Junkyard", "town": "eastport", "isGate": false, "isBusStop": false, "isSanctuary": false, "isStart": false, "hasShoggothMoveIcon": false, "source": "R p.3; photo:summoning1" },
+    { "persistentId": "L13", "id": "passamaquoddy_infirmary", "canonicalName": "Hospital", "town": "eastport", "isGate": true, "isBusStop": false, "isSanctuary": true, "isStart": false, "hasShoggothMoveIcon": false, "source": "R p.3, p.9; photo:summoning1" },
+    { "persistentId": "L14", "id": "sardine_cannery", "canonicalName": "Factory", "town": "eastport", "isGate": false, "isBusStop": true, "isSanctuary": false, "isStart": false, "hasShoggothMoveIcon": false, "source": "R p.3; photo:summoning1" },
+    { "persistentId": "L15", "id": "old_sow_promenade", "canonicalName": "Boardwalk", "town": "eastport", "isGate": false, "isBusStop": false, "isSanctuary": false, "isStart": false, "hasShoggothMoveIcon": false, "source": "R p.3; photo:summoning1" },
+    { "persistentId": "L16", "id": "tidewater_curios", "canonicalName": "Pawn Shop", "town": "eastport", "isGate": false, "isBusStop": false, "isSanctuary": false, "isStart": false, "hasShoggothMoveIcon": true, "source": "R p.3; photo:summoning1" },
+    { "persistentId": "L17", "id": "tidal_wharves", "canonicalName": "Docks", "town": "eastport", "isGate": false, "isBusStop": false, "isSanctuary": false, "isStart": false, "hasShoggothMoveIcon": true, "source": "R p.3; photo:summoning1" },
+    { "persistentId": "L18", "id": "acadia_pines", "canonicalName": "Woods", "town": "bar_harbor", "isGate": false, "isBusStop": false, "isSanctuary": false, "isStart": false, "hasShoggothMoveIcon": true, "source": "R p.3; photo:summoning1" },
+    { "persistentId": "L19", "id": "jordan_pond_lodge", "canonicalName": "Great Hall", "town": "bar_harbor", "isGate": false, "isBusStop": false, "isSanctuary": false, "isStart": false, "hasShoggothMoveIcon": true, "source": "R p.3; photo:summoning1" },
+    { "persistentId": "L20", "id": "harbor_fish_market", "canonicalName": "Market", "town": "bar_harbor", "isGate": false, "isBusStop": true, "isSanctuary": false, "isStart": false, "hasShoggothMoveIcon": false, "source": "R p.3; photo:summoning1" },
+    { "persistentId": "L21", "id": "thunder_hole_wharf", "canonicalName": "Wharf", "town": "bar_harbor", "isGate": false, "isBusStop": false, "isSanctuary": false, "isStart": false, "hasShoggothMoveIcon": false, "source": "R p.3; photo:summoning1" },
+    { "persistentId": "L22", "id": "criterion_theater", "canonicalName": "Theater", "town": "bar_harbor", "isGate": false, "isBusStop": false, "isSanctuary": false, "isStart": false, "hasShoggothMoveIcon": false, "source": "R p.3; photo:summoning1" },
+    { "persistentId": "L23", "id": "bass_harbor_light", "canonicalName": "Graveyard", "town": "bar_harbor", "isGate": true, "isBusStop": false, "isSanctuary": false, "isStart": false, "hasShoggothMoveIcon": false, "source": "R p.3; photo:summoning1" }
+  ],
+  "edges": [
+    { "from": "union_station", "to": "observatory_hill", "source": "photo:m8" },
+    { "from": "observatory_hill", "to": "old_port_precinct", "source": "photo:m8" },
+    { "from": "observatory_hill", "to": "portland_head_light", "source": "photo:m8" },
+    { "from": "old_port_precinct", "to": "portland_head_light", "source": "photo:m8" },
+    { "from": "old_port_precinct", "to": "custom_house_lodge", "source": "photo:m8" },
+    { "from": "old_port_precinct", "to": "munjoy_wharf", "source": "photo:m8" },
+    { "from": "portland_head_light", "to": "custom_house_lodge", "source": "photo:m8" },
+    { "from": "custom_house_lodge", "to": "munjoy_wharf", "source": "photo:m8" },
+    { "from": "kenduskeag_cafe", "to": "cedar_chapel", "source": "photo:m8" },
+    { "from": "sawmill_ruins", "to": "cedar_chapel", "source": "photo:m8" },
+    { "from": "cedar_chapel", "to": "timber_homestead", "source": "photo:m8" },
+    { "from": "cedar_chapel", "to": "penobscot_inn", "source": "photo:m8" },
+    { "from": "penobscot_inn", "to": "timber_homestead", "source": "photo:m8" },
+    { "from": "timber_homestead", "to": "caribou_bog", "source": "photo:m8" },
+    { "from": "quoddy_shipyard", "to": "tidewater_curios", "source": "photo:m8" },
+    { "from": "passamaquoddy_infirmary", "to": "tidewater_curios", "source": "photo:m8" },
+    { "from": "passamaquoddy_infirmary", "to": "sardine_cannery", "source": "photo:m8" },
+    { "from": "sardine_cannery", "to": "tidewater_curios", "source": "photo:m8" },
+    { "from": "sardine_cannery", "to": "old_sow_promenade", "source": "photo:m8" },
+    { "from": "old_sow_promenade", "to": "tidal_wharves", "source": "photo:m8" },
+    { "from": "acadia_pines", "to": "jordan_pond_lodge", "source": "photo:m8" },
+    { "from": "acadia_pines", "to": "harbor_fish_market", "source": "photo:m8" },
+    { "from": "jordan_pond_lodge", "to": "harbor_fish_market", "source": "photo:m8" },
+    { "from": "harbor_fish_market", "to": "thunder_hole_wharf", "source": "photo:m8" },
+    { "from": "harbor_fish_market", "to": "criterion_theater", "source": "photo:m8" },
+    { "from": "thunder_hole_wharf", "to": "bass_harbor_light", "source": "photo:m8" },
+    { "from": "criterion_theater", "to": "bass_harbor_light", "source": "photo:m8" },
+    { "from": "union_station", "to": "kenduskeag_cafe", "source": "photo:m8 (cross-town)" },
+    { "from": "munjoy_wharf", "to": "quoddy_shipyard", "source": "photo:m8 (cross-town)" },
+    { "from": "tidal_wharves", "to": "acadia_pines", "source": "photo:m8 (cross-town)" },
+    { "from": "caribou_bog", "to": "jordan_pond_lodge", "source": "photo:m8 (cross-town)" }
+  ],
+  "expectedDegreeDistribution": {
+    "4": 3,
+    "3": 9,
+    "2": 11,
+    "1": 1
+  },
+  "rulebookPathExamples": [
+    {
+      "id": "rb_p10_shoggoth_example",
+      "source": "R p.10",
+      "from": "sardine_cannery",
+      "sealedTowns": ["eastport"],
+      "expectedNextSteps": ["tidewater_curios"],
+      "expectedDistance": 5
+    },
+    {
+      "id": "equidistant_gate_tie_break",
+      "source": "R p.10",
+      "from": "harbor_fish_market",
+      "sealedTowns": [],
+      "expectedNextSteps": ["thunder_hole_wharf", "criterion_theater"],
+      "expectedDistance": 2
+    }
+  ],
+  "investigators": [
+    { "persistentId": "I0", "id": "investigator", "canonicalRole": "Detective", "saneMaxActions": 4, "insaneMaxActions": 3, "saneHandLimit": 7, "insaneHandLimit": 7, "source": "R p.12; photo:m4" },
+    { "persistentId": "I1", "id": "physician", "canonicalRole": "Doctor", "saneMaxActions": 5, "insaneMaxActions": 4, "saneHandLimit": 7, "insaneHandLimit": 7, "source": "R p.12; photo:m4" },
+    { "persistentId": "I2", "id": "chauffeur", "canonicalRole": "Driver", "saneMaxActions": 4, "insaneMaxActions": 3, "saneHandLimit": 7, "insaneHandLimit": 7, "source": "R p.12; photo:m4" },
+    { "persistentId": "I3", "id": "slayer", "canonicalRole": "Hunter", "saneMaxActions": 4, "insaneMaxActions": 3, "saneHandLimit": 7, "insaneHandLimit": 7, "source": "R p.12; photo:m4" },
+    { "persistentId": "I4", "id": "illusionist", "canonicalRole": "Magician", "saneMaxActions": 4, "insaneMaxActions": 3, "saneHandLimit": 8, "insaneHandLimit": 7, "source": "R p.12; photo:m4" },
+    { "persistentId": "I5", "id": "esotericist", "canonicalRole": "Occultist", "saneMaxActions": 4, "insaneMaxActions": 3, "saneHandLimit": 7, "insaneHandLimit": 7, "source": "R p.12; photo:m4" },
+    { "persistentId": "I6", "id": "correspondent", "canonicalRole": "Reporter", "saneMaxActions": 4, "insaneMaxActions": 3, "saneHandLimit": 7, "insaneHandLimit": 7, "source": "R p.12; photo:m4" }
+  ],
+  "oldOnes": [
+    { "persistentId": "O00", "id": "cthulhu", "canonicalName": "Cthulhu", "kind": "final_boss", "fixedSlotIndex": 6, "source": "R p.4, p.11; photo:ebay_oldones" },
+    { "persistentId": "O01", "id": "azathoth", "canonicalName": "Azathoth", "kind": "permanent", "fixedSlotIndex": null, "source": "R p.11; photo:ebay_oldones" },
+    { "persistentId": "O02", "id": "atlach_nacha", "canonicalName": "Atlach-Nacha", "kind": "instant", "fixedSlotIndex": null, "source": "R p.11; photo:ebay_oldones" },
+    { "persistentId": "O03", "id": "dagon", "canonicalName": "Dagon", "kind": "instant", "fixedSlotIndex": null, "source": "R p.11; photo:ebay_oldones" },
+    { "persistentId": "O04", "id": "hastur", "canonicalName": "Hastur", "kind": "instant", "fixedSlotIndex": null, "source": "R p.11; photo:ebay_oldones" },
+    { "persistentId": "O05", "id": "ithaqua", "canonicalName": "Ithaqua", "kind": "permanent", "fixedSlotIndex": null, "source": "R p.11; photo:ebay_oldones" },
+    { "persistentId": "O06", "id": "nyarlathotep", "canonicalName": "Nyarlathotep", "kind": "permanent", "fixedSlotIndex": null, "source": "R p.11; photo:ebay_oldones" },
+    { "persistentId": "O07", "id": "shub_niggurath", "canonicalName": "Shub-Niggurath", "kind": "instant", "fixedSlotIndex": null, "source": "R p.11; photo:ebay_oldones" },
+    { "persistentId": "O08", "id": "shudde_mell", "canonicalName": "Shudde M'ell", "kind": "instant", "fixedSlotIndex": null, "source": "R p.11; photo:ebay_oldones" },
+    { "persistentId": "O09", "id": "tsathoggua", "canonicalName": "Tsathoggua", "kind": "instant", "fixedSlotIndex": null, "source": "R p.11; photo:ebay_oldones" },
+    { "persistentId": "O10", "id": "yig", "canonicalName": "Yig", "kind": "permanent", "fixedSlotIndex": null, "source": "R p.11; photo:ebay_oldones" },
+    { "persistentId": "O11", "id": "yog_sothoth", "canonicalName": "Yog-Sothoth", "kind": "permanent", "fixedSlotIndex": null, "source": "R p.11; photo:ebay_oldones" }
+  ],
+  "relics": [
+    { "persistentId": "R00", "id": "beacon_lamp", "canonicalName": "Alhazred's Flame", "requiresSanityRoll": true, "actionsPhaseOnly": false, "source": "R p.11; photo:relics_all12" },
+    { "persistentId": "R01", "id": "scrimshaw_idol", "canonicalName": "Alien Carving", "requiresSanityRoll": true, "actionsPhaseOnly": true, "source": "R p.11; photo:relics_all12" },
+    { "persistentId": "R02", "id": "granite_fetish", "canonicalName": "Bizarre Statue", "requiresSanityRoll": true, "actionsPhaseOnly": false, "source": "R p.11; photo:relics_all12" },
+    { "persistentId": "R03", "id": "bowdoin_folio", "canonicalName": "Book of Shadow", "requiresSanityRoll": true, "actionsPhaseOnly": false, "source": "R p.11; photo:relics_all12" },
+    { "persistentId": "R04", "id": "granite_ward_stone", "canonicalName": "Elder Sign", "requiresSanityRoll": true, "actionsPhaseOnly": false, "source": "R p.11; photo:relics_all12" },
+    { "persistentId": "R05", "id": "mariners_sandglass", "canonicalName": "Last Hourglass", "requiresSanityRoll": true, "actionsPhaseOnly": false, "source": "R p.11; photo:relics_all12" },
+    { "persistentId": "R06", "id": "fresnel_lens", "canonicalName": "Mi-Go Eye", "requiresSanityRoll": true, "actionsPhaseOnly": false, "source": "R p.11; photo:relics_all12" },
+    { "persistentId": "R07", "id": "sigil_of_leng", "canonicalName": "Seal of Leng", "requiresSanityRoll": true, "actionsPhaseOnly": false, "source": "R p.11; photo:relics_all12" },
+    { "persistentId": "R08", "id": "silver_harbor_key", "canonicalName": "Silver Key", "requiresSanityRoll": true, "actionsPhaseOnly": false, "source": "R p.11; photo:relics_all12" },
+    { "persistentId": "R09", "id": "fog_bell_chime", "canonicalName": "Song of Kadath", "requiresSanityRoll": false, "actionsPhaseOnly": false, "source": "R p.11; photo:relics_all12" },
+    { "persistentId": "R10", "id": "caulked_iron_box", "canonicalName": "Warded Box", "requiresSanityRoll": false, "actionsPhaseOnly": false, "source": "R p.11; photo:relics_all12" },
+    { "persistentId": "R11", "id": "binnacle_mirror", "canonicalName": "Xaos Mirror", "requiresSanityRoll": true, "actionsPhaseOnly": false, "source": "R p.11; photo:relics_all12" }
+  ],
+  "cases": [
+    {
+      "id": "move_walk_adjacent_and_reject_non_adjacent",
+      "category": "movement",
+      "source": "R p.6",
+      "given": {
+        "players": ["investigator", "physician"],
+        "cultists": {},
+        "shoggoths": {},
+        "investigators": { "investigator": { "locationId": "union_station" } }
+      },
+      "steps": [
+        { "action": { "type": "walk", "to": "portland_head_light" }, "expectIllegal": true },
+        { "action": { "type": "walk", "to": "observatory_hill" } }
+      ],
+      "expect": {
+        "actionsRemaining": 3,
+        "actionsTakenThisTurn": 1,
+        "investigators": { "investigator": { "locationId": "observatory_hill" } }
+      }
+    },
+    {
+      "id": "move_bus_mode1_matching_town",
+      "category": "movement",
+      "source": "R p.6",
+      "given": {
+        "players": ["investigator", "physician"],
+        "cultists": {},
+        "shoggoths": {},
+        "investigators": { "investigator": { "locationId": "union_station" } },
+        "hands": { "investigator": ["clue:eastport"], "physician": ["clue:bangor"] }
+      },
+      "steps": [
+        { "action": { "type": "take_bus", "to": "bass_harbor_light", "discardCardUid": "@hand:investigator:0" }, "expectIllegal": true },
+        { "action": { "type": "take_bus", "to": "sardine_cannery", "discardCardUid": "@hand:investigator:0" } }
+      ],
+      "expect": {
+        "actionsRemaining": 3,
+        "investigators": { "investigator": { "locationId": "sardine_cannery", "handSize": 0 } }
+      }
+    },
+    {
+      "id": "move_bus_mode2_current_town_anywhere",
+      "category": "movement",
+      "source": "R p.6",
+      "given": {
+        "players": ["investigator", "physician"],
+        "cultists": {},
+        "shoggoths": {},
+        "investigators": { "investigator": { "locationId": "union_station" } },
+        "hands": { "investigator": ["clue:portland"], "physician": ["clue:bangor"] }
+      },
+      "steps": [
+        { "action": { "type": "take_bus", "to": "bass_harbor_light", "discardCardUid": "@hand:investigator:0" } }
+      ],
+      "expect": {
+        "actionsRemaining": 3,
+        "investigators": { "investigator": { "locationId": "bass_harbor_light", "handSize": 0 } }
+      }
+    },
+    {
+      "id": "move_bus_rejected_off_bus_stop",
+      "category": "movement",
+      "source": "R p.6",
+      "given": {
+        "players": ["investigator", "physician"],
+        "cultists": {},
+        "shoggoths": {},
+        "investigators": { "investigator": { "locationId": "observatory_hill" } },
+        "hands": { "investigator": ["clue:portland"], "physician": ["clue:bangor"] }
+      },
+      "steps": [
+        { "action": { "type": "take_bus", "to": "bass_harbor_light", "discardCardUid": "@hand:investigator:0" }, "expectIllegal": true }
+      ],
+      "expect": { "actionsRemaining": 4 }
+    },
+    {
+      "id": "move_reporter_sane_any_clue_bus_and_bus_hop",
+      "category": "movement",
+      "source": "R p.12",
+      "given": {
+        "players": ["correspondent", "physician"],
+        "cultists": {},
+        "shoggoths": {},
+        "investigators": { "correspondent": { "locationId": "union_station" } },
+        "hands": { "correspondent": ["clue:bangor"], "physician": ["clue:portland"] }
+      },
+      "steps": [
+        { "action": { "type": "correspondent_bus_hop", "to": "harbor_fish_market" } },
+        { "action": { "type": "take_bus", "to": "passamaquoddy_infirmary", "discardCardUid": "@hand:correspondent:0" } }
+      ],
+      "expect": {
+        "actionsRemaining": 2,
+        "investigators": { "correspondent": { "locationId": "passamaquoddy_infirmary", "handSize": 0 } }
+      }
+    },
+    {
+      "id": "move_reporter_insane_no_bus_free_discard_reclaim",
+      "category": "movement",
+      "source": "R p.12",
+      "given": {
+        "players": ["correspondent", "physician"],
+        "cultists": {},
+        "shoggoths": {},
+        "actionsRemaining": 3,
+        "investigators": { "correspondent": { "locationId": "union_station", "sanity": 0, "isInsane": true } },
+        "hands": { "correspondent": ["clue:portland"], "physician": ["clue:bangor"] },
+        "playerDiscard": ["clue:portland", "clue:eastport"]
+      },
+      "steps": [
+        { "action": { "type": "correspondent_bus_hop", "to": "munjoy_wharf" }, "expectIllegal": true },
+        { "action": { "type": "take_bus", "to": "observatory_hill", "discardCardUid": "@hand:correspondent:0" }, "expectIllegal": true },
+        { "action": { "type": "correspondent_insane_recover_clue", "cardUid": "@discard:0" } },
+        { "action": { "type": "correspondent_insane_recover_clue", "cardUid": "@discard:0" }, "expectIllegal": true }
+      ],
+      "expect": {
+        "actionsRemaining": 3,
+        "investigators": { "correspondent": { "handSize": 2 } }
+      }
+    },
+    {
+      "id": "move_use_gate_open_rolls_sanity_and_blocks_sealed",
+      "category": "movement",
+      "source": "R p.6",
+      "given": {
+        "players": ["investigator", "physician"],
+        "cultists": {},
+        "shoggoths": {},
+        "gates": { "bangor": { "sealed": true, "warded": false } },
+        "investigators": { "investigator": { "locationId": "portland_head_light", "sanity": 4 } },
+        "dieSequence": ["lose_1_sanity"]
+      },
+      "steps": [
+        { "action": { "type": "use_gate", "to": "sawmill_ruins" }, "expectIllegal": true },
+        { "action": { "type": "use_gate", "to": "bass_harbor_light" } }
+      ],
+      "expect": {
+        "actionsRemaining": 3,
+        "investigators": { "investigator": { "locationId": "bass_harbor_light", "sanity": 3 } }
+      }
+    },
+    {
+      "id": "move_ithaqua_blocks_walk_until_defeat_and_driver_ignores",
+      "category": "movement",
+      "source": "R p.11, p.12",
+      "given": {
+        "players": ["investigator", "chauffeur"],
+        "oldOnes": ["ithaqua", "nyarlathotep", "yig", "yog_sothoth", "dagon", "hastur"],
+        "revealedOldOnes": 1,
+        "cultists": { "union_station": 3 },
+        "shoggoths": {},
+        "investigators": {
+          "investigator": { "locationId": "union_station" },
+          "chauffeur": { "locationId": "union_station" }
+        }
+      },
+      "steps": [
+        { "action": { "type": "walk", "to": "observatory_hill" }, "expectIllegal": true },
+        { "action": { "type": "defeat_cultist" } },
+        { "action": { "type": "walk", "to": "observatory_hill" } }
+      ],
+      "expect": {
+        "actionsRemaining": 2,
+        "cultists": { "union_station": 2 },
+        "investigators": { "investigator": { "locationId": "observatory_hill" } }
+      }
+    },
+    {
+      "id": "move_driver_ignores_ithaqua_and_pass_through_shoggoth_no_roll",
+      "category": "movement",
+      "source": "R p.6, p.12; FAQ",
+      "given": {
+        "players": ["chauffeur", "physician"],
+        "oldOnes": ["ithaqua", "nyarlathotep", "yig", "yog_sothoth", "dagon", "hastur"],
+        "revealedOldOnes": 1,
+        "cultists": { "union_station": 3 },
+        "shoggoths": { "observatory_hill": 1 },
+        "investigators": { "chauffeur": { "locationId": "union_station", "sanity": 4 } },
+        "dieSequence": ["lose_2_sanity"]
+      },
+      "steps": [
+        { "action": { "type": "walk", "via": "observatory_hill", "to": "portland_head_light" } }
+      ],
+      "expect": {
+        "actionsRemaining": 3,
+        "investigators": { "chauffeur": { "locationId": "portland_head_light", "sanity": 4 } }
+      }
+    },
+    {
+      "id": "move_driver_insane_must_walk_exact_2_backtrack_legal",
+      "category": "movement",
+      "source": "R p.12",
+      "given": {
+        "players": ["chauffeur", "physician"],
+        "cultists": {},
+        "shoggoths": {},
+        "actionsRemaining": 3,
+        "investigators": { "chauffeur": { "locationId": "union_station", "sanity": 0, "isInsane": true } }
+      },
+      "steps": [
+        { "action": { "type": "walk", "to": "observatory_hill" }, "expectIllegal": true },
+        { "action": { "type": "walk", "via": "observatory_hill", "to": "union_station" } }
+      ],
+      "expect": {
+        "actionsRemaining": 2,
+        "investigators": { "chauffeur": { "locationId": "union_station" } }
+      }
+    },
+    {
+      "id": "combat_defeat_cultist_and_hunter_clears_all",
+      "category": "combat",
+      "source": "R p.6, p.12",
+      "given": {
+        "players": ["slayer", "physician"],
+        "cultists": { "union_station": 3 },
+        "shoggoths": {}
+      },
+      "steps": [
+        { "action": { "type": "defeat_cultist" } }
+      ],
+      "expect": {
+        "actionsRemaining": 3,
+        "cultists": { "union_station": 0 },
+        "cultistSupply": 26
+      }
+    },
+    {
+      "id": "combat_shoggoth_standard_3a_grants_reserve_relic",
+      "category": "combat",
+      "source": "R p.6",
+      "given": {
+        "players": ["investigator", "physician"],
+        "cultists": {},
+        "shoggoths": { "union_station": 1 },
+        "hands": { "investigator": ["clue:portland"], "physician": ["clue:bangor"] }
+      },
+      "steps": [
+        { "action": { "type": "defeat_shoggoth" } }
+      ],
+      "expect": {
+        "actionsRemaining": 1,
+        "actionsTakenThisTurn": 3,
+        "shoggoths": { "union_station": 0 },
+        "shoggothSupply": 3,
+        "investigators": { "investigator": { "handSize": 2 } }
+      }
+    },
+    {
+      "id": "combat_hunter_sane_1a_first_shoggoth_3a_second",
+      "category": "combat",
+      "source": "R p.12",
+      "given": {
+        "players": ["slayer", "physician"],
+        "cultists": {},
+        "shoggoths": { "union_station": 2 },
+        "hands": { "slayer": ["clue:portland"], "physician": ["clue:bangor"] }
+      },
+      "steps": [
+        { "action": { "type": "defeat_shoggoth" } },
+        { "action": { "type": "defeat_shoggoth" } }
+      ],
+      "expect": {
+        "actionsRemaining": 0,
+        "actionsTakenThisTurn": 4,
+        "shoggoths": { "union_station": 0 },
+        "shoggothSupply": 3,
+        "investigators": { "slayer": { "handSize": 3 } }
+      }
+    },
+    {
+      "id": "combat_hunter_insane_empty_space_roll_spawns_cultist",
+      "category": "combat",
+      "source": "R p.12",
+      "given": {
+        "players": ["slayer", "physician"],
+        "cultists": {},
+        "shoggoths": {},
+        "actionsRemaining": 3,
+        "investigators": { "slayer": { "locationId": "union_station", "sanity": 0, "isInsane": true } },
+        "dieSequence": ["lose_1_sanity"]
+      },
+      "steps": [
+        { "action": { "type": "walk", "to": "observatory_hill" } }
+      ],
+      "expect": {
+        "actionsRemaining": 2,
+        "cultists": { "observatory_hill": 1 },
+        "investigators": { "slayer": { "locationId": "observatory_hill" } }
+      }
+    },
+    {
+      "id": "trade_clue_matching_town_and_insane_detective_2a",
+      "category": "trade",
+      "source": "R p.6, p.12",
+      "given": {
+        "players": ["physician", "investigator"],
+        "cultists": {},
+        "shoggoths": {},
+        "actionsRemaining": 5,
+        "investigators": {
+          "physician": { "locationId": "union_station" },
+          "investigator": { "locationId": "union_station", "sanity": 0, "isInsane": true }
+        },
+        "hands": {
+          "physician": ["clue:portland", "clue:bangor"],
+          "investigator": ["clue:eastport"]
+        }
+      },
+      "steps": [
+        { "action": { "type": "give_clue", "toInvestigatorId": "investigator", "cardUid": "@hand:physician:1" }, "expectIllegal": true },
+        { "action": { "type": "give_clue", "toInvestigatorId": "investigator", "cardUid": "@hand:physician:0" } }
+      ],
+      "expect": {
+        "actionsRemaining": 3,
+        "actionsTakenThisTurn": 2,
+        "investigators": { "physician": { "handSize": 1 }, "investigator": { "handSize": 2 } }
+      }
+    },
+    {
+      "id": "trade_relic_sane_magician_free_and_insane_magician_blocked",
+      "category": "trade",
+      "source": "R p.6, p.12",
+      "given": {
+        "players": ["physician", "illusionist"],
+        "cultists": {},
+        "shoggoths": {},
+        "actionsRemaining": 5,
+        "investigators": {
+          "physician": { "locationId": "union_station" },
+          "illusionist": { "locationId": "union_station", "sanity": 0, "isInsane": true }
+        },
+        "hands": {
+          "physician": ["clue:portland"],
+          "illusionist": ["relic:granite_fetish"]
+        }
+      },
+      "steps": [
+        { "action": { "type": "take_relic", "fromInvestigatorId": "illusionist", "cardUid": "@hand:illusionist:0" }, "expectIllegal": true }
+      ],
+      "expect": { "actionsRemaining": 5 }
+    },
+    {
+      "id": "fix04_occultist_move_cultist_into_warded_town_allowed",
+      "category": "abilities",
+      "source": "R p.11, p.12; #203 Fix 4 (Neon-Adv #3)",
+      "given": {
+        "players": ["esotericist", "physician"],
+        "gates": { "bangor": { "sealed": true, "warded": true } },
+        "cultists": { "union_station": 2, "observatory_hill": 3 },
+        "shoggoths": {}
+      },
+      "steps": [
+        { "action": { "type": "esotericist_move_cultist", "from": "union_station", "to": "observatory_hill" }, "expectIllegal": true },
+        { "action": { "type": "esotericist_move_cultist", "from": "union_station", "to": "kenduskeag_cafe" } }
+      ],
+      "expect": {
+        "actionsRemaining": 3,
+        "cultists": { "union_station": 1, "kenduskeag_cafe": 1 }
+      }
+    },
+    {
+      "id": "fix05_occultist_insane_swap_chain_into_3cultists_both_orders",
+      "category": "abilities",
+      "source": "R p.12; #203 Fix 5 (Neon-Adv #4)",
+      "given": {
+        "players": ["esotericist", "physician"],
+        "cultists": { "union_station": 1, "observatory_hill": 3, "portland_head_light": 0 },
+        "shoggoths": {},
+        "actionsRemaining": 3,
+        "investigators": { "esotericist": { "locationId": "union_station", "sanity": 0, "isInsane": true } }
+      },
+      "steps": [
+        {
+          "action": {
+            "type": "esotericist_insane_move_cultists",
+            "moves": [
+              { "from": "union_station", "to": "observatory_hill" },
+              { "from": "observatory_hill", "to": "portland_head_light" }
+            ]
+          }
+        }
+      ],
+      "expect": {
+        "actionsRemaining": 2,
+        "cultists": { "union_station": 0, "observatory_hill": 3, "portland_head_light": 1 }
+      }
+    },
+    {
+      "id": "fix05_occultist_insane_rejects_net_overflow_above_3",
+      "category": "abilities",
+      "source": "R p.12; #203 Fix 5 (Neon-Adv #4)",
+      "given": {
+        "players": ["esotericist", "physician"],
+        "cultists": { "union_station": 1, "old_port_precinct": 1, "observatory_hill": 2 },
+        "shoggoths": {},
+        "actionsRemaining": 3,
+        "investigators": { "esotericist": { "locationId": "union_station", "sanity": 0, "isInsane": true } }
+      },
+      "steps": [
+        {
+          "action": {
+            "type": "esotericist_insane_move_cultists",
+            "moves": [
+              { "from": "union_station", "to": "observatory_hill" },
+              { "from": "old_port_precinct", "to": "observatory_hill" }
+            ]
+          },
+          "expectIllegal": true
+        }
+      ],
+      "expect": { "actionsRemaining": 3 }
+    },
+    {
+      "id": "fix02_no_phantom_action_on_cure_after_4_spent",
+      "category": "sanity",
+      "source": "R p.9, p.11; #203 Fix 2 (Adversary #2)",
+      "given": {
+        "players": ["investigator", "physician"],
+        "cultists": {},
+        "shoggoths": { "observatory_hill": 1 },
+        "actionsRemaining": 1,
+        "actionsTakenThisTurn": 3,
+        "bonusActionsThisTurn": 0,
+        "investigators": { "investigator": { "locationId": "union_station", "sanity": 1, "isInsane": false } },
+        "hands": { "investigator": ["relic:fog_bell_chime"], "physician": ["clue:bangor"] },
+        "dieSequence": ["lose_1_sanity"]
+      },
+      "steps": [
+        { "action": { "type": "walk", "to": "observatory_hill" } },
+        {
+          "action": {
+            "type": "play_relic",
+            "actorId": "investigator",
+            "cardUid": "@hand:investigator:0",
+            "payload": { "relicId": "fog_bell_chime", "mode": "one_full", "targetInvestigatorId": "investigator" }
+          }
+        }
+      ],
+      "expect": {
+        "turnPhase": "actions",
+        "actionsTakenThisTurn": 4,
+        "actionsRemaining": 0,
+        "investigators": { "investigator": { "sanity": 4, "isInsane": false } }
+      }
+    },
+    {
+      "id": "fix02_scrimshaw_idol_insane_then_cure_exact_accounting",
+      "category": "sanity",
+      "source": "R p.9, p.11; #203 Fix 2 (Adversary #2)",
+      "given": {
+        "players": ["investigator", "physician"],
+        "cultists": {},
+        "shoggoths": { "observatory_hill": 1 },
+        "actionsRemaining": 4,
+        "actionsTakenThisTurn": 0,
+        "bonusActionsThisTurn": 0,
+        "investigators": { "investigator": { "locationId": "union_station", "sanity": 1, "isInsane": false } },
+        "hands": { "investigator": ["relic:scrimshaw_idol", "relic:fog_bell_chime"], "physician": ["clue:bangor"] },
+        "dieSequence": ["blank", "lose_1_sanity"]
+      },
+      "steps": [
+        {
+          "action": {
+            "type": "play_relic",
+            "actorId": "investigator",
+            "cardUid": "@hand:investigator:0",
+            "payload": { "relicId": "scrimshaw_idol", "mode": "extra_actions" }
+          }
+        },
+        { "action": { "type": "walk", "to": "kenduskeag_cafe" } },
+        { "action": { "type": "walk", "to": "union_station" } },
+        { "action": { "type": "walk", "to": "kenduskeag_cafe" } },
+        { "action": { "type": "walk", "to": "union_station" } },
+        { "action": { "type": "walk", "to": "observatory_hill" } },
+        {
+          "action": {
+            "type": "play_relic",
+            "actorId": "investigator",
+            "cardUid": "@hand:investigator:0",
+            "payload": { "relicId": "fog_bell_chime", "mode": "all_plus_one" }
+          }
+        }
+      ],
+      "expect": {
+        "actionsTakenThisTurn": 5,
+        "bonusActionsThisTurn": 3,
+        "actionsRemaining": 2,
+        "investigators": { "investigator": { "sanity": 1, "isInsane": false } }
+      }
+    },
+    {
+      "id": "fix02_doctor_5_to_4_and_back_to_5_mid_turn",
+      "category": "sanity",
+      "source": "R p.9, p.12; #203 Fix 2 (Adversary #2)",
+      "given": {
+        "players": ["physician", "investigator"],
+        "cultists": {},
+        "shoggoths": { "observatory_hill": 1 },
+        "actionsRemaining": 3,
+        "actionsTakenThisTurn": 2,
+        "bonusActionsThisTurn": 0,
+        "investigators": { "physician": { "locationId": "union_station", "sanity": 1, "isInsane": false } },
+        "hands": { "physician": ["relic:fog_bell_chime"], "investigator": ["clue:portland"] },
+        "dieSequence": ["lose_1_sanity"]
+      },
+      "steps": [
+        { "action": { "type": "walk", "to": "observatory_hill" } },
+        {
+          "action": {
+            "type": "play_relic",
+            "actorId": "physician",
+            "cardUid": "@hand:physician:0",
+            "payload": { "relicId": "fog_bell_chime", "mode": "one_full", "targetInvestigatorId": "physician" }
+          }
+        }
+      ],
+      "expect": {
+        "actionsTakenThisTurn": 3,
+        "actionsRemaining": 2,
+        "investigators": { "physician": { "sanity": 4, "isInsane": false } }
+      }
+    },
+    {
+      "id": "seal_gate_standard_5_clues_clears_1_cultist_per_town_location",
+      "category": "sealing",
+      "source": "R p.6-7",
+      "given": {
+        "players": ["physician", "investigator"],
+        "cultists": { "union_station": 2, "observatory_hill": 1, "portland_head_light": 0, "kenduskeag_cafe": 2 },
+        "shoggoths": {},
+        "investigators": { "physician": { "locationId": "portland_head_light" } },
+        "hands": {
+          "physician": ["clue:portland", "clue:portland", "clue:portland", "clue:portland", "clue:portland"],
+          "investigator": ["clue:bangor"]
+        }
+      },
+      "steps": [
+        {
+          "action": {
+            "type": "seal_gate",
+            "discardCardUids": [
+              "@hand:physician:0",
+              "@hand:physician:1",
+              "@hand:physician:2",
+              "@hand:physician:3",
+              "@hand:physician:4"
+            ]
+          }
+        }
+      ],
+      "expect": {
+        "gates": { "portland": { "sealed": true, "warded": false } },
+        "cultists": { "union_station": 1, "observatory_hill": 0, "kenduskeag_cafe": 2 },
+        "actionsRemaining": 4
+      }
+    },
+    {
+      "id": "seal_gate_detective_4_clues_when_insane_triggers_sanctuary_cure",
+      "category": "sealing",
+      "source": "R p.7, p.9, p.12",
+      "given": {
+        "players": ["investigator", "physician", "slayer"],
+        "cultists": {},
+        "shoggoths": {},
+        "actionsRemaining": 3,
+        "investigators": {
+          "investigator": { "locationId": "portland_head_light", "sanity": 0, "isInsane": true },
+          "physician": { "locationId": "portland_head_light", "sanity": 0, "isInsane": true },
+          "slayer": { "locationId": "union_station", "sanity": 4, "isInsane": false }
+        },
+        "hands": {
+          "investigator": ["clue:portland", "clue:portland", "clue:portland", "clue:portland"],
+          "physician": ["clue:bangor"],
+          "slayer": ["clue:eastport"]
+        }
+      },
+      "steps": [
+        {
+          "action": {
+            "type": "seal_gate",
+            "discardCardUids": [
+              "@hand:investigator:0",
+              "@hand:investigator:1",
+              "@hand:investigator:2",
+              "@hand:investigator:3"
+            ]
+          }
+        },
+        {
+          "action": {
+            "type": "resolve_insane_sanctuary",
+            "investigatorId": "investigator",
+            "sanctuary": "cedar_chapel"
+          }
+        }
+      ],
+      "expect": {
+        "gates": { "portland": { "sealed": true } },
+        "actionsRemaining": 3,
+        "investigators": {
+          "investigator": { "locationId": "cedar_chapel", "sanity": 4, "isInsane": false },
+          "physician": { "locationId": "portland_head_light", "sanity": 0, "isInsane": true }
+        }
+      }
+    },
+    {
+      "id": "seal_gate_yig_and_fresnel_lens_waive_or_discount",
+      "category": "sealing",
+      "source": "R p.11; photo:relics_all12",
+      "given": {
+        "players": ["investigator", "physician"],
+        "oldOnes": ["yig", "ithaqua", "nyarlathotep", "yog_sothoth", "dagon", "hastur"],
+        "revealedOldOnes": 1,
+        "cultists": {},
+        "shoggoths": {},
+        "activeRelicEffects": { "nextGateSealCostReduction": 1 },
+        "investigators": { "investigator": { "locationId": "portland_head_light" } },
+        "hands": {
+          "investigator": ["clue:portland", "clue:portland", "clue:portland", "clue:portland", "clue:bar_harbor"],
+          "physician": ["clue:eastport"]
+        }
+      },
+      "steps": [
+        {
+          "action": {
+            "type": "seal_gate",
+            "discardCardUids": [
+              "@hand:investigator:0",
+              "@hand:investigator:1",
+              "@hand:investigator:2",
+              "@hand:investigator:4"
+            ]
+          },
+          "expectIllegal": true
+        },
+        {
+          "action": {
+            "type": "seal_gate",
+            "discardCardUids": [
+              "@hand:investigator:0",
+              "@hand:investigator:1",
+              "@hand:investigator:2",
+              "@hand:investigator:3"
+            ]
+          }
+        }
+      ],
+      "expect": { "gates": { "portland": { "sealed": true } } }
+    },
+    {
+      "id": "seal_gate_4th_gate_immediate_victory",
+      "category": "sealing",
+      "source": "R p.7, p.9",
+      "given": {
+        "players": ["investigator", "physician"],
+        "gates": {
+          "bangor": { "sealed": true, "warded": false },
+          "eastport": { "sealed": true, "warded": false },
+          "bar_harbor": { "sealed": true, "warded": false }
+        },
+        "cultists": {},
+        "shoggoths": {},
+        "investigators": { "investigator": { "locationId": "portland_head_light" } },
+        "hands": {
+          "investigator": ["clue:portland", "clue:portland", "clue:portland", "clue:portland"],
+          "physician": ["clue:bangor"]
+        }
+      },
+      "steps": [
+        {
+          "action": {
+            "type": "seal_gate",
+            "discardCardUids": [
+              "@hand:investigator:0",
+              "@hand:investigator:1",
+              "@hand:investigator:2",
+              "@hand:investigator:3"
+            ]
+          }
+        }
+      ],
+      "expect": {
+        "outcomeStatus": "won",
+        "turnPhase": "game_over"
+      }
+    },
+    {
+      "id": "fix08_paranoid_on_3_cultists_triggers_single_awakening",
+      "category": "sanity",
+      "source": "R p.11; FAQ; #203 Fix 8 (D4)",
+      "given": {
+        "players": ["investigator", "physician"],
+        "oldOnes": ["nyarlathotep", "yig", "ithaqua", "yog_sothoth", "dagon", "hastur"],
+        "revealedOldOnes": 0,
+        "cultists": { "portland_head_light": 3 },
+        "shoggoths": {},
+        "investigators": { "investigator": { "locationId": "bass_harbor_light" } },
+        "dieSequence": ["spawn_2_cultists"]
+      },
+      "steps": [
+        { "action": { "type": "use_gate", "to": "portland_head_light" } }
+      ],
+      "expect": {
+        "revealedOldOnes": 1,
+        "cultists": { "portland_head_light": 3 }
+      }
+    },
+    {
+      "id": "sanity_paranoid_on_2_cultists_places_1_and_triggers_1_awakening",
+      "category": "sanity",
+      "source": "R p.11; FAQ",
+      "given": {
+        "players": ["investigator", "physician"],
+        "oldOnes": ["nyarlathotep", "yig", "ithaqua", "yog_sothoth", "dagon", "hastur"],
+        "revealedOldOnes": 0,
+        "cultists": { "portland_head_light": 2 },
+        "shoggoths": {},
+        "investigators": { "investigator": { "locationId": "bass_harbor_light" } },
+        "dieSequence": ["spawn_2_cultists"]
+      },
+      "steps": [
+        { "action": { "type": "use_gate", "to": "portland_head_light" } }
+      ],
+      "expect": {
+        "revealedOldOnes": 1,
+        "cultists": { "portland_head_light": 3 }
+      }
+    },
+    {
+      "id": "sanity_insane_magician_hand_limit_drops_8_to_7",
+      "category": "sanity",
+      "source": "R p.7, p.12",
+      "given": {
+        "players": ["illusionist", "physician"],
+        "cultists": {},
+        "shoggoths": { "observatory_hill": 1 },
+        "investigators": { "illusionist": { "locationId": "union_station", "sanity": 1, "isInsane": false } },
+        "hands": {
+          "illusionist": [
+            "clue:portland", "clue:portland", "clue:portland", "clue:portland",
+            "clue:bangor", "clue:bangor", "clue:eastport", "clue:bar_harbor"
+          ],
+          "physician": ["clue:bangor"]
+        },
+        "dieSequence": ["lose_1_sanity"]
+      },
+      "steps": [
+        { "action": { "type": "walk", "to": "observatory_hill" } }
+      ],
+      "expect": {
+        "topPromptKind": "hand_limit_discard",
+        "investigators": { "illusionist": { "sanity": 0, "isInsane": true, "handSize": 8 } }
+      }
+    },
+    {
+      "id": "fix06_insane_magician_scrimshaw_noop_only_when_sole_relic",
+      "category": "sanity",
+      "source": "R p.11, p.12; #203 Fix 6 (Neon-Adv #5)",
+      "given": {
+        "players": ["illusionist", "physician"],
+        "turnPhase": "summon",
+        "actionsRemaining": 0,
+        "activeRelicEffects": { "skipNextSummoningStep": true },
+        "cultists": { "observatory_hill": 1 },
+        "shoggoths": {},
+        "investigators": { "illusionist": { "locationId": "union_station", "sanity": 0, "isInsane": true, "playedRelicThisTurn": false } },
+        "hands": { "illusionist": ["relic:scrimshaw_idol", "relic:beacon_lamp"], "physician": ["clue:bangor"] }
+      },
+      "steps": [
+        { "action": { "type": "advance_summon" } },
+        {
+          "action": {
+            "type": "play_relic",
+            "actorId": "illusionist",
+            "cardUid": "@hand:illusionist:0",
+            "payload": { "relicId": "scrimshaw_idol", "mode": "noop" }
+          },
+          "expectIllegal": true
+        },
+        {
+          "action": {
+            "type": "play_relic",
+            "actorId": "illusionist",
+            "cardUid": "@hand:illusionist:1",
+            "payload": { "relicId": "beacon_lamp", "mode": "cultists", "targets": ["observatory_hill"] }
+          }
+        }
+      ],
+      "expect": {
+        "turnNumber": 2,
+        "turnPhase": "actions",
+        "cultists": { "observatory_hill": 0 }
+      }
+    },
+    {
+      "id": "fix06_insane_magician_scrimshaw_noop_allowed_when_sole_relic",
+      "category": "sanity",
+      "source": "R p.11, p.12; #203 Fix 6 (Neon-Adv #5)",
+      "given": {
+        "players": ["illusionist", "physician"],
+        "turnPhase": "summon",
+        "actionsRemaining": 0,
+        "activeRelicEffects": { "skipNextSummoningStep": true },
+        "cultists": {},
+        "shoggoths": {},
+        "investigators": { "illusionist": { "locationId": "union_station", "sanity": 0, "isInsane": true, "playedRelicThisTurn": false } },
+        "hands": { "illusionist": ["relic:scrimshaw_idol"], "physician": ["clue:bangor"] }
+      },
+      "steps": [
+        { "action": { "type": "advance_summon" } },
+        {
+          "action": {
+            "type": "play_relic",
+            "actorId": "illusionist",
+            "cardUid": "@hand:illusionist:0",
+            "payload": { "relicId": "scrimshaw_idol", "mode": "noop" }
+          }
+        }
+      ],
+      "expect": {
+        "turnNumber": 2,
+        "turnPhase": "actions",
+        "investigators": { "illusionist": { "handSize": 0 } }
+      }
+    },
+    {
+      "id": "oo_azathoth_and_sigil_of_leng_refund",
+      "category": "old_ones",
+      "source": "R p.11; photo:ebay_oldones",
+      "given": {
+        "players": ["investigator", "physician"],
+        "oldOnes": ["azathoth", "ithaqua", "nyarlathotep", "yig", "yog_sothoth", "dagon"],
+        "revealedOldOnes": 0,
+        "turnPhase": "summon",
+        "actionsRemaining": 0,
+        "cultists": { "union_station": 3 },
+        "shoggoths": {},
+        "hands": { "investigator": ["relic:sigil_of_leng"], "physician": ["clue:bangor"] },
+        "summoningDeckTop": ["union_station", "observatory_hill"],
+        "dieSequence": ["blank"]
+      },
+      "steps": [
+        { "action": { "type": "advance_summon" } },
+        {
+          "action": {
+            "type": "play_relic",
+            "actorId": "investigator",
+            "cardUid": "@hand:investigator:0",
+            "payload": { "relicId": "sigil_of_leng", "targetOldOneId": "azathoth" }
+          }
+        },
+        { "action": { "type": "advance_summon" } }
+      ],
+      "expect": {
+        "azathothRemovedCultists": 0,
+        "canceledOldOnes": ["azathoth"],
+        "cultists": { "union_station": 3, "observatory_hill": 1 },
+        "cultistSupply": 22,
+        "turnNumber": 2
+      }
+    },
+    {
+      "id": "fix09_atlach_nacha_warded_town_forbids_free_cultist_when_sanity_ge_2",
+      "category": "old_ones",
+      "source": "R p.11; FAQ; #203 Fix 9 (D5)",
+      "given": {
+        "players": ["investigator", "physician"],
+        "oldOnes": ["atlach_nacha", "ithaqua", "nyarlathotep", "yig", "yog_sothoth", "dagon"],
+        "revealedOldOnes": 0,
+        "turnPhase": "summon",
+        "actionsRemaining": 0,
+        "gates": { "bangor": { "sealed": true, "warded": true } },
+        "cultists": { "union_station": 3 },
+        "shoggoths": {},
+        "investigators": {
+          "investigator": { "locationId": "kenduskeag_cafe", "sanity": 3, "isInsane": false },
+          "physician": { "locationId": "cedar_chapel", "sanity": 1, "isInsane": false }
+        },
+        "hands": { "investigator": ["clue:portland"], "physician": ["clue:bangor"] },
+        "summoningDeckTop": ["union_station", "observatory_hill"]
+      },
+      "steps": [
+        { "action": { "type": "advance_summon" } },
+        { "action": { "type": "resolve_atlach_nacha", "investigatorId": "investigator", "choice": "place_cultist" }, "expectIllegal": true },
+        { "action": { "type": "resolve_atlach_nacha", "investigatorId": "investigator", "choice": "lose_sanity" } },
+        { "action": { "type": "resolve_atlach_nacha", "investigatorId": "physician", "choice": "lose_sanity" }, "expectIllegal": true },
+        { "action": { "type": "resolve_atlach_nacha", "investigatorId": "physician", "choice": "place_cultist" } }
+      ],
+      "expect": {
+        "investigators": {
+          "investigator": { "sanity": 2 },
+          "physician": { "sanity": 1 }
+        },
+        "cultists": { "cedar_chapel": 0, "observatory_hill": 1 },
+        "turnNumber": 2
+      }
+    },
+    {
+      "id": "fix03_nested_hastur_tie_break_drains_before_atlach_nacha_p2",
+      "category": "old_ones",
+      "source": "R p.8, p.11; #203 Fix 3 (Adversary #3)",
+      "given": {
+        "players": ["investigator", "physician"],
+        "oldOnes": ["atlach_nacha", "hastur", "nyarlathotep", "yig", "yog_sothoth", "dagon"],
+        "revealedOldOnes": 0,
+        "turnPhase": "summon",
+        "actionsRemaining": 0,
+        "cultists": { "union_station": 3, "observatory_hill": 3 },
+        "shoggoths": {},
+        "investigators": {
+          "investigator": { "locationId": "observatory_hill", "sanity": 1, "isInsane": false },
+          "physician": { "locationId": "munjoy_wharf", "sanity": 4, "isInsane": false }
+        },
+        "hands": { "investigator": ["clue:portland"], "physician": ["clue:bangor"] },
+        "summoningDeckTop": ["union_station", "kenduskeag_cafe"],
+        "summoningDeckBottom": ["harbor_fish_market"]
+      },
+      "steps": [
+        { "action": { "type": "advance_summon" } },
+        { "action": { "type": "resolve_atlach_nacha", "investigatorId": "investigator", "choice": "place_cultist" } }
+      ],
+      "expect": {
+        "revealedOldOnes": 2,
+        "topPromptKind": "shoggoth_tie_break",
+        "shoggoths": { "harbor_fish_market": 1 }
+      }
+    },
+    {
+      "id": "fix03_nested_hastur_completes_then_resumes_atlach_nacha_p2",
+      "category": "old_ones",
+      "source": "R p.8, p.11; #203 Fix 3 (Adversary #3)",
+      "given": {
+        "players": ["investigator", "physician"],
+        "oldOnes": ["atlach_nacha", "hastur", "nyarlathotep", "yig", "yog_sothoth", "dagon"],
+        "revealedOldOnes": 0,
+        "turnPhase": "summon",
+        "actionsRemaining": 0,
+        "cultists": { "union_station": 3, "observatory_hill": 3 },
+        "shoggoths": {},
+        "investigators": {
+          "investigator": { "locationId": "observatory_hill", "sanity": 1, "isInsane": false },
+          "physician": { "locationId": "munjoy_wharf", "sanity": 4, "isInsane": false }
+        },
+        "hands": { "investigator": ["clue:portland"], "physician": ["clue:bangor"] },
+        "summoningDeckTop": ["union_station", "kenduskeag_cafe"],
+        "summoningDeckBottom": ["harbor_fish_market"]
+      },
+      "steps": [
+        { "action": { "type": "advance_summon" } },
+        { "action": { "type": "resolve_atlach_nacha", "investigatorId": "investigator", "choice": "place_cultist" } },
+        { "action": { "type": "resolve_shoggoth_tie_break", "chosenNextLocation": "thunder_hole_wharf" } }
+      ],
+      "expect": {
+        "topPromptKind": "atlach_nacha_choice",
+        "shoggoths": { "thunder_hole_wharf": 1 }
+      }
+    },
+    {
+      "id": "oo_dagon_places_on_all_4_gates_respecting_ward",
+      "category": "old_ones",
+      "source": "R p.11",
+      "given": {
+        "players": ["investigator", "physician"],
+        "oldOnes": ["dagon", "ithaqua", "nyarlathotep", "yig", "yog_sothoth", "hastur"],
+        "revealedOldOnes": 0,
+        "turnPhase": "summon",
+        "actionsRemaining": 0,
+        "gates": { "bangor": { "sealed": true, "warded": true }, "eastport": { "sealed": true, "warded": false } },
+        "cultists": { "union_station": 3 },
+        "shoggoths": {},
+        "hands": { "investigator": ["clue:portland"], "physician": ["clue:bangor"] },
+        "summoningDeckTop": ["union_station", "munjoy_wharf"]
+      },
+      "steps": [
+        { "action": { "type": "advance_summon" } }
+      ],
+      "expect": {
+        "cultists": {
+          "portland_head_light": 1,
+          "sawmill_ruins": 0,
+          "passamaquoddy_infirmary": 1,
+          "bass_harbor_light": 1,
+          "munjoy_wharf": 1
+        },
+        "turnNumber": 2
+      }
+    },
+    {
+      "id": "oo_nyarlathotep_blocks_use_gate_and_cites_reason",
+      "category": "old_ones",
+      "source": "R p.11",
+      "given": {
+        "players": ["investigator", "physician"],
+        "oldOnes": ["nyarlathotep", "ithaqua", "yig", "yog_sothoth", "dagon", "hastur"],
+        "revealedOldOnes": 1,
+        "cultists": {},
+        "shoggoths": {},
+        "investigators": { "investigator": { "locationId": "portland_head_light" } }
+      },
+      "steps": [
+        { "action": { "type": "use_gate", "to": "bass_harbor_light" }, "expectIllegal": true }
+      ],
+      "expect": { "actionsRemaining": 4 }
+    },
+    {
+      "id": "oo_shub_niggurath_4_bottom_cards_ignore_shoggoth_icons",
+      "category": "old_ones",
+      "source": "R p.11",
+      "given": {
+        "players": ["investigator", "physician"],
+        "oldOnes": ["shub_niggurath", "ithaqua", "nyarlathotep", "yig", "yog_sothoth", "dagon"],
+        "revealedOldOnes": 0,
+        "turnPhase": "summon",
+        "actionsRemaining": 0,
+        "cultists": { "union_station": 3 },
+        "shoggoths": { "cedar_chapel": 1 },
+        "hands": { "investigator": ["clue:portland"], "physician": ["clue:bangor"] },
+        "summoningDeckTop": ["union_station", "kenduskeag_cafe"],
+        "summoningDeckBottom": ["acadia_pines", "jordan_pond_lodge", "penobscot_inn", "caribou_bog"]
+      },
+      "steps": [
+        { "action": { "type": "advance_summon" } }
+      ],
+      "expect": {
+        "cultists": {
+          "acadia_pines": 1,
+          "jordan_pond_lodge": 1,
+          "penobscot_inn": 1,
+          "caribou_bog": 1
+        },
+        "shoggoths": { "cedar_chapel": 1 }
+      }
+    },
+    {
+      "id": "oo_shudde_mell_2p_3_sanity_and_3p_4_sanity",
+      "category": "old_ones",
+      "source": "R p.11",
+      "given": {
+        "players": ["investigator", "physician", "slayer"],
+        "oldOnes": ["shudde_mell", "ithaqua", "nyarlathotep", "yig", "yog_sothoth", "dagon"],
+        "revealedOldOnes": 0,
+        "turnPhase": "summon",
+        "actionsRemaining": 0,
+        "cultists": { "union_station": 3 },
+        "shoggoths": {},
+        "hands": { "investigator": ["clue:portland"], "physician": ["clue:bangor"], "slayer": ["clue:eastport"] },
+        "summoningDeckTop": ["union_station", "kenduskeag_cafe"]
+      },
+      "steps": [
+        { "action": { "type": "advance_summon" } },
+        { "action": { "type": "resolve_shudde_mell", "allocations": { "investigator": 2, "physician": 1, "slayer": 1 } } }
+      ],
+      "expect": {
+        "investigators": {
+          "investigator": { "sanity": 2 },
+          "physician": { "sanity": 3 },
+          "slayer": { "sanity": 3 }
+        },
+        "turnNumber": 2
+      }
+    },
+    {
+      "id": "oo_tsathoggua_shortfall_auto_discards_all",
+      "category": "old_ones",
+      "source": "R p.11",
+      "given": {
+        "players": ["investigator", "physician", "slayer"],
+        "oldOnes": ["tsathoggua", "ithaqua", "nyarlathotep", "yig", "yog_sothoth", "dagon"],
+        "revealedOldOnes": 0,
+        "turnPhase": "summon",
+        "actionsRemaining": 0,
+        "cultists": { "union_station": 3 },
+        "shoggoths": {},
+        "hands": { "investigator": ["clue:portland"], "physician": [], "slayer": [] },
+        "summoningDeckTop": ["union_station", "kenduskeag_cafe"]
+      },
+      "steps": [
+        { "action": { "type": "advance_summon" } }
+      ],
+      "expect": {
+        "investigators": { "investigator": { "handSize": 0 } },
+        "turnNumber": 2
+      }
+    },
+    {
+      "id": "oo_yog_sothoth_blocks_non_active_relic_play",
+      "category": "old_ones",
+      "source": "R p.11",
+      "given": {
+        "players": ["investigator", "physician"],
+        "oldOnes": ["yog_sothoth", "ithaqua", "nyarlathotep", "yig", "dagon", "hastur"],
+        "revealedOldOnes": 1,
+        "cultists": {},
+        "shoggoths": {},
+        "hands": { "investigator": ["relic:granite_fetish"], "physician": ["relic:fog_bell_chime"] },
+        "dieSequence": ["blank"]
+      },
+      "steps": [
+        {
+          "action": {
+            "type": "play_relic",
+            "actorId": "physician",
+            "cardUid": "@hand:physician:0",
+            "payload": { "relicId": "fog_bell_chime", "mode": "all_plus_one" }
+          },
+          "expectIllegal": true
+        },
+        {
+          "action": {
+            "type": "play_relic",
+            "actorId": "investigator",
+            "cardUid": "@hand:investigator:0",
+            "payload": { "relicId": "granite_fetish" }
+          }
+        }
+      ],
+      "expect": { "investigators": { "investigator": { "handSize": 0 } } }
+    },
+    {
+      "id": "oo_shoggoth_enters_open_gate_then_exits_on_next_move",
+      "category": "old_ones",
+      "source": "R p.10",
+      "given": {
+        "players": ["investigator", "physician"],
+        "oldOnes": ["nyarlathotep", "ithaqua", "yig", "yog_sothoth", "dagon", "hastur"],
+        "revealedOldOnes": 0,
+        "turnPhase": "summon",
+        "actionsRemaining": 0,
+        "cultists": {},
+        "shoggoths": { "cedar_chapel": 1 },
+        "hands": { "investigator": ["clue:portland"], "physician": ["clue:bangor"] },
+        "summoningDeckTop": ["observatory_hill", "custom_house_lodge"]
+      },
+      "steps": [
+        { "action": { "type": "advance_summon" } }
+      ],
+      "expect": {
+        "shoggoths": { "cedar_chapel": 0, "sawmill_ruins": 0 },
+        "shoggothSupply": 3,
+        "revealedOldOnes": 1,
+        "turnNumber": 2
+      }
+    },
+    {
+      "id": "fix01_between_summoning_cards_relic_window_and_ward_before_card2",
+      "category": "relics",
+      "source": "R p.8; #203 Fix 1 (D1)",
+      "given": {
+        "players": ["investigator", "physician"],
+        "turnPhase": "summon",
+        "actionsRemaining": 0,
+        "gates": { "bangor": { "sealed": true, "warded": false } },
+        "cultists": {},
+        "shoggoths": {},
+        "hands": { "investigator": ["relic:granite_ward_stone"], "physician": ["clue:bangor"] },
+        "summoningDeckTop": ["union_station", "kenduskeag_cafe"],
+        "dieSequence": ["blank"]
+      },
+      "steps": [
+        { "action": { "type": "advance_summon" } },
+        {
+          "action": {
+            "type": "play_relic",
+            "actorId": "investigator",
+            "cardUid": "@hand:investigator:0",
+            "payload": { "relicId": "granite_ward_stone", "town": "bangor" }
+          }
+        },
+        { "action": { "type": "advance_summon" } }
+      ],
+      "expect": {
+        "gates": { "bangor": { "sealed": true, "warded": true } },
+        "cultists": { "union_station": 1, "kenduskeag_cafe": 0 },
+        "turnNumber": 2
+      }
+    },
+    {
+      "id": "fix01_post_summoning_window_opens_before_turn_handoff",
+      "category": "relics",
+      "source": "R p.8; #203 Fix 1 (D1)",
+      "given": {
+        "players": ["investigator", "physician"],
+        "oldOnes": ["yog_sothoth", "ithaqua", "nyarlathotep", "yig", "dagon", "hastur"],
+        "revealedOldOnes": 1,
+        "turnPhase": "summon",
+        "actionsRemaining": 0,
+        "cultists": {},
+        "shoggoths": {},
+        "hands": { "investigator": ["relic:beacon_lamp"], "physician": ["clue:bangor"] },
+        "summoningDeckTop": ["union_station", "observatory_hill"],
+        "dieSequence": ["blank"]
+      },
+      "steps": [
+        { "action": { "type": "advance_summon" } },
+        { "action": { "type": "advance_summon" } }
+      ],
+      "expect": {
+        "topPromptKind": "post_summoning_window",
+        "turnNumber": 1,
+        "activePlayerIndex": 0,
+        "cultists": { "union_station": 1, "observatory_hill": 1 }
+      }
+    },
+    {
+      "id": "fix01_post_summoning_window_relic_then_finish_turn",
+      "category": "relics",
+      "source": "R p.8; #203 Fix 1 (D1)",
+      "given": {
+        "players": ["investigator", "physician"],
+        "oldOnes": ["yog_sothoth", "ithaqua", "nyarlathotep", "yig", "dagon", "hastur"],
+        "revealedOldOnes": 1,
+        "turnPhase": "summon",
+        "actionsRemaining": 0,
+        "cultists": {},
+        "shoggoths": {},
+        "hands": { "investigator": ["relic:beacon_lamp"], "physician": ["clue:bangor"] },
+        "summoningDeckTop": ["union_station", "observatory_hill"],
+        "dieSequence": ["blank"]
+      },
+      "steps": [
+        { "action": { "type": "advance_summon" } },
+        { "action": { "type": "advance_summon" } },
+        {
+          "action": {
+            "type": "play_relic",
+            "actorId": "investigator",
+            "cardUid": "@hand:investigator:0",
+            "payload": { "relicId": "beacon_lamp", "mode": "cultists", "targets": ["union_station", "observatory_hill"] }
+          }
+        },
+        { "action": { "type": "advance_summon" } }
+      ],
+      "expect": {
+        "turnNumber": 2,
+        "activePlayerIndex": 1,
+        "turnPhase": "actions",
+        "cultists": { "union_station": 0, "observatory_hill": 0 }
+      }
+    },
+    {
+      "id": "fix01_summoning_auto_skips_windows_without_playable_relic",
+      "category": "relics",
+      "source": "R p.8; #203 Fix 1 (D1)",
+      "given": {
+        "players": ["investigator", "physician"],
+        "turnPhase": "summon",
+        "actionsRemaining": 0,
+        "cultists": {},
+        "shoggoths": {},
+        "hands": { "investigator": ["relic:scrimshaw_idol"], "physician": ["clue:bangor"] },
+        "summoningDeckTop": ["union_station", "observatory_hill"]
+      },
+      "steps": [
+        { "action": { "type": "advance_summon" } }
+      ],
+      "expect": {
+        "promptQueueLength": 0,
+        "turnNumber": 2,
+        "activePlayerIndex": 1,
+        "cultists": { "union_station": 1, "observatory_hill": 1 }
+      }
+    },
+    {
+      "id": "fix10_beacon_lamp_spread_purge_enumerated_and_no_shoggoth_relic",
+      "category": "relics",
+      "source": "R p.11; #203 Fix 10",
+      "given": {
+        "players": ["investigator", "physician"],
+        "cultists": { "union_station": 3, "observatory_hill": 3, "old_port_precinct": 3, "kenduskeag_cafe": 3 },
+        "shoggoths": { "munjoy_wharf": 1 },
+        "hands": { "investigator": ["relic:beacon_lamp"], "physician": ["clue:bangor"] },
+        "dieSequence": ["blank"]
+      },
+      "steps": [
+        {
+          "action": {
+            "type": "play_relic",
+            "actorId": "investigator",
+            "cardUid": "@hand:investigator:0",
+            "payload": {
+              "relicId": "beacon_lamp",
+              "mode": "cultists",
+              "targets": ["union_station", "observatory_hill", "old_port_precinct", "kenduskeag_cafe"]
+            }
+          }
+        }
+      ],
+      "expect": {
+        "cultists": {
+          "union_station": 2,
+          "observatory_hill": 2,
+          "old_port_precinct": 2,
+          "kenduskeag_cafe": 2
+        }
+      }
+    },
+    {
+      "id": "relic_beacon_lamp_shoggoth_gives_no_reserve_relic",
+      "category": "relics",
+      "source": "R p.11; photo:relics_all12",
+      "given": {
+        "players": ["investigator", "physician"],
+        "cultists": {},
+        "shoggoths": { "munjoy_wharf": 1 },
+        "hands": { "investigator": ["relic:beacon_lamp"], "physician": ["clue:bangor"] },
+        "dieSequence": ["blank"]
+      },
+      "steps": [
+        {
+          "action": {
+            "type": "play_relic",
+            "actorId": "investigator",
+            "cardUid": "@hand:investigator:0",
+            "payload": { "relicId": "beacon_lamp", "mode": "shoggoth", "targetLocation": "munjoy_wharf" }
+          }
+        }
+      ],
+      "expect": {
+        "shoggoths": { "munjoy_wharf": 0 },
+        "shoggothSupply": 3,
+        "investigators": { "investigator": { "handSize": 0 } }
+      }
+    },
+    {
+      "id": "relic_granite_fetish_skips_next_summoning_step",
+      "category": "relics",
+      "source": "R p.11; photo:relics_all12",
+      "given": {
+        "players": ["investigator", "physician"],
+        "turnPhase": "summon",
+        "actionsRemaining": 0,
+        "cultists": {},
+        "shoggoths": {},
+        "hands": { "investigator": ["relic:granite_fetish"], "physician": ["clue:bangor"] },
+        "summoningDeckTop": ["union_station", "observatory_hill"],
+        "dieSequence": ["blank"]
+      },
+      "steps": [
+        {
+          "action": {
+            "type": "play_relic",
+            "actorId": "investigator",
+            "cardUid": "@hand:investigator:0",
+            "payload": { "relicId": "granite_fetish" }
+          }
+        },
+        { "action": { "type": "advance_summon" } }
+      ],
+      "expect": {
+        "cultists": { "union_station": 0, "observatory_hill": 0 },
+        "turnNumber": 2
+      }
+    },
+    {
+      "id": "relic_bowdoin_folio_reorders_top_4_and_sets_known_top_deck",
+      "category": "relics",
+      "source": "R p.11; photo:relics_all12",
+      "given": {
+        "players": ["investigator", "physician"],
+        "cultists": {},
+        "shoggoths": {},
+        "hands": { "investigator": ["relic:bowdoin_folio"], "physician": ["clue:bangor"] },
+        "playerDeckTop": ["clue:portland", "clue:bangor", "clue:eastport", "clue:bar_harbor"],
+        "dieSequence": ["blank"]
+      },
+      "steps": [
+        {
+          "action": {
+            "type": "play_relic",
+            "actorId": "investigator",
+            "cardUid": "@hand:investigator:0",
+            "payload": { "relicId": "bowdoin_folio" }
+          }
+        },
+        {
+          "action": {
+            "type": "resolve_folio_order",
+            "orderedCardUids": ["@peek:3", "@peek:2", "@peek:1", "@peek:0"]
+          }
+        }
+      ],
+      "expect": {
+        "knownTopDeckLength": 4,
+        "promptQueueLength": 0
+      }
+    },
+    {
+      "id": "relic_mariners_sandglass_active_receives_clue_actor_rolls",
+      "category": "relics",
+      "source": "R p.11; photo:relics_all12",
+      "given": {
+        "players": ["investigator", "physician"],
+        "cultists": {},
+        "shoggoths": {},
+        "hands": { "investigator": ["clue:portland"], "physician": ["relic:mariners_sandglass"] },
+        "playerDiscard": ["clue:eastport"],
+        "dieSequence": ["lose_1_sanity"]
+      },
+      "steps": [
+        {
+          "action": {
+            "type": "play_relic",
+            "actorId": "physician",
+            "cardUid": "@hand:physician:0",
+            "payload": { "relicId": "mariners_sandglass", "cardUid": "@discard:0" }
+          }
+        }
+      ],
+      "expect": {
+        "investigators": {
+          "investigator": { "handSize": 2, "sanity": 4 },
+          "physician": { "handSize": 0, "sanity": 3 }
+        }
+      }
+    },
+    {
+      "id": "relic_silver_harbor_key_active_teleports_actor_rolls",
+      "category": "relics",
+      "source": "R p.11; photo:relics_all12",
+      "given": {
+        "players": ["investigator", "physician"],
+        "cultists": {},
+        "shoggoths": {},
+        "hands": { "investigator": ["clue:portland"], "physician": ["relic:silver_harbor_key"] },
+        "dieSequence": ["lose_1_sanity"]
+      },
+      "steps": [
+        {
+          "action": {
+            "type": "play_relic",
+            "actorId": "physician",
+            "cardUid": "@hand:physician:0",
+            "payload": { "relicId": "silver_harbor_key", "to": "bass_harbor_light" }
+          }
+        }
+      ],
+      "expect": {
+        "investigators": {
+          "investigator": { "locationId": "bass_harbor_light", "sanity": 4 },
+          "physician": { "locationId": "union_station", "sanity": 3 }
+        }
+      }
+    },
+    {
+      "id": "relic_caulked_iron_box_suppresses_rolls_without_rolling",
+      "category": "relics",
+      "source": "R p.11; photo:relics_all12",
+      "given": {
+        "players": ["investigator", "physician"],
+        "cultists": {},
+        "shoggoths": { "observatory_hill": 1 },
+        "hands": { "investigator": ["relic:caulked_iron_box"], "physician": ["clue:bangor"] },
+        "dieSequence": ["lose_2_sanity"]
+      },
+      "steps": [
+        {
+          "action": {
+            "type": "play_relic",
+            "actorId": "investigator",
+            "cardUid": "@hand:investigator:0",
+            "payload": { "relicId": "caulked_iron_box" }
+          }
+        },
+        { "action": { "type": "walk", "to": "observatory_hill" } }
+      ],
+      "expect": {
+        "investigators": { "investigator": { "locationId": "observatory_hill", "sanity": 4 } }
+      }
+    },
+    {
+      "id": "relic_binnacle_mirror_swaps_clues_remotely",
+      "category": "relics",
+      "source": "R p.11; photo:relics_all12",
+      "given": {
+        "players": ["investigator", "physician"],
+        "cultists": {},
+        "shoggoths": {},
+        "investigators": {
+          "investigator": { "locationId": "union_station" },
+          "physician": { "locationId": "bass_harbor_light" }
+        },
+        "hands": {
+          "investigator": ["relic:binnacle_mirror", "clue:portland"],
+          "physician": ["clue:bar_harbor"]
+        },
+        "dieSequence": ["blank"]
+      },
+      "steps": [
+        {
+          "action": {
+            "type": "play_relic",
+            "actorId": "investigator",
+            "cardUid": "@hand:investigator:0",
+            "payload": {
+              "relicId": "binnacle_mirror",
+              "myClueUid": "@hand:investigator:1",
+              "otherInvestigatorId": "physician",
+              "theirClueUid": "@hand:physician:0"
+            }
+          }
+        }
+      ],
+      "expect": {
+        "investigators": {
+          "investigator": { "handSize": 1 },
+          "physician": { "handSize": 1 }
+        }
+      }
+    },
+    {
+      "id": "dread_rising_4_steps_in_exact_order",
+      "category": "dread_rising",
+      "source": "R p.8",
+      "given": {
+        "players": ["investigator", "physician"],
+        "oldOnes": ["nyarlathotep", "ithaqua", "yig", "yog_sothoth", "dagon", "hastur"],
+        "revealedOldOnes": 0,
+        "turnPhase": "draw",
+        "actionsRemaining": 0,
+        "cultists": {},
+        "shoggoths": {},
+        "hands": { "investigator": ["clue:portland"], "physician": ["clue:bangor"] },
+        "playerDeckTop": ["dread_rising", "clue:eastport"],
+        "summoningDeckBottom": ["munjoy_wharf"],
+        "dieSequence": ["lose_1_sanity"]
+      },
+      "steps": [
+        { "action": { "type": "advance_draw" } }
+      ],
+      "expect": {
+        "turnPhase": "summon",
+        "revealedOldOnes": 1,
+        "shoggoths": { "munjoy_wharf": 1 },
+        "investigators": { "investigator": { "sanity": 3, "handSize": 2 } }
+      }
+    },
+    {
+      "id": "fix07_hand_limit_deferred_until_after_dread_rising_2",
+      "category": "dread_rising",
+      "source": "R p.7-8; #203 Fix 7 (D7)",
+      "given": {
+        "players": ["illusionist", "physician"],
+        "oldOnes": ["ithaqua", "nyarlathotep", "yig", "yog_sothoth", "dagon", "hastur"],
+        "revealedOldOnes": 0,
+        "turnPhase": "draw",
+        "actionsRemaining": 0,
+        "cultists": {},
+        "shoggoths": {},
+        "hands": {
+          "illusionist": ["relic:granite_fetish"],
+          "physician": [
+            "clue:portland", "clue:portland", "clue:portland",
+            "clue:bangor", "clue:bangor", "clue:eastport", "clue:bar_harbor"
+          ]
+        },
+        "playerDeckTop": ["dread_rising", "dread_rising"],
+        "dieSequence": ["blank", "blank"]
+      },
+      "steps": [
+        { "action": { "type": "advance_draw" } },
+        {
+          "action": {
+            "type": "give_relic",
+            "actorId": "illusionist",
+            "toInvestigatorId": "physician",
+            "cardUid": "@hand:illusionist:0",
+            "asFreeIllusionistAction": true
+          }
+        }
+      ],
+      "expect": {
+        "topPromptKind": "between_dread_rising",
+        "investigators": { "physician": { "handSize": 8 } }
+      }
+    },
+    {
+      "id": "fix07_hand_limit_fires_after_dread_rising_2_completes",
+      "category": "dread_rising",
+      "source": "R p.7-8; #203 Fix 7 (D7)",
+      "given": {
+        "players": ["illusionist", "physician"],
+        "oldOnes": ["ithaqua", "nyarlathotep", "yig", "yog_sothoth", "dagon", "hastur"],
+        "revealedOldOnes": 0,
+        "turnPhase": "draw",
+        "actionsRemaining": 0,
+        "cultists": {},
+        "shoggoths": {},
+        "hands": {
+          "illusionist": ["relic:granite_fetish"],
+          "physician": [
+            "clue:portland", "clue:portland", "clue:portland",
+            "clue:bangor", "clue:bangor", "clue:eastport", "clue:bar_harbor"
+          ]
+        },
+        "playerDeckTop": ["dread_rising", "dread_rising"],
+        "dieSequence": ["blank", "blank"]
+      },
+      "steps": [
+        { "action": { "type": "advance_draw" } },
+        {
+          "action": {
+            "type": "give_relic",
+            "actorId": "illusionist",
+            "toInvestigatorId": "physician",
+            "cardUid": "@hand:illusionist:0",
+            "asFreeIllusionistAction": true
+          }
+        },
+        { "action": { "type": "continue_after_dread_rising" } }
+      ],
+      "expect": {
+        "topPromptKind": "hand_limit_discard",
+        "revealedOldOnes": 2,
+        "investigators": { "physician": { "handSize": 8 } }
+      }
+    },
+    {
+      "id": "loss_cthulhu_awakened_slot6",
+      "category": "losses",
+      "source": "R p.9, p.11",
+      "given": {
+        "players": ["investigator", "physician"],
+        "oldOnes": ["ithaqua", "nyarlathotep", "yig", "yog_sothoth", "dagon", "azathoth"],
+        "revealedOldOnes": 6,
+        "turnPhase": "summon",
+        "actionsRemaining": 0,
+        "cultists": { "union_station": 3 },
+        "shoggoths": {},
+        "azathothRemovedCultists": 3,
+        "summoningDeckTop": ["union_station"]
+      },
+      "steps": [
+        { "action": { "type": "advance_summon" } }
+      ],
+      "expect": { "outcomeStatus": "lost", "lossReason": "cthulhu_awakened" }
+    },
+    {
+      "id": "loss_no_cultists_in_supply",
+      "category": "losses",
+      "source": "R p.9",
+      "given": {
+        "players": ["investigator", "physician"],
+        "turnPhase": "summon",
+        "actionsRemaining": 0,
+        "cultists": {
+          "union_station": 3, "observatory_hill": 3, "old_port_precinct": 3,
+          "portland_head_light": 3, "custom_house_lodge": 3, "munjoy_wharf": 3,
+          "kenduskeag_cafe": 3, "cedar_chapel": 3, "penobscot_inn": 2
+        },
+        "shoggoths": {},
+        "summoningDeckTop": ["caribou_bog"]
+      },
+      "steps": [
+        { "action": { "type": "advance_summon" } }
+      ],
+      "expect": { "outcomeStatus": "lost", "lossReason": "no_cultists_in_supply" }
+    },
+    {
+      "id": "loss_no_shoggoths_in_supply",
+      "category": "losses",
+      "source": "R p.9",
+      "given": {
+        "players": ["investigator", "physician"],
+        "turnPhase": "draw",
+        "actionsRemaining": 0,
+        "cultists": {},
+        "shoggoths": { "observatory_hill": 1, "cedar_chapel": 1, "munjoy_wharf": 1 },
+        "playerDeckTop": ["dread_rising", "clue:portland"],
+        "summoningDeckBottom": ["acadia_pines"],
+        "dieSequence": ["blank"]
+      },
+      "steps": [
+        { "action": { "type": "advance_draw" } }
+      ],
+      "expect": { "outcomeStatus": "lost", "lossReason": "no_shoggoths_in_supply" }
+    },
+    {
+      "id": "loss_player_deck_exhausted_lt_2",
+      "category": "losses",
+      "source": "R p.7, p.9",
+      "given": {
+        "players": ["investigator", "physician"],
+        "turnPhase": "draw",
+        "actionsRemaining": 0,
+        "cultists": {},
+        "shoggoths": {},
+        "playerDeckExactSize": 1
+      },
+      "steps": [
+        { "action": { "type": "advance_draw" } }
+      ],
+      "expect": { "outcomeStatus": "lost", "lossReason": "player_deck_exhausted" }
+    },
+    {
+      "id": "loss_all_investigators_insane",
+      "category": "losses",
+      "source": "R p.9",
+      "given": {
+        "players": ["investigator", "physician"],
+        "cultists": {},
+        "shoggoths": { "observatory_hill": 1 },
+        "investigators": {
+          "investigator": { "locationId": "union_station", "sanity": 1, "isInsane": false },
+          "physician": { "locationId": "union_station", "sanity": 0, "isInsane": true }
+        },
+        "dieSequence": ["lose_1_sanity"]
+      },
+      "steps": [
+        { "action": { "type": "walk", "to": "observatory_hill" } }
+      ],
+      "expect": { "outcomeStatus": "lost", "lossReason": "all_investigators_insane" }
+    },
+    {
+      "id": "move_use_gate_onto_shoggoth_rolls_twice",
+      "category": "movement",
+      "source": "R p.6, p.11",
+      "given": {
+        "players": ["investigator", "physician"],
+        "cultists": {},
+        "shoggoths": { "bass_harbor_light": 1 },
+        "investigators": { "investigator": { "locationId": "portland_head_light", "sanity": 4 } },
+        "dieSequence": ["lose_1_sanity", "lose_1_sanity"]
+      },
+      "steps": [
+        { "action": { "type": "use_gate", "to": "bass_harbor_light" } }
+      ],
+      "expect": {
+        "investigators": { "investigator": { "locationId": "bass_harbor_light", "sanity": 2 } }
+      }
+    },
+    {
+      "id": "move_ithaqua_does_not_block_bus_or_gate",
+      "category": "movement",
+      "source": "R p.11",
+      "given": {
+        "players": ["investigator", "physician"],
+        "oldOnes": ["ithaqua", "nyarlathotep", "yig", "yog_sothoth", "dagon", "hastur"],
+        "revealedOldOnes": 1,
+        "cultists": { "union_station": 3 },
+        "shoggoths": {},
+        "investigators": { "investigator": { "locationId": "union_station" } },
+        "hands": { "investigator": ["clue:portland"], "physician": ["clue:bangor"] }
+      },
+      "steps": [
+        { "action": { "type": "take_bus", "to": "portland_head_light", "discardCardUid": "@hand:investigator:0" } }
+      ],
+      "expect": {
+        "investigators": { "investigator": { "locationId": "portland_head_light" } }
+      }
+    },
+    {
+      "id": "move_ithaqua_lifted_when_cultists_drop_to_1",
+      "category": "movement",
+      "source": "R p.11",
+      "given": {
+        "players": ["esotericist", "physician"],
+        "oldOnes": ["ithaqua", "nyarlathotep", "yig", "yog_sothoth", "dagon", "hastur"],
+        "revealedOldOnes": 1,
+        "cultists": { "union_station": 2 },
+        "shoggoths": {},
+        "investigators": { "esotericist": { "locationId": "union_station" } }
+      },
+      "steps": [
+        { "action": { "type": "walk", "to": "observatory_hill" }, "expectIllegal": true },
+        { "action": { "type": "esotericist_move_cultist", "from": "union_station", "to": "observatory_hill" } },
+        { "action": { "type": "walk", "to": "kenduskeag_cafe" } }
+      ],
+      "expect": {
+        "investigators": { "esotericist": { "locationId": "kenduskeag_cafe" } }
+      }
+    },
+    {
+      "id": "move_occultist_sane_2step_cultist_and_2a_shoggoth_no_gate_awakening",
+      "category": "abilities",
+      "source": "R p.12",
+      "given": {
+        "players": ["esotericist", "physician"],
+        "cultists": { "union_station": 1 },
+        "shoggoths": { "old_port_precinct": 1 },
+        "investigators": {
+          "esotericist": { "locationId": "union_station" },
+          "physician": { "locationId": "portland_head_light", "sanity": 4 }
+        },
+        "dieSequence": ["lose_1_sanity"]
+      },
+      "steps": [
+        { "action": { "type": "esotericist_move_cultist", "from": "union_station", "via": "observatory_hill", "to": "portland_head_light" } },
+        { "action": { "type": "esotericist_move_shoggoth", "from": "old_port_precinct", "to": "portland_head_light" } }
+      ],
+      "expect": {
+        "actionsRemaining": 1,
+        "revealedOldOnes": 0,
+        "cultists": { "portland_head_light": 1 },
+        "shoggoths": { "portland_head_light": 1 },
+        "investigators": { "physician": { "sanity": 3 } }
+      }
+    },
+    {
+      "id": "combat_defeat_shoggoth_requires_3_actions_same_turn",
+      "category": "combat",
+      "source": "R p.6",
+      "given": {
+        "players": ["investigator", "physician"],
+        "actionsRemaining": 2,
+        "actionsTakenThisTurn": 2,
+        "cultists": {},
+        "shoggoths": { "union_station": 1 }
+      },
+      "steps": [
+        { "action": { "type": "defeat_shoggoth" }, "expectIllegal": true }
+      ],
+      "expect": { "shoggoths": { "union_station": 1 } }
+    },
+    {
+      "id": "combat_hunter_insane_loses_1a_shoggoth_discount",
+      "category": "combat",
+      "source": "R p.12",
+      "given": {
+        "players": ["slayer", "physician"],
+        "actionsRemaining": 2,
+        "actionsTakenThisTurn": 1,
+        "cultists": {},
+        "shoggoths": { "union_station": 1 },
+        "investigators": { "slayer": { "locationId": "union_station", "sanity": 0, "isInsane": true } }
+      },
+      "steps": [
+        { "action": { "type": "defeat_shoggoth" }, "expectIllegal": true }
+      ],
+      "expect": { "shoggoths": { "union_station": 1 } }
+    },
+    {
+      "id": "combat_hunter_insane_empty_entry_ignores_paranoid_and_blank",
+      "category": "combat",
+      "source": "R p.12",
+      "given": {
+        "players": ["slayer", "physician"],
+        "actionsRemaining": 3,
+        "cultists": {},
+        "shoggoths": {},
+        "investigators": { "slayer": { "locationId": "union_station", "sanity": 0, "isInsane": true } },
+        "dieSequence": ["spawn_2_cultists"]
+      },
+      "steps": [
+        { "action": { "type": "walk", "to": "observatory_hill" } }
+      ],
+      "expect": {
+        "cultists": { "observatory_hill": 0 },
+        "investigators": { "slayer": { "locationId": "observatory_hill" } }
+      }
+    },
+    {
+      "id": "combat_hunter_insane_empty_entry_blocked_by_ward",
+      "category": "combat",
+      "source": "R p.11, p.12",
+      "given": {
+        "players": ["slayer", "physician"],
+        "actionsRemaining": 3,
+        "gates": { "bangor": { "sealed": true, "warded": true } },
+        "cultists": {},
+        "shoggoths": {},
+        "investigators": { "slayer": { "locationId": "union_station", "sanity": 0, "isInsane": true } },
+        "dieSequence": ["lose_2_sanity"]
+      },
+      "steps": [
+        { "action": { "type": "walk", "to": "kenduskeag_cafe" } }
+      ],
+      "expect": {
+        "cultists": { "kenduskeag_cafe": 0 },
+        "investigators": { "slayer": { "locationId": "kenduskeag_cafe" } }
+      }
+    },
+    {
+      "id": "trade_clue_same_space_take_matching_town",
+      "category": "trade",
+      "source": "R p.6",
+      "given": {
+        "players": ["physician", "slayer"],
+        "cultists": {},
+        "shoggoths": {},
+        "investigators": {
+          "physician": { "locationId": "union_station" },
+          "slayer": { "locationId": "union_station" }
+        },
+        "hands": {
+          "physician": ["clue:eastport"],
+          "slayer": ["clue:portland", "clue:bangor"]
+        }
+      },
+      "steps": [
+        { "action": { "type": "take_clue", "fromInvestigatorId": "slayer", "cardUid": "@hand:slayer:1" }, "expectIllegal": true },
+        { "action": { "type": "take_clue", "fromInvestigatorId": "slayer", "cardUid": "@hand:slayer:0" } }
+      ],
+      "expect": {
+        "actionsRemaining": 4,
+        "investigators": { "physician": { "handSize": 2 }, "slayer": { "handSize": 1 } }
+      }
+    },
+    {
+      "id": "trade_relic_sane_magician_free_give_and_take",
+      "category": "trade",
+      "source": "R p.12",
+      "given": {
+        "players": ["illusionist", "physician"],
+        "cultists": {},
+        "shoggoths": {},
+        "investigators": {
+          "illusionist": { "locationId": "union_station" },
+          "physician": { "locationId": "union_station" }
+        },
+        "hands": {
+          "illusionist": ["relic:granite_fetish"],
+          "physician": ["relic:beacon_lamp"]
+        }
+      },
+      "steps": [
+        {
+          "action": {
+            "type": "give_relic",
+            "actorId": "illusionist",
+            "toInvestigatorId": "physician",
+            "cardUid": "@hand:illusionist:0",
+            "asFreeIllusionistAction": true
+          }
+        },
+        {
+          "action": {
+            "type": "take_relic",
+            "actorId": "illusionist",
+            "fromInvestigatorId": "physician",
+            "cardUid": "@hand:physician:0",
+            "asFreeIllusionistAction": true
+          }
+        }
+      ],
+      "expect": {
+        "actionsRemaining": 4,
+        "actionsTakenThisTurn": 0,
+        "investigators": { "illusionist": { "handSize": 1 }, "physician": { "handSize": 1 } }
+      }
+    },
+    {
+      "id": "seal_gate_detective_sane_4_clues_and_rejects_3",
+      "category": "sealing",
+      "source": "R p.12",
+      "given": {
+        "players": ["investigator", "physician"],
+        "cultists": {},
+        "shoggoths": {},
+        "investigators": { "investigator": { "locationId": "portland_head_light" } },
+        "hands": {
+          "investigator": ["clue:portland", "clue:portland", "clue:portland", "clue:portland"],
+          "physician": ["clue:bangor"]
+        }
+      },
+      "steps": [
+        {
+          "action": {
+            "type": "seal_gate",
+            "discardCardUids": ["@hand:investigator:0", "@hand:investigator:1", "@hand:investigator:2"]
+          },
+          "expectIllegal": true
+        },
+        {
+          "action": {
+            "type": "seal_gate",
+            "discardCardUids": [
+              "@hand:investigator:0",
+              "@hand:investigator:1",
+              "@hand:investigator:2",
+              "@hand:investigator:3"
+            ]
+          }
+        }
+      ],
+      "expect": { "gates": { "portland": { "sealed": true } } }
+    },
+    {
+      "id": "seal_gate_fresnel_lens_reduces_standard_5_to_4",
+      "category": "sealing",
+      "source": "R p.11; photo:relics_all12",
+      "given": {
+        "players": ["physician", "investigator"],
+        "cultists": {},
+        "shoggoths": {},
+        "activeRelicEffects": { "nextGateSealCostReduction": 1 },
+        "investigators": { "physician": { "locationId": "portland_head_light" } },
+        "hands": {
+          "physician": ["clue:portland", "clue:portland", "clue:portland", "clue:portland"],
+          "investigator": ["clue:bangor"]
+        }
+      },
+      "steps": [
+        {
+          "action": {
+            "type": "seal_gate",
+            "discardCardUids": [
+              "@hand:physician:0",
+              "@hand:physician:1",
+              "@hand:physician:2",
+              "@hand:physician:3"
+            ]
+          }
+        }
+      ],
+      "expect": { "gates": { "portland": { "sealed": true } } }
+    },
+    {
+      "id": "seal_gate_yig_detective_needs_4_plus_1_connected",
+      "category": "sealing",
+      "source": "R p.11, p.12",
+      "given": {
+        "players": ["investigator", "physician"],
+        "oldOnes": ["yig", "ithaqua", "nyarlathotep", "yog_sothoth", "dagon", "hastur"],
+        "revealedOldOnes": 1,
+        "cultists": {},
+        "shoggoths": {},
+        "investigators": { "investigator": { "locationId": "portland_head_light" } },
+        "hands": {
+          "investigator": [
+            "clue:portland", "clue:portland", "clue:portland", "clue:portland",
+            "clue:bar_harbor", "clue:bangor"
+          ],
+          "physician": ["clue:eastport"]
+        }
+      },
+      "steps": [
+        {
+          "action": {
+            "type": "seal_gate",
+            "discardCardUids": [
+              "@hand:investigator:0", "@hand:investigator:1",
+              "@hand:investigator:2", "@hand:investigator:3"
+            ]
+          },
+          "expectIllegal": true
+        },
+        {
+          "action": {
+            "type": "seal_gate",
+            "discardCardUids": [
+              "@hand:investigator:0", "@hand:investigator:1",
+              "@hand:investigator:2", "@hand:investigator:3", "@hand:investigator:4"
+            ]
+          },
+          "expectIllegal": true
+        },
+        {
+          "action": {
+            "type": "seal_gate",
+            "discardCardUids": [
+              "@hand:investigator:0", "@hand:investigator:1",
+              "@hand:investigator:2", "@hand:investigator:3", "@hand:investigator:5"
+            ]
+          }
+        }
+      ],
+      "expect": { "gates": { "portland": { "sealed": true } } }
+    },
+    {
+      "id": "seal_gate_no_standalone_sanctuary_heal_action",
+      "category": "sealing",
+      "source": "R p.9",
+      "given": {
+        "players": ["investigator", "physician"],
+        "actionsRemaining": 3,
+        "cultists": {},
+        "shoggoths": {},
+        "investigators": { "investigator": { "locationId": "cedar_chapel", "sanity": 0, "isInsane": true } },
+        "hands": { "investigator": ["clue:bangor"], "physician": ["clue:portland"] }
+      },
+      "steps": [],
+      "expect": {
+        "investigators": { "investigator": { "sanity": 0, "isInsane": true } },
+        "legalActionTypesExclude": ["resolve_insane_sanctuary"]
+      }
+    },
+    {
+      "id": "sanity_psychotic_loses_2_and_reduces_remaining_actions_mid_turn",
+      "category": "sanity",
+      "source": "R p.9, p.11",
+      "given": {
+        "players": ["investigator", "physician"],
+        "cultists": {},
+        "shoggoths": { "observatory_hill": 1 },
+        "investigators": { "investigator": { "locationId": "union_station", "sanity": 2, "isInsane": false } },
+        "dieSequence": ["lose_2_sanity"]
+      },
+      "steps": [
+        { "action": { "type": "walk", "to": "observatory_hill" } }
+      ],
+      "expect": {
+        "actionsTakenThisTurn": 1,
+        "actionsRemaining": 2,
+        "investigators": { "investigator": { "sanity": 0, "isInsane": true } }
+      }
+    },
+    {
+      "id": "sanity_insane_still_rolls_die_and_paranoid_spawns_2_cultists",
+      "category": "sanity",
+      "source": "R p.9, p.11",
+      "given": {
+        "players": ["investigator", "physician"],
+        "actionsRemaining": 3,
+        "cultists": {},
+        "shoggoths": {},
+        "investigators": { "investigator": { "locationId": "portland_head_light", "sanity": 0, "isInsane": true } },
+        "dieSequence": ["spawn_2_cultists"]
+      },
+      "steps": [
+        { "action": { "type": "use_gate", "to": "bass_harbor_light" } }
+      ],
+      "expect": {
+        "cultists": { "bass_harbor_light": 2 },
+        "investigators": { "investigator": { "locationId": "bass_harbor_light", "sanity": 0, "isInsane": true } }
+      }
+    },
+    {
+      "id": "sanity_strongbox_suppresses_insane_hunter_and_relic_rolls",
+      "category": "sanity",
+      "source": "R p.11, p.12",
+      "given": {
+        "players": ["slayer", "physician"],
+        "actionsRemaining": 3,
+        "cultists": {},
+        "shoggoths": {},
+        "investigators": { "slayer": { "locationId": "union_station", "sanity": 0, "isInsane": true } },
+        "hands": { "slayer": ["relic:caulked_iron_box", "relic:granite_fetish"], "physician": ["clue:bangor"] },
+        "dieSequence": ["lose_1_sanity", "spawn_2_cultists"]
+      },
+      "steps": [
+        {
+          "action": {
+            "type": "play_relic",
+            "actorId": "slayer",
+            "cardUid": "@hand:slayer:0",
+            "payload": { "relicId": "caulked_iron_box" }
+          }
+        },
+        { "action": { "type": "walk", "to": "observatory_hill" } },
+        {
+          "action": {
+            "type": "play_relic",
+            "actorId": "slayer",
+            "cardUid": "@hand:slayer:0",
+            "payload": { "relicId": "granite_fetish" }
+          }
+        }
+      ],
+      "expect": {
+        "cultists": { "observatory_hill": 0 },
+        "strongboxActive": true
+      }
+    },
+    {
+      "id": "oo_azathoth_low_supply_2_remaining_instant_loss",
+      "category": "old_ones",
+      "source": "R p.9, p.11",
+      "given": {
+        "players": ["investigator", "physician"],
+        "oldOnes": ["azathoth", "ithaqua", "nyarlathotep", "yig", "yog_sothoth", "dagon"],
+        "revealedOldOnes": 0,
+        "turnPhase": "summon",
+        "actionsRemaining": 0,
+        "cultists": {
+          "union_station": 3, "observatory_hill": 3, "old_port_precinct": 3,
+          "portland_head_light": 3, "custom_house_lodge": 3, "munjoy_wharf": 3,
+          "kenduskeag_cafe": 3, "cedar_chapel": 3
+        },
+        "shoggoths": {},
+        "summoningDeckTop": ["union_station"]
+      },
+      "steps": [
+        { "action": { "type": "advance_summon" } }
+      ],
+      "expect": { "outcomeStatus": "lost", "lossReason": "no_cultists_in_supply" }
+    },
+    {
+      "id": "oo_hastur_spawns_bottom_shoggoth_and_moves_all_shoggoths",
+      "category": "old_ones",
+      "source": "R p.11",
+      "given": {
+        "players": ["investigator", "physician"],
+        "oldOnes": ["hastur", "ithaqua", "nyarlathotep", "yig", "yog_sothoth", "dagon"],
+        "revealedOldOnes": 0,
+        "turnPhase": "summon",
+        "actionsRemaining": 0,
+        "cultists": { "union_station": 3 },
+        "shoggoths": { "kenduskeag_cafe": 1 },
+        "hands": { "investigator": ["clue:portland"], "physician": ["clue:bangor"] },
+        "summoningDeckTop": ["union_station", "munjoy_wharf"],
+        "summoningDeckBottom": ["thunder_hole_wharf"]
+      },
+      "steps": [
+        { "action": { "type": "advance_summon" } }
+      ],
+      "expect": {
+        "shoggoths": { "cedar_chapel": 1, "bass_harbor_light": 1 },
+        "shoggothSupply": 1,
+        "turnNumber": 2
+      }
+    },
+    {
+      "id": "oo_hastur_bottom_card_open_gate_immediately_awakens_next",
+      "category": "old_ones",
+      "source": "R p.10, p.11",
+      "given": {
+        "players": ["investigator", "physician"],
+        "oldOnes": ["hastur", "nyarlathotep", "ithaqua", "yig", "yog_sothoth", "dagon"],
+        "revealedOldOnes": 0,
+        "turnPhase": "summon",
+        "actionsRemaining": 0,
+        "cultists": { "union_station": 3 },
+        "shoggoths": {},
+        "hands": { "investigator": ["clue:portland"], "physician": ["clue:bangor"] },
+        "summoningDeckTop": ["union_station", "munjoy_wharf"],
+        "summoningDeckBottom": ["bass_harbor_light"]
+      },
+      "steps": [
+        { "action": { "type": "advance_summon" } }
+      ],
+      "expect": {
+        "revealedOldOnes": 2,
+        "shoggoths": { "bass_harbor_light": 0 },
+        "shoggothSupply": 3,
+        "turnNumber": 2
+      }
+    },
+    {
+      "id": "oo_shudde_mell_insufficient_team_sanity_loses_all_insane",
+      "category": "old_ones",
+      "source": "R p.9, p.11",
+      "given": {
+        "players": ["investigator", "physician"],
+        "oldOnes": ["shudde_mell", "ithaqua", "nyarlathotep", "yig", "yog_sothoth", "dagon"],
+        "revealedOldOnes": 0,
+        "turnPhase": "summon",
+        "actionsRemaining": 0,
+        "cultists": { "union_station": 3 },
+        "shoggoths": {},
+        "investigators": {
+          "investigator": { "sanity": 2, "isInsane": false },
+          "physician": { "sanity": 1, "isInsane": false }
+        },
+        "summoningDeckTop": ["union_station"]
+      },
+      "steps": [
+        { "action": { "type": "advance_summon" } }
+      ],
+      "expect": { "outcomeStatus": "lost", "lossReason": "all_investigators_insane" }
+    },
+    {
+      "id": "oo_tsathoggua_2p_2_discards_accepts_relic_card",
+      "category": "old_ones",
+      "source": "R p.11",
+      "given": {
+        "players": ["investigator", "physician"],
+        "oldOnes": ["tsathoggua", "ithaqua", "nyarlathotep", "yig", "yog_sothoth", "dagon"],
+        "revealedOldOnes": 0,
+        "turnPhase": "summon",
+        "actionsRemaining": 0,
+        "cultists": { "union_station": 3 },
+        "shoggoths": {},
+        "hands": {
+          "investigator": ["relic:scrimshaw_idol", "clue:portland"],
+          "physician": ["clue:bangor", "clue:eastport"]
+        },
+        "summoningDeckTop": ["union_station", "munjoy_wharf"]
+      },
+      "steps": [
+        { "action": { "type": "advance_summon" } },
+        {
+          "action": {
+            "type": "resolve_tsathoggua",
+            "discards": [
+              { "investigatorId": "investigator", "cardUid": "@hand:investigator:0" },
+              { "investigatorId": "physician", "cardUid": "@hand:physician:0" }
+            ]
+          }
+        }
+      ],
+      "expect": {
+        "investigators": { "investigator": { "handSize": 1 }, "physician": { "handSize": 1 } },
+        "turnNumber": 2
+      }
+    },
+    {
+      "id": "oo_sigil_of_leng_rejects_instant_and_preserves_revealed_count",
+      "category": "old_ones",
+      "source": "R p.11; photo:relics_all12",
+      "given": {
+        "players": ["investigator", "physician"],
+        "oldOnes": ["dagon", "nyarlathotep", "ithaqua", "yig", "yog_sothoth", "hastur"],
+        "revealedOldOnes": 4,
+        "cultists": {},
+        "shoggoths": {},
+        "hands": { "investigator": ["relic:sigil_of_leng"], "physician": ["clue:bangor"] },
+        "dieSequence": ["blank"]
+      },
+      "steps": [
+        {
+          "action": {
+            "type": "play_relic",
+            "actorId": "investigator",
+            "cardUid": "@hand:investigator:0",
+            "payload": { "relicId": "sigil_of_leng", "targetOldOneId": "dagon" }
+          },
+          "expectIllegal": true
+        },
+        {
+          "action": {
+            "type": "play_relic",
+            "actorId": "investigator",
+            "cardUid": "@hand:investigator:0",
+            "payload": { "relicId": "sigil_of_leng", "targetOldOneId": "nyarlathotep" }
+          }
+        }
+      ],
+      "expect": {
+        "revealedOldOnes": 4,
+        "canceledOldOnes": ["nyarlathotep"]
+      }
+    },
+    {
+      "id": "oo_yig_canceled_by_sigil_restores_normal_sealing",
+      "category": "old_ones",
+      "source": "R p.11",
+      "given": {
+        "players": ["investigator", "physician"],
+        "oldOnes": ["yig", "ithaqua", "nyarlathotep", "yog_sothoth", "dagon", "hastur"],
+        "revealedOldOnes": 1,
+        "cultists": {},
+        "shoggoths": {},
+        "investigators": { "investigator": { "locationId": "portland_head_light" } },
+        "hands": {
+          "investigator": [
+            "relic:sigil_of_leng",
+            "clue:portland", "clue:portland", "clue:portland", "clue:portland"
+          ],
+          "physician": ["clue:bangor"]
+        },
+        "dieSequence": ["blank"]
+      },
+      "steps": [
+        {
+          "action": {
+            "type": "play_relic",
+            "actorId": "investigator",
+            "cardUid": "@hand:investigator:0",
+            "payload": { "relicId": "sigil_of_leng", "targetOldOneId": "yig" }
+          }
+        },
+        {
+          "action": {
+            "type": "seal_gate",
+            "discardCardUids": [
+              "@hand:investigator:0", "@hand:investigator:1",
+              "@hand:investigator:2", "@hand:investigator:3"
+            ]
+          }
+        }
+      ],
+      "expect": { "gates": { "portland": { "sealed": true } } }
+    },
+    {
+      "id": "relic_scrimshaw_idol_blocked_during_draw_phase",
+      "category": "relics",
+      "source": "R p.11; photo:relics_all12",
+      "given": {
+        "players": ["investigator", "physician"],
+        "turnPhase": "draw",
+        "actionsRemaining": 0,
+        "cultists": {},
+        "shoggoths": {},
+        "hands": { "investigator": ["relic:scrimshaw_idol"], "physician": ["clue:bangor"] }
+      },
+      "steps": [
+        {
+          "action": {
+            "type": "play_relic",
+            "actorId": "investigator",
+            "cardUid": "@hand:investigator:0",
+            "payload": { "relicId": "scrimshaw_idol", "mode": "extra_actions" }
+          },
+          "expectIllegal": true
+        }
+      ],
+      "expect": { "turnPhase": "draw", "actionsRemaining": 0 }
+    },
+    {
+      "id": "relic_granite_ward_stone_rejects_open_gate_town",
+      "category": "relics",
+      "source": "R p.11; photo:relics_all12",
+      "given": {
+        "players": ["investigator", "physician"],
+        "cultists": {},
+        "shoggoths": {},
+        "hands": { "investigator": ["relic:granite_ward_stone"], "physician": ["clue:bangor"] }
+      },
+      "steps": [
+        {
+          "action": {
+            "type": "play_relic",
+            "actorId": "investigator",
+            "cardUid": "@hand:investigator:0",
+            "payload": { "relicId": "granite_ward_stone", "town": "portland" }
+          },
+          "expectIllegal": true
+        }
+      ],
+      "expect": { "gates": { "portland": { "sealed": false, "warded": false } } }
+    },
+    {
+      "id": "relic_fog_bell_chime_cures_in_place_without_roll_or_teleport",
+      "category": "relics",
+      "source": "R p.9, p.11; photo:relics_all12",
+      "given": {
+        "players": ["investigator", "physician"],
+        "actionsRemaining": 2,
+        "actionsTakenThisTurn": 1,
+        "cultists": {},
+        "shoggoths": {},
+        "investigators": { "investigator": { "locationId": "munjoy_wharf", "sanity": 0, "isInsane": true } },
+        "hands": { "investigator": ["relic:fog_bell_chime"], "physician": ["clue:bangor"] },
+        "dieSequence": ["lose_2_sanity"]
+      },
+      "steps": [
+        {
+          "action": {
+            "type": "play_relic",
+            "actorId": "investigator",
+            "cardUid": "@hand:investigator:0",
+            "payload": { "relicId": "fog_bell_chime", "mode": "one_full", "targetInvestigatorId": "investigator" }
+          }
+        }
+      ],
+      "expect": {
+        "actionsRemaining": 3,
+        "investigators": { "investigator": { "locationId": "munjoy_wharf", "sanity": 4, "isInsane": false } }
+      }
+    },
+    {
+      "id": "relic_fog_bell_chime_all_plus_one_caps_at_4_and_cures_insane",
+      "category": "relics",
+      "source": "R p.11; photo:relics_all12",
+      "given": {
+        "players": ["investigator", "physician"],
+        "cultists": {},
+        "shoggoths": {},
+        "investigators": {
+          "investigator": { "sanity": 4, "isInsane": false },
+          "physician": { "sanity": 0, "isInsane": true }
+        },
+        "hands": { "investigator": ["relic:fog_bell_chime"], "physician": ["clue:bangor"] }
+      },
+      "steps": [
+        {
+          "action": {
+            "type": "play_relic",
+            "actorId": "investigator",
+            "cardUid": "@hand:investigator:0",
+            "payload": { "relicId": "fog_bell_chime", "mode": "all_plus_one" }
+          }
+        }
+      ],
+      "expect": {
+        "investigators": {
+          "investigator": { "sanity": 4, "isInsane": false },
+          "physician": { "sanity": 1, "isInsane": false }
+        }
+      }
+    },
+    {
+      "id": "relic_caulked_iron_box_expires_end_of_next_owner_turn",
+      "category": "relics",
+      "source": "R p.11; photo:relics_all12",
+      "given": {
+        "players": ["investigator", "physician"],
+        "cultists": {},
+        "shoggoths": {},
+        "hands": { "investigator": ["relic:caulked_iron_box"], "physician": ["clue:bangor"] },
+        "playerDeckTop": ["clue:portland", "clue:portland", "clue:bangor", "clue:bangor", "clue:eastport", "clue:eastport"],
+        "summoningDeckTop": ["union_station", "observatory_hill", "old_port_precinct", "munjoy_wharf", "kenduskeag_cafe", "cedar_chapel"]
+      },
+      "steps": [
+        {
+          "action": {
+            "type": "play_relic",
+            "actorId": "investigator",
+            "cardUid": "@hand:investigator:0",
+            "payload": { "relicId": "caulked_iron_box" }
+          }
+        },
+        { "action": { "type": "end_actions" } },
+        { "action": { "type": "advance_draw" } },
+        { "action": { "type": "advance_summon" } },
+        { "action": { "type": "end_actions" } },
+        { "action": { "type": "advance_draw" } },
+        { "action": { "type": "advance_summon" } }
+      ],
+      "expect": {
+        "turnNumber": 3,
+        "activePlayerIndex": 0,
+        "strongboxActive": true
+      }
+    },
+    {
+      "id": "summon_rate_locked_when_4th_old_one_awakens_mid_step",
+      "category": "summoning",
+      "source": "R p.8",
+      "given": {
+        "players": ["investigator", "physician"],
+        "oldOnes": ["ithaqua", "yig", "yog_sothoth", "nyarlathotep", "dagon", "hastur"],
+        "revealedOldOnes": 3,
+        "turnPhase": "summon",
+        "actionsRemaining": 0,
+        "cultists": { "union_station": 3 },
+        "shoggoths": {},
+        "hands": { "investigator": ["clue:portland"], "physician": ["clue:bangor"] },
+        "summoningDeckTop": ["union_station", "observatory_hill", "old_port_precinct"]
+      },
+      "steps": [
+        { "action": { "type": "advance_summon" } }
+      ],
+      "expect": {
+        "revealedOldOnes": 4,
+        "cultists": { "observatory_hill": 1, "old_port_precinct": 0 },
+        "turnNumber": 2
+      }
+    },
+    {
+      "id": "dread_rising_warded_bottom_card_blocks_shoggoth_even_at_zero_supply",
+      "category": "dread_rising",
+      "source": "R p.8, p.11",
+      "given": {
+        "players": ["investigator", "physician"],
+        "oldOnes": ["nyarlathotep", "ithaqua", "yig", "yog_sothoth", "dagon", "hastur"],
+        "revealedOldOnes": 0,
+        "turnPhase": "draw",
+        "actionsRemaining": 0,
+        "gates": { "bar_harbor": { "sealed": true, "warded": true } },
+        "cultists": {},
+        "shoggoths": { "observatory_hill": 1, "cedar_chapel": 1, "munjoy_wharf": 1 },
+        "hands": { "investigator": ["clue:portland"], "physician": ["clue:bangor"] },
+        "playerDeckTop": ["dread_rising", "clue:portland"],
+        "summoningDeckBottom": ["acadia_pines"],
+        "dieSequence": ["blank"]
+      },
+      "steps": [
+        { "action": { "type": "advance_draw" } }
+      ],
+      "expect": {
+        "outcomeStatus": "ongoing",
+        "turnPhase": "summon",
+        "shoggoths": { "acadia_pines": 0 },
+        "shoggothSupply": 0
+      }
+    }
+  ]
+}

@@ -15,6 +15,7 @@ import {
   getActiveInvestigator,
   getClueCardsInHand,
   getInvestigator,
+  getRelicCardsInHand,
 } from './investigators';
 import { getCancelablePermanentOldOnes, isYogSothothActive } from './oldOnes';
 import type {
@@ -104,8 +105,23 @@ export function checkRelicTiming(
           ruleSource: 'Antiquarian Illusionist (Insane)',
         };
       }
-      // During the mandatory end-of-turn prompt, ALL Relics (including Scrimshaw Idol
-      // as a no-op) are allowed so the Insane Illusionist can never deadlock.
+      // Rulebook p. 11: Scrimshaw Idol (Actions-phase-only) no-op escape is allowed
+      // ONLY if the Insane Illusionist holds no other legally playable Relic in hand.
+      if (relicId === 'scrimshaw_idol' && state.turnPhase !== 'actions') {
+        const actor = getInvestigator(state, actorId);
+        const hasOtherRelic = getRelicCardsInHand(actor).some(
+          (card) => card.relicId !== 'scrimshaw_idol',
+        );
+        if (hasOtherRelic) {
+          return {
+            allowed: false,
+            code: 'relic_actions_phase_only',
+            title: `${relicDef.name} — Actions Phase Only`,
+            explanation: `${relicDef.name} cannot be played as an end-of-turn no-op while you hold another playable Relic.`,
+            ruleSource: relicDef.name,
+          };
+        }
+      }
       return { allowed: true, isForcedIllusionistNoopWindow: true };
     }
 
@@ -121,7 +137,7 @@ export function checkRelicTiming(
         };
       }
       if (
-        state.summoningProgress !== null ||
+        (state.summoningProgress !== null && state.summoningProgress.awaitingCardWindow === true) ||
         state.continuationStack.some((f) => f.kind === 'dread_rising_step')
       ) {
         return {
@@ -129,7 +145,7 @@ export function checkRelicTiming(
           code: 'relic_timing_blocked',
           title: 'Card Resolution In Progress',
           explanation:
-            'Relics cannot be played while a Dread Rising or Summoning step is in progress; discard a card instead.',
+            'Relics cannot be played while a Dread Rising or Summoning card is mid-resolution; discard a card instead.',
           ruleSource: 'Relic Timing Rules',
         };
       }
@@ -155,13 +171,17 @@ export function checkRelicTiming(
       return { allowed: true, isForcedIllusionistNoopWindow: false };
     }
 
-    if (topPrompt.kind === 'between_dread_rising') {
+    if (
+      topPrompt.kind === 'between_dread_rising' ||
+      topPrompt.kind === 'between_summoning_cards' ||
+      topPrompt.kind === 'post_summoning_window'
+    ) {
       if (relicDef.actionsPhaseOnly) {
         return {
           allowed: false,
           code: 'relic_actions_phase_only',
           title: `${relicDef.name} — Actions Phase Only`,
-          explanation: `${relicDef.name} can only be played during the Actions phase, not between Dread Rising cards.`,
+          explanation: `${relicDef.name} can only be played during the Actions phase.`,
           ruleSource: relicDef.name,
         };
       }
@@ -430,8 +450,9 @@ export function enumerateLegalRelicPayloads(
   state: GameState,
   actorId: InvestigatorId,
   relicId: RelicId,
+  forceAllowNoop?: boolean,
 ): readonly LegalRelicPayloadOption[] {
-  const allowNoop = isForcedNoopRelicAllowed(state, actorId);
+  const allowNoop = forceAllowNoop ?? isForcedNoopRelicAllowed(state, actorId);
   const relicName = RELICS[relicId].name;
 
   switch (relicId) {
@@ -465,6 +486,23 @@ export function enumerateLegalRelicPayloads(
           summary: `Remove ${String(greedyTargets.length)} Cultists from highest-threat locations.`,
         });
 
+        // Spread 1 off top up-to-4 distinct hotspots to defuse multiple 3-Cultist flashpoints
+        let spreadTargets: readonly LocationId[] | null = null;
+        if (cultistLocs.length >= 2) {
+          const candidateSpread = cultistLocs.slice(0, 4);
+          const sameAsGreedy =
+            candidateSpread.length === greedyTargets.length &&
+            candidateSpread.every((t, idx) => t === greedyTargets[idx]);
+          if (!sameAsGreedy) {
+            spreadTargets = candidateSpread;
+            options.push({
+              payload: { relicId: 'beacon_lamp', mode: 'cultists', targets: candidateSpread },
+              label: `${relicName}: Spread Purge (${String(candidateSpread.length)} Hotspots)`,
+              summary: `Remove 1 Cultist from each of the top ${String(candidateSpread.length)} highest-threat locations.`,
+            });
+          }
+        }
+
         // Also offer focused single-location clears for distinct hotspots
         for (const locId of cultistLocs) {
           const count = state.locations[locId].cultists;
@@ -472,7 +510,11 @@ export function enumerateLegalRelicPayloads(
           const sameAsGreedy =
             singleTargets.length === greedyTargets.length &&
             singleTargets.every((t, idx) => t === greedyTargets[idx]);
-          if (!sameAsGreedy) {
+          const sameAsSpread =
+            spreadTargets !== null &&
+            singleTargets.length === spreadTargets.length &&
+            singleTargets.every((t, idx) => t === spreadTargets[idx]);
+          if (!sameAsGreedy && !sameAsSpread) {
             options.push({
               payload: { relicId: 'beacon_lamp', mode: 'cultists', targets: singleTargets },
               label: `${relicName}: Clear ${LOCATIONS[locId].name}`,

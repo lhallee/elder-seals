@@ -390,7 +390,8 @@ describe('All 7 Investigators — Sane & Insane mechanics', () => {
     state = { ...state, rngState: findRngStateForDieSequence(['lose_1_sanity']) };
     assertInvariants(state);
 
-    // Cannot move Cultist onto 3-cultist space (observatory_hill) OR into Warded Bangor (kenduskeag_cafe)
+    // Cannot move Cultist onto 3-cultist space (observatory_hill),
+    // BUT CAN move Cultist into Warded Bangor (kenduskeag_cafe): Ward blocks new placements only.
     expect(
       validateAction(state, {
         type: 'esotericist_move_cultist',
@@ -404,7 +405,7 @@ describe('All 7 Investigators — Sane & Insane mechanics', () => {
         from: 'union_station',
         to: 'kenduskeag_cafe',
       }),
-    ).not.toBeNull();
+    ).toBeNull();
 
     // Move 1 Cultist 2 steps: union_station -> observatory_hill -> portland_head_light -> lifts Ithaqua at union_station!
     const s1 = applyAction(state, {

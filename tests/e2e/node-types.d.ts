@@ -28,6 +28,14 @@ declare module 'node:url' {
   export function fileURLToPath(url: string | URL): string;
 }
 
+declare module 'node:crypto' {
+  export interface Hash {
+    update(data: string): Hash;
+    digest(encoding: 'hex'): string;
+  }
+  export function createHash(algorithm: 'sha256'): Hash;
+}
+
 interface MinimalNodeProcess {
   readonly argv: readonly string[];
   readonly env: Readonly<Record<string, string | undefined>>;

@@ -4,6 +4,7 @@
 
 export * from './types';
 export * from './catalog';
+export * from './persistentIds';
 export * from './rng';
 export * from './board';
 export * from './investigators';
