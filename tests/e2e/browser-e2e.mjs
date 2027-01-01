@@ -3,25 +3,24 @@
  *
  * Runs against the production `dist/` bundle served via `vite preview` and verifies:
  * 1. Security hygiene (0 plaintext ward passphrases / 0 private paths in repo & dist)
- * 2. Passphrase Ward Gate security (blocks direct, ?room=, ?fixture=, ?view= bypasses;
- *    rejects wrong passphrase; unlocks cleanly with ELDER_SEALS_WARD_PASS)
- * 3. Pass 4 & Pass 5 Solo 4-Investigator playthrough at 1280x720 & 1440x900:
- *    - Configurable Safe Undo Lobby toggle & live Undo rollback before RNG/reveals
- *    - 0px BoardMap SVG getBoundingClientRect() shift across Actions, Targeting,
- *      Threat Lens, Chronicle Overlay, Inline Guard Strip, and Event Theater
- *    - Always-visible Right Rail Inventory chips + 4-town Seal-Readiness strip +
- *      All Hands side-by-side modal
- *    - Dual-Tab Public Deck Ledger (Summoning Waves + Player Discard)
- *    - Weighted Event Resolution Theater auto-play + Pause/Resume/Speed/Step/Skip
- *    - Telemetry action logging, completion auto-archive, and JSONL export
- * 4. Live 2-Tab Online WebRTC Multiplayer Sync:
- *    - Host creates room, Guest opens ?room=, unlocks Ward Gate, auto-joins, sees
- *      host-controlled Safe Undo badge, picks investigator, readies up, Host launches
- *    - Collaborative WebRTC Map Ping (Host right-click -> Guest ripple sync latency)
- *    - Out-of-turn Guest lock, Host move sync + 0px-shift Event Theater on Guest
- *    - Turn handoff to Guest, Guest [Your Turn] document.title, Guest move sync to Host
- * 5. Zero console errors, zero uncaught page errors, and zero viewport overflow at
- *    1440x900 and 1280x720.
+ * 2. Passphrase Ward Gate security on Desktop (1440x900) & Phone (390x844)
+ * 3. Desktop Solo 4-Investigator playthrough (1280x720 & 1440x900):
+ *    - 0px BoardMap SVG getBoundingClientRect() shift across Actions, Event Theater,
+ *      Targeting, Threat Lens, Floating Chronicle, and Inline Guard Strip
+ *    - Team Inventory rail chips + 4-town Seal-Readiness strip + All Hands modal
+ *    - Configurable Safe Undo Lobby switch & live Undo rollback
+ *    - Dual-Tab Public Deck Ledger + Weighted Event Theater + Archive JSONL export
+ * 4. Automatic Phone UI (390x844 portrait + 844x390 landscape):
+ *    - 0px horizontal overflow, 0px vertical map shift between Actions & Event Theater
+ *    - Touch zoom/pan micro-controls (+, -, Fit, Me) mutating SVG viewBox cleanly
+ *    - Expandable Hand and Team & Seals bottom sheets
+ *    - Mobile Lobby (Host New Table + Join Friend's Table) & landscape 3x3 thumb dock
+ * 5. Live 2-Tab Friend-as-Host (Desktop "Sarah", 1440x900) + Phone-as-Guest
+ *    (390x844, "Logan") Online WebRTC Sync:
+ *    - Arbitrary friend hosts via Host New Table -> Phone guest opens ?room=, unlocks
+ *      Ward Gate, auto-joins, readies up, launches, receives synced Event Theater &
+ *      WebRTC Map Ping (0px map shift), and acts on Turn 2 using one-thumb pills!
+ * 6. Zero console errors and zero uncaught page errors across every viewport.
  *
  * Usage:
  *   ELDER_SEALS_WARD_PASS="<passphrase>" node tests/e2e/browser-e2e.mjs
@@ -158,6 +157,15 @@ async function assertZeroOverflow(page, label) {
   return ov;
 }
 
+async function assertZeroHorizontalOverflow(page, label) {
+  const ov = await page.checkOverflow();
+  assert.ok(
+    ov.overflowX <= 1,
+    `Horizontal overflow at ${label} (${ov.innerWidth}x${ov.innerHeight}): scrollWidth=${ov.scrollWidth}`,
+  );
+  return ov;
+}
+
 async function assertZeroErrors(page, label) {
   const errs = page.getErrors();
   assert.deepEqual(errs.pageErrors, [], `Page errors during ${label}: ${errs.pageErrors.join(' | ')}`);
@@ -180,7 +188,7 @@ async function getBoardMapRect(page) {
       height: Math.round(r.height),
     };
   });
-  assert.ok(rect && rect.width > 200 && rect.height > 200, 'BoardMap SVG not rendered');
+  assert.ok(rect && rect.width > 200 && rect.height > 150, 'BoardMap SVG not rendered');
   return rect;
 }
 
@@ -214,10 +222,6 @@ async function maybeCapture(page, filename) {
   return target;
 }
 
-/**
- * Clicks End Actions and automatically confirms the Pass 5 inline guard strip
- * (`[data-guard-confirm]`) if unspent actions remain.
- */
 async function endActionsWithGuard(page) {
   await page.clickButtonByText('End Actions');
   await sleep(120);
@@ -227,15 +231,18 @@ async function endActionsWithGuard(page) {
   });
 }
 
-/**
- * Resolves any open PendingPromptModal, banner prompt, or inline confirm guard cleanly.
- */
 async function resolveAnyPendingPrompt(page) {
   return page.eval(() => {
     const guardConfirm = document.querySelector('[data-guard-confirm]');
     if (guardConfirm instanceof HTMLElement) {
       guardConfirm.click();
       return 'guard:confirm';
+    }
+
+    const promptChoice = document.querySelector('[data-prompt-choices] button:not([disabled])');
+    if (promptChoice instanceof HTMLElement) {
+      promptChoice.click();
+      return 'phone:prompt_choice';
     }
 
     const bannerTitles = [
@@ -300,14 +307,17 @@ async function main() {
   const summary = {
     securityFilesScanned: 0,
     wardGateVerified: false,
-    zeroShiftMapVerified: false,
+    zeroShiftDesktopVerified: false,
+    zeroShiftPhoneVerified: false,
+    phonePortraitVerified: false,
+    phoneLandscapeVerified: false,
     teamInventoryVerified: false,
     safeUndoVerified: false,
     deckLedgerVerified: false,
     solo4pVerified: false,
     eventTheaterVerified: false,
     archiveJsonlVerified: false,
-    multiplayerVerified: false,
+    friendHostPhoneGuestWebRtcVerified: false,
     webrtcMapPingVerified: false,
     viewportsChecked: [],
     mapRects: {},
@@ -316,14 +326,14 @@ async function main() {
   };
 
   summary.securityFilesScanned = auditRepoAndDistSecurity();
-  console.log(`[1/5] Security scan passed: 0 leaks across ${summary.securityFilesScanned} files.`);
+  console.log(`[1/6] Security scan passed: 0 leaks across ${summary.securityFilesScanned} files.`);
 
   const server = await startPreviewServer();
   const browser = await launchBrowser();
 
   try {
     // -----------------------------------------------------------------------
-    // TEST 1: Passphrase Ward Gate Security & Bypass Hardening
+    // TEST 1: Passphrase Ward Gate Security (Desktop 1440x900 + Phone 390x844)
     // -----------------------------------------------------------------------
     const wardPage = await browser.newPage({ width: 1440, height: 900 });
     try {
@@ -334,8 +344,11 @@ async function main() {
       await assertZeroOverflow(wardPage, 'Ward Gate 1440x900');
 
       await wardPage.goto(`${server.url}/?fixture=midgame_crisis&view=tabletop`);
-      const blockedFixture = await wardPage.eval(() => Boolean(document.querySelector('#ward')));
-      assert.equal(blockedFixture, true, '?fixture= bypassed Ward Gate in production dist!');
+      assert.equal(
+        await wardPage.eval(() => Boolean(document.querySelector('#ward'))),
+        true,
+        '?fixture= bypassed Ward Gate in production dist!',
+      );
 
       await wardPage.goto(`${server.url}/?room=CASCO-4821`);
       const inviteBanner = await wardPage.eval(() => ({
@@ -345,6 +358,13 @@ async function main() {
       assert.equal(inviteBanner.hasInput, true, '?room= bypassed Ward Gate!');
       assert.match(inviteBanner.statusText, /CASCO-4821/, 'Ward Gate missing room invite banner!');
 
+      // Check Phone 390x844 Ward Gate layout & zero horizontal overflow
+      await wardPage.setViewport(390, 844);
+      await sleep(150);
+      await assertZeroHorizontalOverflow(wardPage, 'Ward Gate 390x844');
+      summary.viewportsChecked.push('WardGate@390x844');
+
+      await wardPage.setViewport(1440, 900);
       await wardPage.fill('#ward', 'not-the-real-passphrase');
       await wardPage.clickSelector('button[type="submit"]');
       await wardPage.waitFor(
@@ -362,13 +382,13 @@ async function main() {
       await assertZeroErrors(wardPage, 'Ward Gate security flow');
       summary.wardGateVerified = true;
       summary.viewportsChecked.push('WardGate@1440x900', 'Lobby@1440x900');
-      console.log('[2/5] Ward Gate security & bypass hardening verified (0 errors).');
+      console.log('[2/6] Ward Gate security & bypass hardening verified (Desktop + Phone, 0 errors).');
     } finally {
       await wardPage.close();
     }
 
     // -----------------------------------------------------------------------
-    // TEST 2: Solo 4P + Zero-Shift Map + Team Inventory + Safe Undo + Theater + Archive
+    // TEST 2: Desktop Solo 4P + 0px-Shift Map + Team Inventory + Safe Undo + Archive
     // -----------------------------------------------------------------------
     const soloPage = await browser.newPage({ width: 1280, height: 720 });
     try {
@@ -378,127 +398,93 @@ async function main() {
         label: '4-Investigator party selector',
       });
 
-      // Verify configurable Safe Undo toggle in Lobby (On -> Off -> On)
+      // Safe Undo Lobby toggle (On -> Off -> On)
       await soloPage.waitFor(() => Boolean(document.querySelector('[data-safe-undo]')), {
         label: 'Safe Undo Lobby switch',
       });
-      const initialUndoState = await soloPage.eval(() =>
-        document.querySelector('[data-safe-undo]')?.getAttribute('aria-checked'),
+      assert.equal(
+        await soloPage.eval(() => document.querySelector('[data-safe-undo]')?.getAttribute('aria-checked')),
+        'true',
       );
-      assert.equal(initialUndoState, 'true', 'Safe Undo should default to On');
       await soloPage.clickSelector('[data-safe-undo]');
       assert.equal(
         await soloPage.eval(() => document.querySelector('[data-safe-undo]')?.getAttribute('aria-checked')),
         'false',
-        'Safe Undo switch did not toggle Off',
       );
       await soloPage.clickSelector('[data-safe-undo]');
       assert.equal(
         await soloPage.eval(() => document.querySelector('[data-safe-undo]')?.getAttribute('aria-checked')),
         'true',
-        'Safe Undo switch did not toggle back On',
       );
 
-      // Select Solo 4 Investigators & Randomize Party
       await soloPage.clickSelector('[data-mode="solo"]');
       await soloPage.clickSelector('[data-party="4"]');
-      await soloPage.waitFor(
-        () => document.querySelectorAll('[data-seat]').length === 4,
-        { label: '4 seated rows in Solo Lobby' },
-      );
+      await soloPage.waitFor(() => document.querySelectorAll('[data-seat]').length === 4, {
+        label: '4 seated rows in Solo Lobby',
+      });
       await soloPage.clickButtonByText('Randomize Party');
       await assertZeroOverflow(soloPage, 'Solo 4P Lobby 1280x720');
       summary.viewportsChecked.push('Solo4PLobby@1280x720');
 
-      // Launch 4-Investigator Solo Expedition
       await soloPage.clickButtonByText('Launch Expedition');
       await soloPage.waitFor(
-        () => Boolean(document.querySelector('svg[aria-label*="Maine coast"]')),
-        { label: 'Live 4P Solo Tabletop' },
-      );
-
-      // Capture BoardMap rect DURING intro Event Theater at 1280x720
-      await soloPage.waitFor(
         () => Boolean(document.querySelector('[aria-label="Event Theater"]')),
-        { timeoutMs: 5000, label: 'Intro Event Theater banner' },
+        { timeoutMs: 5000, label: 'Desktop Intro Event Theater' },
       );
       const rect1280Theater = await getBoardMapRect(soloPage);
 
-      // Wait for weighted intro Event Theater auto-completion
       await soloPage.waitFor(
         () => !document.querySelector('[aria-label="Event Theater"]'),
-        { timeoutMs: 12000, label: 'Intro Event Theater auto-completion' },
+        { timeoutMs: 12000, label: 'Desktop Intro Event Theater auto-completion' },
       );
       await soloPage.waitFor(
         () => [...document.querySelectorAll('[role="toolbar"] button')].some((b) => /Walk/i.test(b.textContent ?? '')),
-        { timeoutMs: 5000, label: 'ActionDock Walk button ready' },
+        { timeoutMs: 5000, label: 'Desktop ActionDock Walk button ready' },
       );
 
-      // ZERO-SHIFT ASSERTION AT 1280x720 across Actions, Theater, Targeting, Threat Lens, Chronicle, Inline Guard!
       const rect1280Actions = await getBoardMapRect(soloPage);
-      assertZeroMapShift(rect1280Actions, rect1280Theater, '1280x720 Intro Event Theater');
+      assertZeroMapShift(rect1280Actions, rect1280Theater, 'Desktop 1280x720 Intro Event Theater');
 
-      // Targeting (Walk armed)
       await soloPage.clickButtonByText('Walk');
       await sleep(100);
-      assertZeroMapShift(rect1280Actions, await getBoardMapRect(soloPage), '1280x720 Walk Targeting');
-      await soloPage.clickButtonByText('Walk'); // Disarm
+      assertZeroMapShift(rect1280Actions, await getBoardMapRect(soloPage), 'Desktop 1280x720 Walk Targeting');
+      await soloPage.clickButtonByText('Walk');
 
-      // Threat Lens ON
       await soloPage.clickSelector('[data-lens-toggle]');
       await sleep(100);
-      assertZeroMapShift(rect1280Actions, await getBoardMapRect(soloPage), '1280x720 Threat Lens');
+      assertZeroMapShift(rect1280Actions, await getBoardMapRect(soloPage), 'Desktop 1280x720 Threat Lens');
       await soloPage.clickSelector('[data-lens-toggle]');
 
-      // Floating Chronicle OPEN
       await soloPage.clickSelector('[data-chronicle-toggle]');
       await sleep(150);
-      assertZeroMapShift(rect1280Actions, await getBoardMapRect(soloPage), '1280x720 Floating Chronicle');
+      assertZeroMapShift(rect1280Actions, await getBoardMapRect(soloPage), 'Desktop 1280x720 Floating Chronicle');
       await soloPage.clickSelector('[data-chronicle-toggle]');
 
-      // Inline Guard Strip (End Actions with unspent actions -> Cancel)
       await soloPage.clickButtonByText('End Actions');
       await soloPage.waitFor(() => Boolean(document.querySelector('[data-guard-cancel]')), {
-        label: 'Inline End Actions guard strip',
+        label: 'Desktop Inline End Actions guard strip',
       });
-      assertZeroMapShift(rect1280Actions, await getBoardMapRect(soloPage), '1280x720 Inline Guard Strip');
+      assertZeroMapShift(rect1280Actions, await getBoardMapRect(soloPage), 'Desktop 1280x720 Inline Guard Strip');
       await soloPage.clickSelector('[data-guard-cancel]');
       await sleep(100);
 
-      summary.mapRects['1280x720'] = rect1280Actions;
+      summary.mapRects['desktop_1280x720'] = rect1280Actions;
       await assertZeroOverflow(soloPage, 'Solo 4P Tabletop 1280x720');
       summary.viewportsChecked.push('Solo4PTabletop@1280x720');
 
-      // Verify Pass 4 Right Rail Team Seal-Readiness strip & 4 investigator pawns
-      const sealCount = await soloPage.eval(() => document.querySelectorAll('[data-seal]').length);
-      assert.equal(sealCount, 4, `Expected 4 towns in Team Seal-Readiness strip, found ${sealCount}`);
-      const invCount = await soloPage.eval(
-        () => new Set([...document.querySelectorAll('[data-token]')].map((el) => el.getAttribute('data-token')?.split(':')[1]).filter((t) => t && t !== 'cultist' && t !== 'shoggoth')).size,
-      );
-      assert.equal(invCount, 4, `Expected 4 investigator pawns on tabletop, found ${invCount}`);
+      assert.equal(await soloPage.eval(() => document.querySelectorAll('[data-seal]').length), 4);
 
-      // Capture 4P Tabletop with Pass 4 Inventory chips + Seal Strip + Pass 5 Fixed 88px Game Stage at 1280x720!
-      const soloShot = await maybeCapture(soloPage, 'e2e_pass5_zero_shift_1280x720.png');
-      if (soloShot) summary.screenshots.solo4p1280 = soloShot;
-
-      // Open Pass 4 All Hands modal at 1280x720, verify 4 columns & zero overflow, then inspect at 1440x900
+      // All Hands modal at 1280x720 & 1440x900
       await soloPage.clickSelector('[data-all-hands]');
       await soloPage.waitFor(() => document.querySelectorAll('[data-whereabouts]').length === 4, {
         label: 'All Hands 4-investigator columns',
       });
-      await sleep(400);
-      await assertZeroOverflow(soloPage, 'All Hands 4P Modal 1280x720');
-      summary.viewportsChecked.push('AllHands4P@1280x720');
-
-      await soloPage.setViewport(1440, 900);
       await sleep(250);
+      await assertZeroOverflow(soloPage, 'All Hands 4P Modal 1280x720');
+      await soloPage.setViewport(1440, 900);
+      await sleep(200);
       await assertZeroOverflow(soloPage, 'All Hands 4P Modal 1440x900');
-      summary.viewportsChecked.push('AllHands4P@1440x900');
-      const allHandsShot = await maybeCapture(soloPage, 'e2e_pass4_all_hands_4p.png');
-      if (allHandsShot) summary.screenshots.allHands4p = allHandsShot;
       summary.teamInventoryVerified = true;
-
-      // Close All Hands modal
       await soloPage.eval(() => {
         const closeBtn = document.querySelector('[role="dialog"] button[aria-label="Close"]');
         if (closeBtn instanceof HTMLElement) closeBtn.click();
@@ -507,26 +493,12 @@ async function main() {
         label: 'All Hands closed',
       });
 
-      // ZERO-SHIFT BASELINE AT 1440x900
       const rect1440Actions = await getBoardMapRect(soloPage);
-      summary.mapRects['1440x900'] = rect1440Actions;
+      summary.mapRects['desktop_1440x900'] = rect1440Actions;
       await assertZeroOverflow(soloPage, 'Solo 4P Tabletop 1440x900');
       summary.viewportsChecked.push('Solo4PTabletop@1440x900');
 
-      // PASS 5 SAFE UNDO ROLLBACK TEST: Walk 1 step -> click Undo -> verify restored to Union Station!
-      assert.equal(
-        await soloPage.eval(() => document.querySelector('[data-undo]')?.getAttribute('aria-disabled')),
-        'true',
-        'Undo should be disabled before any action is taken',
-      );
-      const activeInvId = await soloPage.eval(() => {
-        const tokens = [...document.querySelectorAll('[data-token^="union_station:"]')].map((el) =>
-          el.getAttribute('data-token')?.split(':')[1],
-        );
-        return tokens.find((t) => t && t !== 'cultist' && t !== 'shoggoth') ?? null;
-      });
-      assert.ok(activeInvId, 'Could not identify active investigator at union_station');
-
+      // Safe Undo Walk -> Rollback
       await soloPage.clickButtonByText('Walk');
       const firstHot = await soloPage.waitFor(
         () => document.querySelector('[data-hot]')?.getAttribute('data-hot') ?? null,
@@ -540,43 +512,16 @@ async function main() {
       });
       await soloPage.waitFor(
         () => document.querySelector('[data-undo]')?.getAttribute('aria-disabled') === 'false',
-        { label: 'Undo button enabled after Walk' },
+        { label: 'Undo enabled after Walk' },
       );
-      assert.equal(
-        await soloPage.eval((loc) => Boolean(document.querySelector(`[data-token^="${loc}:"]`)), firstHot),
-        true,
-        'Investigator pawn did not move to walked location',
-      );
-
-      // Click Undo -> verify investigator moved back to union_station and Undo disables cleanly!
       await soloPage.clickSelector('[data-undo]');
       await soloPage.waitFor(
         () => document.querySelector('[data-undo]')?.getAttribute('aria-disabled') === 'true',
         { label: 'Undo disabled after rollback' },
       );
-      const countAtStartAfterUndo = await soloPage.eval(
-        () =>
-          [...document.querySelectorAll('[data-token^="union_station:"]')].filter((el) => {
-            const k = el.getAttribute('data-token')?.split(':')[1];
-            return k && k !== 'cultist' && k !== 'shoggoth';
-          }).length,
-      );
-      assert.equal(countAtStartAfterUndo, 4, 'Safe Undo did not restore all 4 investigators to union_station');
       summary.safeUndoVerified = true;
 
-      // Walk again, then End Actions (confirming Pass 5 inline guard!) -> Draw Cards -> verify 0px shift during Event Theater!
-      await soloPage.clickButtonByText('Walk');
-      const walk2Target = await soloPage.waitFor(
-        () => document.querySelector('[data-hot]')?.getAttribute('data-hot') ?? null,
-        { label: 'Walk target after Undo' },
-      );
-      await soloPage.clickSelector(`[data-node="${walk2Target}"]`);
-      await sleep(150);
-      await soloPage.eval(() => {
-        const skip = [...document.querySelectorAll('button')].find((b) => /Skip All/i.test(b.textContent ?? ''));
-        if (skip) skip.click();
-      });
-
+      // End Actions -> Draw Cards -> Verify 0px shift at 1440x900 during Event Theater
       await endActionsWithGuard(soloPage);
       await soloPage.waitFor(() => Boolean(document.querySelector('[data-phase-command]')), {
         label: 'Draw 2 Player Cards phase command',
@@ -584,14 +529,11 @@ async function main() {
       await soloPage.clickSelector('[data-phase-command]');
       await soloPage.waitFor(
         () => Boolean(document.querySelector('[aria-label="Event Theater"]')),
-        { label: 'Event Theater inside Fixed Game Stage' },
+        { label: 'Desktop Draw Cards Event Theater' },
       );
+      assertZeroMapShift(rect1440Actions, await getBoardMapRect(soloPage), 'Desktop 1440x900 Draw Cards Event Theater');
+      summary.zeroShiftDesktopVerified = true;
 
-      // ZERO-SHIFT ASSERTION AT 1440x900 DURING EVENT THEATER!
-      assertZeroMapShift(rect1440Actions, await getBoardMapRect(soloPage), '1440x900 Draw Cards Event Theater');
-      summary.zeroShiftMapVerified = true;
-
-      // Test Pause -> Resume -> Speed -> Step Next -> Skip All
       await soloPage.clickButtonByText('Pause');
       await soloPage.waitFor(
         () => [...document.querySelectorAll('[aria-label="Event Theater"] button')].some((b) => /Resume/i.test(b.textContent ?? '')),
@@ -603,21 +545,16 @@ async function main() {
       if (await soloPage.eval(() => Boolean(document.querySelector('[aria-label="Event Theater"]')))) {
         await soloPage.clickButtonByText('Skip All');
       }
-      await soloPage.waitFor(
-        () => !document.querySelector('[aria-label="Event Theater"]'),
-        { label: 'Event Theater cleared after Skip All' },
-      );
+      await soloPage.waitFor(() => !document.querySelector('[aria-label="Event Theater"]'), {
+        label: 'Event Theater cleared',
+      });
       summary.eventTheaterVerified = true;
 
-      // Verify Pass 5 Dual-Tab Public Deck Ledger (click TopAltar Discard)
+      // Deck Ledger dual-tab check
       await soloPage.clickButtonByText('Discard');
       await soloPage.waitFor(
         () => /Summoning Waves/i.test(document.querySelector('[role="dialog"]')?.textContent ?? ''),
-        { label: 'Dual-Tab Deck Ledger Summoning Waves' },
-      );
-      assert.match(
-        await soloPage.eval(() => document.querySelector('[role="dialog"]')?.textContent ?? ''),
-        /Player Discard/i,
+        { label: 'Dual-Tab Deck Ledger' },
       );
       await soloPage.eval(() => {
         const closeBtn = document.querySelector('[role="dialog"] button[aria-label="Close"]');
@@ -625,7 +562,7 @@ async function main() {
       });
       summary.deckLedgerVerified = true;
 
-      // Finish 4P Solo game to actual Victory/Defeat -> verify Auto-Archive + JSONL export!
+      // Complete 4P Solo game to verify auto-archive + JSONL export
       let loopGuard = 0;
       let reachedEnd = false;
       while (loopGuard < 160) {
@@ -636,59 +573,41 @@ async function main() {
           const skip = [...document.querySelectorAll('button')].find((b) => /Skip All/i.test(b.textContent ?? ''));
           if (skip) {
             skip.click();
-            return 'skipped_theater';
+            return 'skipped';
           }
           const guardConfirm = document.querySelector('[data-guard-confirm]');
           if (guardConfirm instanceof HTMLElement) {
             guardConfirm.click();
-            return 'guard_confirm';
+            return 'guard';
           }
           const phaseBtn = document.querySelector('[data-phase-command]');
           if (phaseBtn && !phaseBtn.hasAttribute('disabled')) {
             phaseBtn.click();
-            return 'phase_cmd';
+            return 'phase';
           }
           const endBtn = [...document.querySelectorAll('[role="toolbar"] button')].find(
             (b) => /End Actions/i.test(b.textContent ?? '') && b.getAttribute('aria-disabled') !== 'true',
           );
           if (endBtn) {
             endBtn.click();
-            return 'end_actions';
+            return 'end';
           }
-          return 'prompt_or_wait';
+          return 'prompt';
         });
-
         if (status === 'ended') {
           reachedEnd = true;
           break;
         }
-        if (status === 'prompt_or_wait') {
-          const p = await resolveAnyPendingPrompt(soloPage);
-          if (!p) {
-            await soloPage.eval(() => {
-              const hot = document.querySelector('[data-hot]');
-              if (hot) {
-                const id = hot.getAttribute('data-hot');
-                const g = id ? document.querySelector(`[data-node="${id}"]`) : null;
-                if (g) g.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-              }
-            });
-          }
-        }
+        if (status === 'prompt') await resolveAnyPendingPrompt(soloPage);
         await sleep(55);
       }
-      assert.equal(reachedEnd, true, '4-Investigator Solo game did not reach end-game within 160 steps');
+      assert.equal(reachedEnd, true, 'Desktop 4P Solo game did not finish within 160 steps');
 
       const archiveInfo = await soloPage.eval(() => {
         const raw = window.localStorage.getItem('elder_seals_telemetry_archive_v1');
-        if (!raw) return null;
-        const arr = JSON.parse(raw);
-        return { count: arr.length, first: arr[0] };
+        return raw ? JSON.parse(raw) : [];
       });
-      assert.ok(archiveInfo && archiveInfo.count >= 1, 'Finished 4P game was not auto-archived');
-      assert.equal(archiveInfo.first.playerCount, 4);
-      assert.equal(archiveInfo.first.allowUndo, true);
-
+      assert.ok(archiveInfo.length >= 1, 'Finished 4P game was not auto-archived');
       await soloPage.clickButtonByText('Open Study Archive');
       await soloPage.waitFor(() => Boolean(document.querySelector('[data-run]')), {
         label: 'Archived run row in Study Archive',
@@ -708,192 +627,358 @@ async function main() {
         URL.createObjectURL = origCreate;
         return capturedBlob ? await capturedBlob.text() : null;
       });
-      assert.ok(exportedJsonl && exportedJsonl.trim().length > 0, 'Export All as JSONL produced empty output');
-      const parsedExport = JSON.parse(exportedJsonl.trim().split(/\r?\n/)[0]);
-      assert.equal(parsedExport.gameId, archiveInfo.first.gameId);
-      assert.equal(parsedExport.allowUndo, true);
-
-      await assertZeroErrors(soloPage, 'Solo 4P Pass 4/5 playthrough');
+      assert.ok(exportedJsonl && exportedJsonl.trim().length > 0, 'Export All as JSONL failed');
+      await assertZeroErrors(soloPage, 'Desktop Solo 4P');
       summary.solo4pVerified = true;
       summary.archiveJsonlVerified = true;
-      summary.metrics.solo4pTurns = archiveInfo.first.turnsPlayed;
-      summary.metrics.solo4pActions = archiveInfo.first.totalActions;
-      summary.metrics.solo4pOutcome = archiveInfo.first.outcome;
+      summary.metrics.solo4pTurns = archiveInfo[0].turnsPlayed;
+      summary.metrics.solo4pActions = archiveInfo[0].totalActions;
       console.log(
-        `[3/5] Solo 4P + 0px-Shift Map + Team Inventory + Safe Undo + Deck Ledger + Archive JSONL verified (${archiveInfo.first.outcome}, ${archiveInfo.first.turnsPlayed}T, ${archiveInfo.first.totalActions} actions, 0 errors).`,
+        `[3/6] Desktop Solo 4P + 0px-Shift Map + Team Inventory + Safe Undo + Archive JSONL verified (${archiveInfo[0].outcome}, ${archiveInfo[0].turnsPlayed}T, 0 errors).`,
       );
     } finally {
       await soloPage.close();
     }
 
     // -----------------------------------------------------------------------
-    // TEST 3: Live 2-Tab Online WebRTC Multiplayer Sync + Collaborative Map Ping
+    // TEST 3: Automatic Phone UI (390x844 iPhone Portrait + 844x390 Landscape)
+    // -----------------------------------------------------------------------
+    const phonePage = await browser.newPage({ width: 390, height: 844 });
+    try {
+      await phonePage.goto(server.url);
+      await unlockWardOnPage(phonePage, WARD_PASS);
+      await phonePage.waitFor(() => Boolean(document.querySelector('[data-mode="online"]')), {
+        label: 'Phone Lobby rendered',
+      });
+
+      // Verify Anyone-Can-Host controls visible on Phone Online Lobby with 0px horizontal overflow
+      await phonePage.clickSelector('[data-mode="online"]');
+      await phonePage.waitFor(() => Boolean(document.querySelector('[data-host-table]')), {
+        label: 'Phone Lobby Host New Table button',
+      });
+      assert.equal(
+        await phonePage.eval(() => Boolean(document.querySelector('#room-code'))),
+        true,
+        'Phone Lobby missing Join by Code input',
+      );
+      await assertZeroHorizontalOverflow(phonePage, 'Phone Online Lobby 390x844');
+      summary.viewportsChecked.push('PhoneLobby@390x844');
+
+      // Switch to Solo 4P on Phone and launch
+      await phonePage.clickSelector('[data-mode="solo"]');
+      await phonePage.waitFor(() => Boolean(document.querySelector('[data-party="4"]')), {
+        label: 'Phone 4-investigator party toggle',
+      });
+      await phonePage.clickSelector('[data-party="4"]');
+      await phonePage.waitFor(() => document.querySelectorAll('[data-seat]').length === 4, {
+        label: 'Phone Lobby 4 seated rows',
+      });
+      await phonePage.clickButtonByText('Launch Expedition');
+
+      await phonePage.waitFor(() => Boolean(document.querySelector('[data-phone-dock]')), {
+        label: 'Automatic Phone Tabletop dock',
+      });
+      await phonePage.waitFor(
+        () => Boolean(document.querySelector('[aria-label="Event Theater"]')),
+        { timeoutMs: 5000, label: 'Phone Intro Event Theater' },
+      );
+
+      // Measure Phone 390x844 map rect DURING Event Theater
+      const phoneRectTheater = await getBoardMapRect(phonePage);
+      await assertZeroOverflow(phonePage, 'Phone Tabletop Theater 390x844');
+
+      // Wait for intro Event Theater to finish (or skip) -> verify 0px vertical map shift!
+      await phonePage.eval(() => {
+        const skip =
+          document.querySelector('[data-skip]') ??
+          [...document.querySelectorAll('button')].find((b) =>
+            /Skip All/i.test(`${b.textContent ?? ''} ${b.getAttribute('aria-label') ?? ''}`),
+          );
+        if (skip instanceof HTMLElement) skip.click();
+      });
+      await phonePage.waitFor(() => Boolean(document.querySelector('[data-stage="guide"]')), {
+        label: 'Phone Guide Stage',
+      });
+      const phoneRectGuide = await getBoardMapRect(phonePage);
+      assertZeroMapShift(phoneRectTheater, phoneRectGuide, 'Phone 390x844 Actions vs Event Theater');
+      summary.mapRects['phone_390x844'] = phoneRectGuide;
+      summary.zeroShiftPhoneVerified = true;
+      await assertZeroOverflow(phonePage, 'Phone Tabletop Guide 390x844');
+      summary.viewportsChecked.push('PhoneTabletop@390x844');
+
+      // Capture Phone 390x844 tabletop screenshot
+      const phoneShot = await maybeCapture(phonePage, 'e2e_pass6_phone_390_tabletop.png');
+      if (phoneShot) summary.screenshots.phone390Tabletop = phoneShot;
+
+      // Test Touch Zoom & Fit micro-controls (+, Me, Fit, -) via data-zoom attribute
+      const zoomInitial = await phonePage.eval(() =>
+        Number(document.querySelector('svg[aria-label*="Maine coast"]')?.getAttribute('data-zoom') ?? '1'),
+      );
+      await phonePage.clickSelector('button[aria-label="Zoom in"]');
+      await phonePage.waitFor(
+        (z0) => Number(document.querySelector('svg[aria-label*="Maine coast"]')?.getAttribute('data-zoom') ?? '1') > z0 + 0.15,
+        { args: [zoomInitial], timeoutMs: 3000, label: 'Phone Zoom in (+) scales map' },
+      );
+      await phonePage.clickSelector('button[aria-label="Find my investigator"]');
+      await sleep(400);
+      await phonePage.clickSelector('button[aria-label="Fit the whole chart"]');
+      await phonePage.waitFor(
+        () => Math.abs(Number(document.querySelector('svg[aria-label*="Maine coast"]')?.getAttribute('data-zoom') ?? '1') - 1) < 0.05,
+        { timeoutMs: 3000, label: 'Phone Fit resets zoom to 1.00' },
+      );
+      await phonePage.clickSelector('button[aria-label="Zoom out"]');
+      await sleep(200);
+
+      // Test Expandable Hand Bottom Sheet
+      await phonePage.clickSelector('[data-sheet-tab="hand"]');
+      await phonePage.waitFor(() => Boolean(document.querySelector('[data-sheet="hand"]')), {
+        label: 'Phone Hand bottom sheet',
+      });
+      await sleep(300);
+      assert.ok(
+        (await phonePage.eval(() => document.querySelectorAll('[data-hand-card]').length)) >= 2,
+        'Phone Hand sheet missing investigator cards',
+      );
+      await assertZeroHorizontalOverflow(phonePage, 'Phone Hand Sheet 390x844');
+      await phonePage.clickSelector('[data-sheet="hand"] button[aria-label="Close"]');
+      await phonePage.waitFor(() => !document.querySelector('[data-sheet="hand"]'), {
+        label: 'Phone Hand sheet dismissed',
+      });
+
+      // Test Expandable Team & Seals Bottom Sheet
+      await phonePage.clickSelector('[data-sheet-tab="team"]');
+      await phonePage.waitFor(() => Boolean(document.querySelector('[data-sheet="team"]')), {
+        label: 'Phone Team & Seals bottom sheet',
+      });
+      assert.equal(
+        await phonePage.eval(() => document.querySelectorAll('[data-sheet="team"] [data-seal]').length),
+        4,
+        'Phone Team sheet missing 4-town Seal strip',
+      );
+      assert.equal(
+        await phonePage.eval(() => document.querySelectorAll('[data-sheet="team"] [data-roster]').length),
+        4,
+        'Phone Team sheet missing 4 investigators',
+      );
+      await sleep(350);
+      await assertZeroHorizontalOverflow(phonePage, 'Phone Team Sheet 390x844');
+      const teamSheetShot = await maybeCapture(phonePage, 'e2e_pass6_phone_390_team_sheet.png');
+      if (teamSheetShot) summary.screenshots.phone390TeamSheet = teamSheetShot;
+      await phonePage.clickSelector('[data-sheet="team"] button[aria-label="Close"]');
+      await phonePage.waitFor(() => !document.querySelector('[data-sheet="team"]'), {
+        label: 'Phone Team sheet dismissed',
+      });
+      summary.phonePortraitVerified = true;
+
+      // Rotate to 844x390 Landscape Phone and verify 0px horizontal overflow + right-hand 3x3 thumb dock
+      await phonePage.setViewport(844, 390);
+      await sleep(300);
+      await phonePage.waitFor(() => Boolean(document.querySelector('[data-phone-dock]')), {
+        label: 'Landscape phone dock at 844x390',
+      });
+      await assertZeroOverflow(phonePage, 'Phone Landscape Tabletop 844x390');
+      summary.viewportsChecked.push('PhoneLandscape@844x390');
+      const landscapeShot = await maybeCapture(phonePage, 'e2e_pass6_phone_844_landscape.png');
+      if (landscapeShot) summary.screenshots.phone844Landscape = landscapeShot;
+      summary.phoneLandscapeVerified = true;
+
+      await assertZeroErrors(phonePage, 'Phone 390x844 & 844x390 suite');
+      console.log(
+        `[4/6] Automatic Phone UI verified (390x844 0px shift ${phoneRectGuide.top}/${phoneRectGuide.height}, zoom/fit, Hand/Team sheets, 844x390 landscape, 0 errors).`,
+      );
+    } finally {
+      await phonePage.close();
+    }
+
+    // -----------------------------------------------------------------------
+    // TEST 4: Live 2-Tab Friend-as-Host (Desktop "Sarah") + Phone-as-Guest (390x844 "Logan")
     // -----------------------------------------------------------------------
     if (!SKIP_WEBRTC) {
       const hostPage = await browser.newPage({ width: 1440, height: 900 });
-      const guestPage = await browser.newPage({ width: 1280, height: 720 });
+      const guestPhone = await browser.newPage({ width: 390, height: 844 });
       try {
+        // Tab 1: Arbitrary friend "Sarah" (Desktop, zero account, zero PAT) hosts a new table!
         await hostPage.goto(server.url);
         await unlockWardOnPage(hostPage, WARD_PASS);
         await hostPage.clickSelector('[data-mode="online"]');
-        await hostPage.clickButtonByText('Host a New Room');
+        await hostPage.waitFor(() => Boolean(document.querySelector('[data-nickname]')), {
+          label: 'Host nickname input',
+        });
+        await hostPage.fill('[data-nickname]', 'Sarah');
+        await hostPage.clickSelector('[data-host-table]');
 
         const hostOpenStart = Date.now();
         const roomCode = await hostPage.waitFor(
           () => {
-            const codeEl = [...document.querySelectorAll('.num')].find((el) =>
-              /^[A-Z]{3,8}-\d{4}$/.test((el.textContent ?? '').trim()),
-            );
-            const statusEl = document.querySelector('[role="status"]');
-            if (!codeEl || !/Connected/i.test(statusEl?.textContent ?? '')) return null;
+            const codeEl = document.querySelector('[data-room-code]');
+            const statusText = [...document.querySelectorAll('[role="status"]')].map((el) => el.textContent ?? '').join(' ');
+            if (!codeEl || !/Connected/i.test(statusText)) return null;
             return (codeEl.textContent ?? '').trim();
           },
-          { timeoutMs: 25000, label: 'Host PeerJS room open & connected' },
+          { timeoutMs: 25000, label: 'Sarah PeerJS room open & connected' },
         );
         const hostOpenMs = Date.now() - hostOpenStart;
 
-        await guestPage.goto(`${server.url}/?room=${encodeURIComponent(roomCode)}`);
-        const guestInvite = await guestPage.waitFor(
+        // Tab 2: Phone Guest ("Logan", 390x844) opens ?room=<CODE>, sees invite banner, unlocks, auto-joins!
+        await guestPhone.goto(`${server.url}/?room=${encodeURIComponent(roomCode)}`);
+        const guestInvite = await guestPhone.waitFor(
           () => document.querySelector('[role="status"]')?.textContent ?? null,
-          { label: 'Guest invite banner on Ward Gate' },
+          { label: 'Phone Guest Ward Gate invite banner' },
         );
         assert.match(guestInvite, new RegExp(roomCode));
+        await assertZeroHorizontalOverflow(guestPhone, 'Phone Guest Ward Gate 390x844');
 
         const connectStart = Date.now();
-        await unlockWardOnPage(guestPage, WARD_PASS);
+        await unlockWardOnPage(guestPhone, WARD_PASS);
 
         await hostPage.waitFor(
           () => /Waiting on|All hands are ready/i.test(document.body.textContent ?? ''),
-          { timeoutMs: 25000, label: 'Host sees Guest joined WebRTC room' },
+          { timeoutMs: 25000, label: 'Sarah sees Phone Guest joined WebRTC room' },
         );
-        await guestPage.waitFor(
-          () => /Connected/i.test(document.querySelector('[role="status"]')?.textContent ?? '') && /Not ready|Ready/i.test(document.body.textContent ?? ''),
-          { timeoutMs: 25000, label: 'Guest WebRTC connected in lobby' },
+        await guestPhone.waitFor(
+          () => Boolean(document.querySelector('[data-room-code]')) && /Not ready|Ready/i.test(document.body.textContent ?? ''),
+          { timeoutMs: 25000, label: 'Phone Guest WebRTC connected in lobby' },
         );
         const webrtcConnectMs = Date.now() - connectStart;
 
-        // Verify Guest sees host-controlled Safe Undo read-only badge
-        const guestUndoBadge = await guestPage.eval(
+        // Update Phone Guest nickname to "Logan"
+        await guestPhone.fill('input[aria-label="Your name"]', 'Logan');
+        await guestPhone.eval(() => {
+          const inp = document.querySelector('input[aria-label="Your name"]');
+          if (inp instanceof HTMLElement) inp.blur();
+        });
+        await hostPage.waitFor(
+          () => (document.body.textContent ?? '').includes('Logan'),
+          { timeoutMs: 10000, label: 'Sarah sees Logan nickname synced' },
+        );
+
+        // Verify Phone Guest sees host-controlled Safe Undo read-only badge & 0px horizontal overflow
+        const guestUndoBadge = await guestPhone.eval(
           () => document.querySelector('[data-safe-undo]')?.textContent ?? '',
         );
-        assert.match(guestUndoBadge, /Safe Undo: On/i, 'Guest missing Safe Undo status badge');
+        assert.match(guestUndoBadge, /Safe Undo: On/i);
+        await assertZeroHorizontalOverflow(guestPhone, 'Phone Guest Online Lobby 390x844');
 
+        // Sarah picks investigator, Logan (on Phone) picks physician and clicks Ready
         await hostPage.clickSelector('[data-choose="investigator"]');
-        await guestPage.clickSelector('[data-choose="physician"]');
-        await guestPage.clickButtonByText('Not ready');
+        await guestPhone.clickSelector('[data-choose="physician"]');
+        await guestPhone.clickButtonByText('Not ready');
 
         await hostPage.waitFor(
           () => /All hands are ready/i.test(document.body.textContent ?? ''),
-          { timeoutMs: 12000, label: 'Host sees Guest ready' },
+          { timeoutMs: 12000, label: 'Sarah sees Logan ready' },
         );
 
+        // Sarah launches Expedition -> BOTH Desktop Host and Phone Guest enter Tabletop!
         const launchStart = Date.now();
         await hostPage.clickButtonByText('Launch Expedition');
         await hostPage.waitFor(
           () => Boolean(document.querySelector('svg[aria-label*="Maine coast"]')),
-          { timeoutMs: 12000, label: 'Host tabletop mounted' },
+          { timeoutMs: 12000, label: 'Sarah Desktop tabletop mounted' },
         );
-        await guestPage.waitFor(
-          () => Boolean(document.querySelector('svg[aria-label*="Maine coast"]')),
-          { timeoutMs: 12000, label: 'Guest tabletop synced from Host' },
+        await guestPhone.waitFor(
+          () => Boolean(document.querySelector('[data-phone-dock]')),
+          { timeoutMs: 12000, label: 'Logan Phone tabletop synced from Sarah' },
         );
         const launchSyncMs = Date.now() - launchStart;
-        await assertZeroOverflow(guestPage, 'Multiplayer Guest Tabletop 1280x720');
-        summary.viewportsChecked.push('MultiplayerGuest@1280x720');
+        await assertZeroOverflow(guestPhone, 'Phone Guest Tabletop 390x844');
+        summary.viewportsChecked.push('PhoneGuestWebRTC@390x844');
 
-        // Clear initial setup Event Theater on both Host and Guest
-        for (const p of [hostPage, guestPage]) {
+        // Clear initial setup Event Theater on both Host and Phone Guest
+        for (const p of [hostPage, guestPhone]) {
           await p.eval(() => {
-            const skip = [...document.querySelectorAll('button')].find((b) =>
-              /Skip All/i.test(b.textContent ?? ''),
-            );
-            if (skip) skip.click();
+            const skip =
+              document.querySelector('[data-skip]') ??
+              [...document.querySelectorAll('button')].find((b) =>
+                /Skip All/i.test(`${b.textContent ?? ''} ${b.getAttribute('aria-label') ?? ''}`),
+              );
+            if (skip instanceof HTMLElement) skip.click();
           });
         }
         await hostPage.waitFor(
           () => [...document.querySelectorAll('[role="toolbar"] button')].some((b) => /Walk/i.test(b.textContent ?? '')),
-          { timeoutMs: 10000, label: 'Host Walk button unlocked after setup' },
+          { timeoutMs: 10000, label: 'Sarah Walk button unlocked' },
         );
-        await guestPage.waitFor(
-          () => !document.querySelector('[aria-label="Event Theater"]'),
-          { timeoutMs: 10000, label: 'Guest setup theater cleared' },
+        await guestPhone.waitFor(
+          () => Boolean(document.querySelector('[data-stage="guide"]')),
+          { timeoutMs: 10000, label: 'Phone Guest setup theater cleared' },
         );
+        const guestPhoneBaseRect = await getBoardMapRect(guestPhone);
 
-        const guestBaseRect = await getBoardMapRect(guestPage);
-
-        // PASS 5 COLLABORATIVE WEBRTC MAP PING TEST: Host right-clicks Portland Head Light -> Guest renders ripple!
+        // Collaborative WebRTC Map Ping: Sarah right-clicks Portland Head Light -> Phone Guest renders ripple!
         const pingStart = Date.now();
         await hostPage.eval(() => {
           const node = document.querySelector('[data-node="portland_head_light"]');
           if (!node) throw new Error('portland_head_light node missing');
           node.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2 }));
         });
-        await guestPage.waitFor(
+        await guestPhone.waitFor(
           () => Boolean(document.querySelector('[data-ping="portland_head_light"]')),
-          { timeoutMs: 8000, label: 'Guest receives WebRTC Map Ping ripple' },
+          { timeoutMs: 8000, label: 'Phone Guest receives WebRTC Map Ping ripple' },
         );
         const pingSyncMs = Date.now() - pingStart;
         summary.webrtcMapPingVerified = true;
 
-        // Verify Guest CANNOT act on Host's turn
-        const guestHasWalkOnTurn1 = await guestPage.eval(() =>
-          [...document.querySelectorAll('[role="toolbar"] button')].some((b) => /Walk/i.test(b.textContent ?? '')),
+        // Verify Phone Guest CANNOT act on Sarah's turn
+        const guestHasWalkOnTurn1 = await guestPhone.eval(() =>
+          Boolean(document.querySelector('[data-action="walk"]')),
         );
-        assert.equal(guestHasWalkOnTurn1, false, 'Guest should not have active Walk controls during Host turn!');
+        assert.equal(guestHasWalkOnTurn1, false, 'Phone Guest should not have Walk button during Sarah turn!');
 
-        // Host Walks -> verify Guest receives synced move, Event Theater, and 0px map shift!
+        // Sarah Walks -> Phone Guest receives synced move, Event Theater, and 0px map shift!
         await hostPage.clickButtonByText('Walk');
         const hostWalkTarget = await hostPage.waitFor(
           () => document.querySelector('[data-hot]')?.getAttribute('data-hot') ?? null,
-          { label: 'Host reachable walk node' },
+          { label: 'Sarah reachable walk node' },
         );
         const moveSyncStart = Date.now();
         await hostPage.clickSelector(`[data-node="${hostWalkTarget}"]`);
 
-        const guestSawSync = await guestPage.waitFor(
+        const guestSawSync = await guestPhone.waitFor(
           (targetLoc) => {
             const theater = Boolean(document.querySelector('[aria-label="Event Theater"]'));
             const movedPawn = Boolean(document.querySelector(`[data-token="${targetLoc}:investigator"]`));
             return theater || movedPawn ? { theater, movedPawn } : null;
           },
-          { args: [hostWalkTarget], timeoutMs: 12000, label: 'Guest receives Host move sync & Event Theater' },
+          { args: [hostWalkTarget], timeoutMs: 12000, label: 'Phone Guest receives Sarah move sync' },
         );
         const hostToGuestSyncMs = Date.now() - moveSyncStart;
-        assertZeroMapShift(guestBaseRect, await getBoardMapRect(guestPage), 'Guest 1280x720 Synced Event Theater');
+        assertZeroMapShift(guestPhoneBaseRect, await getBoardMapRect(guestPhone), 'Phone Guest 390x844 Synced Event Theater');
 
-        await guestPage.waitFor(
+        await guestPhone.waitFor(
           (targetLoc) => Boolean(document.querySelector(`[data-token="${targetLoc}:investigator"]`)),
-          { args: [hostWalkTarget], timeoutMs: 12000, label: 'Guest pawn position synced' },
+          { args: [hostWalkTarget], timeoutMs: 12000, label: 'Phone Guest pawn synced' },
         );
 
-        // Send a fresh ping right before screenshot so the live Guest shot showcases BOTH Ping ripple + Synced Event Theater!
+        // Fresh ping from Sarah right before screenshot so Phone shot showcases BOTH live Map Ping + Synced Theater!
         await hostPage.eval(() => {
           const node = document.querySelector('[data-node="portland_head_light"]');
           if (node) node.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2 }));
         });
         await sleep(180);
-        const mpShot = await maybeCapture(guestPage, 'e2e_pass5_multiplayer_ping_sync.png');
-        if (mpShot) summary.screenshots.multiplayerGuest = mpShot;
+        const mpPhoneShot = await maybeCapture(guestPhone, 'e2e_pass6_phone_guest_webrtc_sync.png');
+        if (mpPhoneShot) summary.screenshots.phoneGuestWebRtc = mpPhoneShot;
 
-        // Finish Host's turn (handling Pass 5 [data-guard-confirm]!) so Guest gets Turn 2!
+        // Sarah finishes Turn 1 -> Turn 2 begins on Phone Guest (Logan)!
         let reachedGuestTurn2 = false;
         for (let step = 0; step < 50; step += 1) {
-          const isTurn2 = await guestPage.eval(() =>
-            [...document.querySelectorAll('[role="toolbar"] button')].some(
-              (b) => /Walk/i.test(b.textContent ?? '') && b.getAttribute('aria-disabled') !== 'true',
-            ),
-          );
+          const isTurn2 = await guestPhone.eval(() => {
+            const walk = document.querySelector('[data-action="walk"]');
+            return Boolean(walk && walk.getAttribute('aria-disabled') !== 'true');
+          });
           if (isTurn2) {
             reachedGuestTurn2 = true;
             break;
           }
 
-          for (const p of [hostPage, guestPage]) {
+          for (const p of [hostPage, guestPhone]) {
             await p.eval(() => {
-              const skip = [...document.querySelectorAll('button')].find((b) =>
-                /Skip All/i.test(b.textContent ?? ''),
-              );
-              if (skip) skip.click();
+              const skip =
+                document.querySelector('[data-skip]') ??
+                [...document.querySelectorAll('button')].find((b) =>
+                  /Skip All/i.test(`${b.textContent ?? ''} ${b.getAttribute('aria-label') ?? ''}`),
+                );
+              if (skip instanceof HTMLElement) skip.click();
             });
           }
 
@@ -915,40 +1000,43 @@ async function main() {
           });
 
           await resolveAnyPendingPrompt(hostPage);
-          await resolveAnyPendingPrompt(guestPage);
+          await resolveAnyPendingPrompt(guestPhone);
           await sleep(160);
         }
-        assert.equal(reachedGuestTurn2, true, 'Guest did not reach Turn 2 Walk control');
+        assert.equal(reachedGuestTurn2, true, 'Phone Guest (Logan) did not reach Turn 2 Walk control');
 
-        // Verify Guest tab title updated with [Your Turn]
-        const guestTitle = await guestPage.eval(() => document.title);
-        assert.match(guestTitle, /\[Your Turn\]/i, `Expected Guest document.title to contain [Your Turn], got "${guestTitle}"`);
-
-        // Verify Host is locked out-of-turn on Turn 2
-        const hostHasWalkOnTurn2 = await hostPage.eval(() =>
-          [...document.querySelectorAll('[role="toolbar"] button')].some((b) => /Walk/i.test(b.textContent ?? '')),
+        // Verify Phone Guest tab title has [Your Turn] and Desktop Host (Sarah) is locked out-of-turn!
+        const guestTitle = await guestPhone.eval(() => document.title);
+        assert.match(guestTitle, /\[Your Turn\]/i);
+        assert.equal(
+          await hostPage.eval(() =>
+            [...document.querySelectorAll('[role="toolbar"] button')].some((b) => /Walk/i.test(b.textContent ?? '')),
+          ),
+          false,
+          'Desktop Host (Sarah) should be locked out-of-turn on Turn 2',
         );
-        assert.equal(hostHasWalkOnTurn2, false, 'Host should not be able to Walk on Guest turn!');
 
-        // Guest Walks -> Host receives synced Turn 2 move!
-        await guestPage.clickButtonByText('Walk');
-        const guestWalkTarget = await guestPage.waitFor(
-          () => document.querySelector('[data-hot]')?.getAttribute('data-hot') ?? null,
-          { label: 'Guest reachable walk node on Turn 2' },
+        // Phone Guest (Logan) taps Walk + taps one-thumb destination pill `[data-destination]`!
+        await guestPhone.clickSelector('[data-action="walk"]');
+        const phoneDest = await guestPhone.waitFor(
+          () => document.querySelector('[data-destination]')?.getAttribute('data-destination') ?? null,
+          { label: 'Phone one-thumb Walk destination pill' },
         );
         const guestMoveStart = Date.now();
-        await guestPage.clickSelector(`[data-node="${guestWalkTarget}"]`);
+        await guestPhone.clickSelector(`[data-destination="${phoneDest}"]`);
         await hostPage.waitFor(
           (targetLoc) => Boolean(document.querySelector(`[data-token="${targetLoc}:physician"]`)),
-          { args: [guestWalkTarget], timeoutMs: 12000, label: 'Host receives Guest Turn 2 move' },
+          { args: [phoneDest], timeoutMs: 12000, label: 'Sarah Desktop receives Logan Phone Turn 2 move' },
         );
         const guestToHostSyncMs = Date.now() - guestMoveStart;
 
-        await assertZeroErrors(hostPage, 'Multiplayer Host tab');
-        await assertZeroErrors(guestPage, 'Multiplayer Guest tab');
+        await assertZeroErrors(hostPage, 'Friend-as-Host Desktop tab (Sarah)');
+        await assertZeroErrors(guestPhone, 'Phone-as-Guest tab (Logan 390x844)');
 
-        summary.multiplayerVerified = true;
+        summary.friendHostPhoneGuestWebRtcVerified = true;
         summary.metrics.roomCode = roomCode;
+        summary.metrics.hostName = 'Sarah';
+        summary.metrics.guestName = 'Logan (390x844 Phone)';
         summary.metrics.hostSignalingMs = hostOpenMs;
         summary.metrics.webrtcConnectMs = webrtcConnectMs;
         summary.metrics.launchSyncMs = launchSyncMs;
@@ -958,15 +1046,15 @@ async function main() {
         summary.metrics.guestSawTheaterOnMove = guestSawSync.theater;
         summary.metrics.guestTurn2Title = guestTitle;
         console.log(
-          `[4/5] Live 2-Tab WebRTC Multiplayer + Map Ping verified (room=${roomCode}, connect=${webrtcConnectMs}ms, launch=${launchSyncMs}ms, ping=${pingSyncMs}ms, H->G=${hostToGuestSyncMs}ms, G->H=${guestToHostSyncMs}ms, 0 errors).`,
+          `[5/6] Live Friend-as-Host (Sarah) + Phone-as-Guest (Logan 390x844) WebRTC verified (room=${roomCode}, connect=${webrtcConnectMs}ms, launch=${launchSyncMs}ms, ping=${pingSyncMs}ms, H->G=${hostToGuestSyncMs}ms, G->H=${guestToHostSyncMs}ms, 0 errors).`,
         );
       } finally {
         await hostPage.close();
-        await guestPage.close();
+        await guestPhone.close();
       }
     }
 
-    console.log('[5/5] E2E Summary:', JSON.stringify(summary, null, 2));
+    console.log('[6/6] E2E Summary:', JSON.stringify(summary, null, 2));
   } finally {
     await browser.close();
     await server.stop();

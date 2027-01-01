@@ -256,6 +256,9 @@ export class CdpPage {
     const box = await this.eval((sel) => {
       const el = document.querySelector(sel);
       if (!el) return null;
+      if (el instanceof HTMLElement) {
+        el.scrollIntoView({ block: 'center', inline: 'center' });
+      }
       const r = el.getBoundingClientRect();
       if (r.width === 0 && r.height === 0) return null;
       return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
@@ -272,8 +275,9 @@ export class CdpPage {
         const norm = (s) => s.replace(/\s+/g, ' ').trim();
         const candidates = [...document.querySelectorAll('button, [role="button"]')];
         const target = candidates.find((el) => {
+          if (el.closest('[inert]')) return false;
           const style = window.getComputedStyle(el);
-          if (style.display === 'none' || style.visibility === 'hidden') return false;
+          if (style.display === 'none' || style.visibility === 'hidden' || style.opacity === '0') return false;
           if (el.hasAttribute('disabled')) return false;
           const r = el.getBoundingClientRect();
           if (r.width <= 0 || r.height <= 0) return false;
@@ -285,6 +289,9 @@ export class CdpPage {
           return txt.includes(needle) || aria.includes(needle);
         });
         if (!target) return null;
+        if (target instanceof HTMLElement) {
+          target.scrollIntoView({ block: 'center', inline: 'center' });
+        }
         const r = target.getBoundingClientRect();
         return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
       },
