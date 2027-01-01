@@ -4,6 +4,7 @@
  */
 
 import type { StorageLike } from '../auth/wardGate';
+import { safeStorageSetItem } from '../net/storage';
 import {
   isValidTelemetryRecord,
   stripLocalTelemetryReceipt,
@@ -32,18 +33,18 @@ function sortNewestFirst(records: readonly GameTelemetryRecord[]): GameTelemetry
 
 function persistArchive(records: readonly GameTelemetryRecord[], storage: StorageLike | null): void {
   if (!storage) return;
-  const bounded = sortNewestFirst(records).slice(0, MAX_ARCHIVED_GAMES);
-  try {
-    storage.setItem(TELEMETRY_ARCHIVE_KEY, JSON.stringify(bounded));
-  } catch {
-    // If localStorage quota is tight, trim oldest half and retry once.
-    try {
-      const half = bounded.slice(0, Math.max(1, Math.floor(bounded.length / 2)));
-      storage.setItem(TELEMETRY_ARCHIVE_KEY, JSON.stringify(half));
-    } catch {
-      // Ignore unrecoverable storage quota errors.
+  let candidate = sortNewestFirst(records).slice(0, MAX_ARCHIVED_GAMES);
+  while (candidate.length > 0) {
+    const write = safeStorageSetItem(storage, TELEMETRY_ARCHIVE_KEY, JSON.stringify(candidate));
+    if (write.ok || !write.quotaExceeded) {
+      return;
     }
+    if (candidate.length === 1) {
+      return;
+    }
+    candidate = candidate.slice(0, Math.max(1, Math.floor(candidate.length / 2)));
   }
+  safeStorageSetItem(storage, TELEMETRY_ARCHIVE_KEY, '[]');
 }
 
 export function loadTelemetryArchive(

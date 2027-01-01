@@ -38,6 +38,7 @@ export type ParticipantRole = 'player' | 'spectator';
 export type ActionRejectionCode =
   | 'not_in_game'
   | 'stale_sequence'
+  | 'stale_state'
   | 'unauthorized_player'
   | 'illegal_action'
   | 'engine_error'
@@ -220,6 +221,7 @@ export interface ActionRequestMessage {
   readonly protocolVersion: typeof PROTOCOL_VERSION;
   readonly type: 'ACTION_REQUEST';
   readonly seq: number;
+  readonly expectedStateSeq?: number;
   readonly requestId: string;
   readonly playerId: string;
   readonly action: GameAction;
@@ -229,6 +231,7 @@ export interface UndoRequestMessage {
   readonly protocolVersion: typeof PROTOCOL_VERSION;
   readonly type: 'UNDO_REQUEST';
   readonly seq?: number;
+  readonly expectedStateSeq?: number;
   readonly requestId?: string;
   readonly playerId: string;
 }
@@ -612,6 +615,7 @@ export function isNetMessage(raw: unknown): raw is NetMessage {
     case 'ACTION_REQUEST':
       return (
         typeof raw.seq === 'number' &&
+        (raw.expectedStateSeq === undefined || typeof raw.expectedStateSeq === 'number') &&
         typeof raw.requestId === 'string' &&
         typeof raw.playerId === 'string' &&
         isRecord(raw.action) &&
@@ -621,6 +625,7 @@ export function isNetMessage(raw: unknown): raw is NetMessage {
       return (
         typeof raw.playerId === 'string' &&
         (raw.seq === undefined || typeof raw.seq === 'number') &&
+        (raw.expectedStateSeq === undefined || typeof raw.expectedStateSeq === 'number') &&
         (raw.requestId === undefined || typeof raw.requestId === 'string')
       );
     case 'BOARD_PING':

@@ -70,6 +70,7 @@ const HIDDEN_INFO_OR_RNG_EVENTS = new Set<ResolutionEventKind>([
 ]);
 
 export const MAX_SEATED_PLAYERS = 4;
+export const RECENT_REQUEST_ID_RING_SIZE = 64;
 export const UNDO_BLOCKED_AFTER_REVEAL = 'Locked after Sanity roll or card reveal';
 export const UNDO_BLOCKED_EMPTY = 'Nothing to undo this turn';
 export const UNDO_BLOCKED_DISABLED = 'Undo disabled in room settings';
@@ -237,6 +238,8 @@ export type ActionHandlingResult =
   | {
       readonly ok: true;
       readonly stateUpdate: StateUpdateMessage;
+      /** True when an exact duplicate `requestId` was safely deduplicated with no state mutation. */
+      readonly duplicateAck?: boolean;
     }
   | {
       readonly ok: false;
@@ -312,6 +315,8 @@ export class HostAuthority {
   private localSeats: LocalSeatDraft[] = [];
   private undoStack: UndoCheckpoint[] = [];
   private undoLockedReasonForTurn: string | null = null;
+  private recentRequestIds: string[] = [];
+  private recentRequestIdSet = new Set<string>();
 
   constructor(options: HostAuthorityOptions) {
     this.engine = options.engine;
@@ -429,6 +434,38 @@ export class HostAuthority {
       updatedAt: this.now(),
     };
     return this.lobby;
+  }
+
+  private recordHandledRequestId(requestId: string): void {
+    if (!requestId || this.recentRequestIdSet.has(requestId)) {
+      return;
+    }
+    this.recentRequestIdSet.add(requestId);
+    this.recentRequestIds.push(requestId);
+    if (this.recentRequestIds.length > RECENT_REQUEST_ID_RING_SIZE) {
+      const evicted = this.recentRequestIds.shift();
+      if (evicted !== undefined) {
+        this.recentRequestIdSet.delete(evicted);
+      }
+    }
+  }
+
+  private buildDuplicateAck(requestId: string, actorPlayerId: string): ActionHandlingResult {
+    return {
+      ok: true,
+      duplicateAck: true,
+      stateUpdate: {
+        protocolVersion: PROTOCOL_VERSION,
+        type: 'STATE_UPDATE',
+        gameId: this.gameId,
+        stateSeq: this.stateSeq,
+        state: this.state!,
+        events: [],
+        undoStatus: this.getUndoStatus(),
+        lastRequestId: requestId,
+        actedByPlayerId: actorPlayerId,
+      },
+    };
   }
 
   /**
@@ -1854,6 +1891,8 @@ export class HostAuthority {
     this.actionLog = [];
     this.undoStack = [];
     this.undoLockedReasonForTurn = null;
+    this.recentRequestIds = [];
+    this.recentRequestIdSet.clear();
 
     this.touchLobby({
       phase: 'in_game',
@@ -1894,6 +1933,18 @@ export class HostAuthority {
 
     if (this.lobby.phase !== 'in_game' || this.state === null) {
       return reject('not_in_game', 'No active game is currently in progress.');
+    }
+
+    // Exact duplicate requestId within recent ring buffer -> idempotent silent ack (zero double move!).
+    if (msg.requestId && this.recentRequestIdSet.has(msg.requestId)) {
+      return this.buildDuplicateAck(msg.requestId, msg.playerId);
+    }
+
+    if (msg.expectedStateSeq !== undefined && msg.expectedStateSeq < this.stateSeq) {
+      return reject(
+        'stale_state',
+        `Action expected state #${msg.expectedStateSeq}, but host is at state #${this.stateSeq}. Resyncing.`,
+      );
     }
 
     if (msg.seq !== this.stateSeq) {
@@ -1965,6 +2016,7 @@ export class HostAuthority {
       const result = this.engine.applyAction(preState, msg.action);
       this.state = result.state;
       this.stateSeq += 1;
+      this.recordHandledRequestId(msg.requestId);
       if (result.events.length > 0) {
         this.eventHistory.push(...result.events);
       }
@@ -2045,6 +2097,17 @@ export class HostAuthority {
       return reject('not_in_game', 'No active game is currently in progress.');
     }
 
+    if (msg.requestId && this.recentRequestIdSet.has(msg.requestId)) {
+      return this.buildDuplicateAck(msg.requestId, msg.playerId);
+    }
+
+    if (msg.expectedStateSeq !== undefined && msg.expectedStateSeq < this.stateSeq) {
+      return reject(
+        'stale_state',
+        `Undo expected state #${msg.expectedStateSeq}, but host is at state #${this.stateSeq}. Resyncing.`,
+      );
+    }
+
     if (msg.seq !== undefined && msg.seq !== this.stateSeq) {
       return reject(
         'stale_sequence',
@@ -2086,6 +2149,9 @@ export class HostAuthority {
     this.eventHistory = this.eventHistory.slice(0, checkpoint.eventsCount);
     this.actionLog = this.actionLog.slice(0, checkpoint.actionLogCount);
     this.stateSeq += 1;
+    if (msg.requestId) {
+      this.recordHandledRequestId(msg.requestId);
+    }
 
     return {
       ok: true,
@@ -2431,6 +2497,8 @@ export class HostAuthority {
     this.actionLog = [];
     this.undoStack = [];
     this.undoLockedReasonForTurn = null;
+    this.recentRequestIds = [];
+    this.recentRequestIdSet.clear();
 
     this.lobby = {
       roomCode: resolvedRoomCode,

@@ -1,5 +1,6 @@
 export {
   arePlaybackInputsLocked,
+  compactEventHistoryForMemory,
   createPlaybackState,
   enqueuePlaybackEvents,
   focusPlaybackHistoryEvent,
@@ -11,6 +12,7 @@ export {
   isPlaybackPlayingSequence,
   isPlaybackSpeed,
   loadPlaybackSpeed,
+  PLAYBACK_FULL_SNAPSHOT_TAIL,
   PLAYBACK_SPEED_MS,
   PLAYBACK_SPEED_STORAGE_KEY,
   PLAYBACK_WEIGHT_MULTIPLIERS,
@@ -30,20 +32,42 @@ export {
 
 export {
   mapEventToSoundEffect,
+  SOUND_HAPTICS_KEY,
   SOUND_MUTED_KEY,
   SOUND_VOLUME_KEY,
   SoundEngine,
   type SoundEffectId,
   type SoundEngineOptions,
+  type SoundVisibilityDocumentLike,
 } from './sound';
 
 export {
+  isTouchOrMobileDevice,
+  isWakeLockSupported,
+  loadWakeLockEnabled,
+  saveWakeLockEnabled,
+  ScreenWakeLockController,
+  WAKE_LOCK_STORAGE_KEY,
+  type ScreenWakeLockOptions,
+  type ScreenWakeLockState,
+  type WakeLockDocumentLike,
+  type WakeLockNavigatorLike,
+  type WakeLockSentinelLike,
+} from './wakeLock';
+
+export {
+  ACTION_IN_FLIGHT_TIMEOUT_MS,
   attachMobileWakeRecovery,
   BOARD_PING_TTL_MS,
+  deriveLobbyPresenceNotices,
+  GAME_NOTICE_TTL_MS,
   isEquivalentRoomConnectionInfo,
+  shouldConfirmBeforeUnload,
   syncTelemetryRecorderFromResync,
   useGameController,
   type GameControllerViewModel,
+  type GameNotice,
+  type GameNoticeKind,
   type GmViewModel,
   type ImportSaveResult,
   type PlaybackViewModel,

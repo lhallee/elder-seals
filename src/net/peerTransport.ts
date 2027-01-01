@@ -67,6 +67,15 @@ export const DEFAULT_MAX_RECONNECT_ATTEMPTS = 6;
 export const DEFAULT_ACTION_TIMEOUT_MS = 10000;
 export const DEFAULT_UNAVAILABLE_ID_MAX_RETRIES = 2;
 export const DEFAULT_UNAVAILABLE_ID_RETRY_DELAY_MS = 1200;
+export const SPECTATOR_BACKPRESSURE_LIMIT_BYTES = 512_000;
+
+export function isConnectionBackpressured(
+  conn: { readonly dataChannel?: { readonly bufferedAmount?: number } } | null | undefined,
+  limitBytes = SPECTATOR_BACKPRESSURE_LIMIT_BYTES,
+): boolean {
+  const buffered = conn?.dataChannel?.bufferedAmount;
+  return typeof buffered === 'number' && buffered > limitBytes;
+}
 
 export interface PeerLike {
   readonly destroyed: boolean;
@@ -505,6 +514,21 @@ export class PeerJsHostTransport implements GameTransport {
         const result = this.authority.handleActionRequest(msg);
         if (!result.ok) {
           this.sendTo(conn, result.rejected);
+          if (result.rejected.code === 'stale_state') {
+            const welcome = this.authority.handleResync({
+              protocolVersion: PROTOCOL_VERSION,
+              type: 'RESYNC_REQUEST',
+              playerId: msg.playerId,
+              lastStateSeq: msg.expectedStateSeq ?? msg.seq,
+            });
+            if (welcome) {
+              this.sendTo(conn, welcome);
+            }
+          }
+          return;
+        }
+        if (result.duplicateAck) {
+          this.sendTo(conn, result.stateUpdate);
           return;
         }
         this.lastSyncedAt = this.now();
@@ -527,6 +551,21 @@ export class PeerJsHostTransport implements GameTransport {
         const result = this.authority.handleUndoRequest(msg);
         if (!result.ok) {
           this.sendTo(conn, result.rejected);
+          if (result.rejected.code === 'stale_state') {
+            const welcome = this.authority.handleResync({
+              protocolVersion: PROTOCOL_VERSION,
+              type: 'RESYNC_REQUEST',
+              playerId: msg.playerId,
+              lastStateSeq: msg.expectedStateSeq ?? msg.seq ?? 0,
+            });
+            if (welcome) {
+              this.sendTo(conn, welcome);
+            }
+          }
+          return;
+        }
+        if (result.duplicateAck) {
+          this.sendTo(conn, result.stateUpdate);
           return;
         }
         this.lastSyncedAt = this.now();
@@ -608,9 +647,20 @@ export class PeerJsHostTransport implements GameTransport {
   }
 
   private broadcast(message: NetMessage, excludePeerId?: string): void {
-    // Isolate each peer send so a slow or broken spectator never stalls players or host.
+    // Isolate each peer send and enforce WebRTC DataChannel backpressure for spectators
+    // so one stalled cellular watcher never backs up host memory or delays seated players.
     for (const [peerId, conn] of [...this.connectionsByPeerId]) {
       if (excludePeerId && peerId === excludePeerId) continue;
+      const mappedPlayerId = this.peerIdToPlayerId.get(peerId);
+      if (
+        mappedPlayerId &&
+        this.authority.isSpectator(mappedPlayerId) &&
+        isConnectionBackpressured(
+          conn as unknown as { dataChannel?: { bufferedAmount?: number } },
+        )
+      ) {
+        continue;
+      }
       try {
         this.sendTo(conn, message);
       } catch {
@@ -1460,7 +1510,10 @@ export class PeerJsGuestTransport implements GameTransport {
           reason: msg.reason,
           authoritativeStateSeq: msg.authoritativeStateSeq,
         });
-        if (msg.code === 'stale_sequence' && msg.authoritativeStateSeq > this.stateSeq) {
+        if (
+          (msg.code === 'stale_sequence' || msg.code === 'stale_state') &&
+          msg.authoritativeStateSeq > this.stateSeq
+        ) {
           this.requestResync();
         }
         break;
@@ -1679,6 +1732,7 @@ export class PeerJsGuestTransport implements GameTransport {
       protocolVersion: PROTOCOL_VERSION,
       type: 'ACTION_REQUEST',
       seq: this.stateSeq,
+      expectedStateSeq: this.stateSeq,
       requestId,
       playerId: this.localPlayerId,
       action,
@@ -1722,6 +1776,7 @@ export class PeerJsGuestTransport implements GameTransport {
       protocolVersion: PROTOCOL_VERSION,
       type: 'UNDO_REQUEST',
       seq: this.stateSeq,
+      expectedStateSeq: this.stateSeq,
       requestId,
       playerId: this.localPlayerId,
     });

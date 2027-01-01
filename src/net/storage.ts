@@ -80,25 +80,47 @@ export function loadOrCreatePlayerProfile(
   return fresh;
 }
 
+export function isQuotaExceededError(err: unknown): boolean {
+  if (typeof err !== 'object' || err === null) return false;
+  const e = err as { name?: string; code?: number };
+  return (
+    e.name === 'QuotaExceededError' ||
+    e.name === 'NS_ERROR_DOM_QUOTA_REACHED' ||
+    e.code === 22 ||
+    e.code === 1014
+  );
+}
+
+export function safeStorageSetItem(
+  storage: StorageLike | null | undefined,
+  key: string,
+  value: string,
+): { readonly ok: boolean; readonly quotaExceeded: boolean } {
+  if (!storage) {
+    return { ok: false, quotaExceeded: false };
+  }
+  try {
+    storage.setItem(key, value);
+    return { ok: true, quotaExceeded: false };
+  } catch (err) {
+    return { ok: false, quotaExceeded: isQuotaExceededError(err) };
+  }
+}
+
 export function savePlayerProfile(
   profile: PlayerProfile,
   storage: StorageLike | null = getDefaultLocalStorage(),
 ): void {
-  if (!storage) {
-    return;
-  }
-  try {
-    storage.setItem(PLAYER_PROFILE_KEY, JSON.stringify(profile));
-  } catch {
-    // Ignore storage quota errors.
-  }
+  safeStorageSetItem(storage, PLAYER_PROFILE_KEY, JSON.stringify(profile));
 }
 
 /**
- * Limits stored history size in `localStorage` so snapshots stay compact while
- * retaining full recent playback context.
+ * Progressive history-cap tiers when mirroring `SavedGameBundle` into `localStorage`.
+ * If `QuotaExceededError` hits on tight mobile storage, we trim `eventHistory`
+ * gracefully (120 -> 20 -> 0) while ALWAYS preserving full `state`, `lobby`,
+ * `roomCode`, `stateSeq`, and integrity `checksum`.
  */
-const MAX_MIRRORED_HISTORY_EVENTS = 120;
+const MIRROR_HISTORY_TIERS = [120, 20, 0] as const;
 
 export function saveMirroredSnapshot(
   bundle: SavedGameBundle,
@@ -107,24 +129,42 @@ export function saveMirroredSnapshot(
   if (!storage) {
     return false;
   }
-  const compact: SavedGameBundle =
-    bundle.eventHistory.length > MAX_MIRRORED_HISTORY_EVENTS
-      ? {
-          ...bundle,
-          eventHistory: bundle.eventHistory.slice(-MAX_MIRRORED_HISTORY_EVENTS),
+  for (const maxEvents of MIRROR_HISTORY_TIERS) {
+    const trimmedHistory =
+      maxEvents === 0
+        ? []
+        : bundle.eventHistory.length > maxEvents
+          ? bundle.eventHistory.slice(-maxEvents)
+          : bundle.eventHistory;
+    const compact: SavedGameBundle =
+      trimmedHistory === bundle.eventHistory
+        ? bundle
+        : {
+            ...bundle,
+            eventHistory: trimmedHistory,
+          };
+    const serialized = JSON.stringify(compact);
+    const latestWrite = safeStorageSetItem(storage, MIRROR_LATEST_KEY, serialized);
+    if (latestWrite.ok) {
+      if (bundle.roomCode) {
+        const roomWrite = safeStorageSetItem(
+          storage,
+          `${MIRROR_ROOM_KEY_PREFIX}${bundle.roomCode}`,
+          serialized,
+        );
+        if (!roomWrite.ok && roomWrite.quotaExceeded && maxEvents > 0) {
+          // Keep latest mirror intact even if secondary room-key exceeds quota.
+          const minimal = JSON.stringify({ ...bundle, eventHistory: [] });
+          safeStorageSetItem(storage, `${MIRROR_ROOM_KEY_PREFIX}${bundle.roomCode}`, minimal);
         }
-      : bundle;
-  // Compact single-line JSON avoids pretty-print whitespace overhead on every action.
-  const serialized = JSON.stringify(compact);
-  try {
-    storage.setItem(MIRROR_LATEST_KEY, serialized);
-    if (bundle.roomCode) {
-      storage.setItem(`${MIRROR_ROOM_KEY_PREFIX}${bundle.roomCode}`, serialized);
+      }
+      return true;
     }
-    return true;
-  } catch {
-    return false;
+    if (!latestWrite.quotaExceeded) {
+      return false;
+    }
   }
+  return false;
 }
 
 export function loadMirroredSnapshot(

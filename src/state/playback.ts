@@ -8,12 +8,103 @@
  */
 
 import type { StorageLike } from '../auth/wardGate';
+import { LOCATION_IDS, TOWN_IDS, TOWNS } from '../engine/catalog';
 import type {
   BoardVisualSnapshot,
+  GateState,
   LocationId,
+  LocationState,
   ResolutionEvent,
   ResolutionEventKind,
+  TownId,
 } from '../engine/types';
+import { safeStorageSetItem } from '../net/storage';
+
+export const PLAYBACK_FULL_SNAPSHOT_TAIL = 40;
+
+const COMPACT_EMPTY_LOCATIONS: Readonly<Record<LocationId, LocationState>> = Object.freeze(
+  LOCATION_IDS.reduce<Record<LocationId, LocationState>>(
+    (acc, id) => {
+      acc[id] = Object.freeze({ id, cultists: 0, shoggoths: 0 });
+      return acc;
+    },
+    {} as Record<LocationId, LocationState>,
+  ),
+);
+
+const COMPACT_EMPTY_GATES: Readonly<Record<TownId, GateState>> = Object.freeze(
+  TOWN_IDS.reduce<Record<TownId, GateState>>(
+    (acc, town) => {
+      acc[town] = Object.freeze({
+        town,
+        locationId: TOWNS[town].gateLocationId,
+        sealed: false,
+        warded: false,
+      });
+      return acc;
+    },
+    {} as Record<TownId, GateState>,
+  ),
+);
+
+const COMPACT_EMPTY_INVESTIGATORS = Object.freeze({});
+
+function compactBoardSnapshotShell(snap: BoardVisualSnapshot): BoardVisualSnapshot {
+  if (
+    snap.locations === COMPACT_EMPTY_LOCATIONS &&
+    snap.gates === COMPACT_EMPTY_GATES &&
+    snap.investigators === COMPACT_EMPTY_INVESTIGATORS
+  ) {
+    return snap;
+  }
+  return {
+    locations: COMPACT_EMPTY_LOCATIONS,
+    gates: COMPACT_EMPTY_GATES,
+    investigators: COMPACT_EMPTY_INVESTIGATORS,
+    cultistSupply: snap.cultistSupply,
+    shoggothSupply: snap.shoggothSupply,
+    revealedOldOnesCount: snap.revealedOldOnesCount,
+    summoningRate: snap.summoningRate,
+    actionsRemaining: snap.actionsRemaining,
+    turnPhase: snap.turnPhase,
+    outcome: snap.outcome,
+  };
+}
+
+/**
+ * Keeps full `before`/`after` visual snapshots on the newest `keepTail` events
+ * (and `game_setup` for the Summoning Ledger) while replacing older heavy nested
+ * location/gate/investigator maps with one shared frozen empty shell so long
+ * 30+ turn sessions stay tiny in RAM on mobile phones without losing Chronicle
+ * narratives or scalar stats (`cultistSupply`, `turnPhase`, etc.).
+ */
+export function compactEventHistoryForMemory(
+  history: readonly ResolutionEvent[],
+  keepTail = PLAYBACK_FULL_SNAPSHOT_TAIL,
+): readonly ResolutionEvent[] {
+  if (history.length <= keepTail) {
+    return history;
+  }
+  const cutoff = history.length - keepTail;
+  let mutated = false;
+  const compacted = history.map((event, idx) => {
+    if (idx >= cutoff || event.kind === 'game_setup') {
+      return event;
+    }
+    const nextBefore = compactBoardSnapshotShell(event.before);
+    const nextAfter = compactBoardSnapshotShell(event.after);
+    if (nextBefore === event.before && nextAfter === event.after) {
+      return event;
+    }
+    mutated = true;
+    return {
+      ...event,
+      before: nextBefore,
+      after: nextAfter,
+    };
+  });
+  return mutated ? compacted : history;
+}
 
 export type PlaybackSpeed = 'slow' | 'normal' | 'fast';
 
@@ -61,12 +152,7 @@ export function savePlaybackSpeed(
   speed: PlaybackSpeed,
   storage: StorageLike | null = getDefaultLocalStorage(),
 ): void {
-  if (!storage) return;
-  try {
-    storage.setItem(PLAYBACK_SPEED_STORAGE_KEY, speed);
-  } catch {
-    // Ignore storage quota or private-browsing errors.
-  }
+  safeStorageSetItem(storage, PLAYBACK_SPEED_STORAGE_KEY, speed);
 }
 
 /**
@@ -206,7 +292,7 @@ export function hydratePlaybackState(
     latestSnapshot: snapshot,
     activeEvent: null,
     queue: [],
-    eventHistory: dedupedHistory,
+    eventHistory: compactEventHistoryForMemory(dedupedHistory),
     seenEventSeqs: [...seenSet],
     focusedEventSeq: null,
     focusedLocations: [],
@@ -375,7 +461,7 @@ function appendUniqueHistory(
   const existingSeqs = new Set(history.map((e) => e.seq));
   const additions = incoming.filter((e) => !existingSeqs.has(e.seq));
   if (additions.length === 0) return history;
-  return [...history, ...additions];
+  return compactEventHistoryForMemory([...history, ...additions]);
 }
 
 // ---------------------------------------------------------------------------

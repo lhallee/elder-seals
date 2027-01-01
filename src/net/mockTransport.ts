@@ -265,6 +265,21 @@ export class MockHostTransport implements GameTransport {
         const result = this.authority.handleActionRequest(msg);
         if (!result.ok) {
           this.bus.sendToGuest(this.roomCode, fromPeerId, result.rejected);
+          if (result.rejected.code === 'stale_state') {
+            const welcome = this.authority.handleResync({
+              protocolVersion: PROTOCOL_VERSION,
+              type: 'RESYNC_REQUEST',
+              playerId: msg.playerId,
+              lastStateSeq: msg.expectedStateSeq ?? msg.seq,
+            });
+            if (welcome) {
+              this.bus.sendToGuest(this.roomCode, fromPeerId, welcome);
+            }
+          }
+          return;
+        }
+        if (result.duplicateAck) {
+          this.bus.sendToGuest(this.roomCode, fromPeerId, result.stateUpdate);
           return;
         }
         this.lastSyncedAt = this.now();
@@ -287,6 +302,21 @@ export class MockHostTransport implements GameTransport {
         const result = this.authority.handleUndoRequest(msg);
         if (!result.ok) {
           this.bus.sendToGuest(this.roomCode, fromPeerId, result.rejected);
+          if (result.rejected.code === 'stale_state') {
+            const welcome = this.authority.handleResync({
+              protocolVersion: PROTOCOL_VERSION,
+              type: 'RESYNC_REQUEST',
+              playerId: msg.playerId,
+              lastStateSeq: msg.expectedStateSeq ?? msg.seq ?? 0,
+            });
+            if (welcome) {
+              this.bus.sendToGuest(this.roomCode, fromPeerId, welcome);
+            }
+          }
+          return;
+        }
+        if (result.duplicateAck) {
+          this.bus.sendToGuest(this.roomCode, fromPeerId, result.stateUpdate);
           return;
         }
         this.lastSyncedAt = this.now();
@@ -1111,9 +1141,13 @@ export class MockGuestTransport implements GameTransport {
     return { ok: false, reason: 'Only the host can start the expedition.' };
   }
 
-  sendAction(action: GameAction, overrideSeq?: number): Promise<SendActionResult> {
+  sendAction(
+    action: GameAction,
+    overrideSeq?: number,
+    options?: { readonly requestId?: string; readonly expectedStateSeq?: number },
+  ): Promise<SendActionResult> {
     this.requestCounter += 1;
-    const requestId = `mgst_${this.localPlayerId}_${this.requestCounter}`;
+    const requestId = options?.requestId ?? `mgst_${this.localPlayerId}_${this.requestCounter}`;
     let immediateResult: SendActionResult | null = null;
     this.pending.set(requestId, (res) => {
       immediateResult = res;
@@ -1123,6 +1157,7 @@ export class MockGuestTransport implements GameTransport {
       protocolVersion: PROTOCOL_VERSION,
       type: 'ACTION_REQUEST',
       seq: overrideSeq ?? this.stateSeq,
+      expectedStateSeq: options?.expectedStateSeq,
       requestId,
       playerId: this.localPlayerId,
       action,
@@ -1147,9 +1182,13 @@ export class MockGuestTransport implements GameTransport {
     });
   }
 
-  sendUndo(overrideSeq?: number): Promise<SendActionResult> {
+  sendUndo(
+    overrideSeq?: number,
+    options?: { readonly requestId?: string; readonly expectedStateSeq?: number },
+  ): Promise<SendActionResult> {
     this.requestCounter += 1;
-    const requestId = `mgst_undo_${this.localPlayerId}_${this.requestCounter}`;
+    const requestId =
+      options?.requestId ?? `mgst_undo_${this.localPlayerId}_${this.requestCounter}`;
     let immediateResult: SendActionResult | null = null;
     this.pending.set(requestId, (res) => {
       immediateResult = res;
@@ -1159,6 +1198,7 @@ export class MockGuestTransport implements GameTransport {
       protocolVersion: PROTOCOL_VERSION,
       type: 'UNDO_REQUEST',
       seq: overrideSeq ?? this.stateSeq,
+      expectedStateSeq: options?.expectedStateSeq,
       requestId,
       playerId: this.localPlayerId,
     });

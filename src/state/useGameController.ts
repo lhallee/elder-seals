@@ -23,7 +23,7 @@ import {
   type WardStatus,
   type WardUnlockResult,
 } from '../auth/wardGate';
-import { INVESTIGATOR_IDS } from '../engine/catalog';
+import { INVESTIGATOR_IDS, INVESTIGATORS } from '../engine/catalog';
 import type {
   BlockedActionReason,
   BoardVisualSnapshot,
@@ -84,6 +84,7 @@ import {
   UNDO_BLOCKED_EMPTY,
   type ActionLogEntry,
   type BoardPing,
+  type ConnectionStatus,
   type EngineAdapter,
   type GameMode,
   type GameTransport,
@@ -108,6 +109,10 @@ import {
   type PlaybackState,
 } from './playback';
 import { SoundEngine, type SoundEffectId } from './sound';
+import {
+  ScreenWakeLockController,
+  type ScreenWakeLockState,
+} from './wakeLock';
 
 export interface PlaybackViewModel {
   readonly speed: PlaybackSpeed;
@@ -131,9 +136,12 @@ export interface PlaybackViewModel {
 export interface SoundViewModel {
   readonly muted: boolean;
   readonly volume: number;
+  readonly hapticsEnabled: boolean;
   readonly toggleMute: () => void;
   readonly setMuted: (muted: boolean) => void;
   readonly setVolume: (volume: number) => void;
+  readonly setHapticsEnabled: (enabled: boolean) => void;
+  readonly toggleHaptics: () => void;
   readonly play: (effect: SoundEffectId) => void;
 }
 
@@ -210,6 +218,17 @@ export type ImportSaveResult =
   | { readonly ok: false; readonly error: string };
 
 export const BOARD_PING_TTL_MS = 3200;
+export const GAME_NOTICE_TTL_MS = 3000;
+export const ACTION_IN_FLIGHT_TIMEOUT_MS = 1800;
+
+export type GameNoticeKind = 'info' | 'presence' | 'sync' | 'warning';
+
+export interface GameNotice {
+  readonly id: string;
+  readonly kind: GameNoticeKind;
+  readonly text: string;
+  readonly createdAt: number;
+}
 
 export interface UseGameControllerOptions {
   readonly engine?: EngineAdapter;
@@ -271,6 +290,7 @@ export interface GameControllerViewModel {
   readonly activeInvestigatorId: InvestigatorId | null;
   readonly isMyTurn: boolean;
   readonly canActNow: boolean;
+  readonly isActionInFlight: boolean;
   readonly legalActions: readonly LegalAction[];
   readonly blockedReasons: readonly BlockedActionReason[];
   readonly dispatchAction: (action: GameAction) => Promise<SendActionResult>;
@@ -351,6 +371,14 @@ export interface GameControllerViewModel {
 
   // Procedural Web Audio
   readonly sound: SoundViewModel;
+
+  // Screen Wake Lock & Live Presence/Sync Notices
+  readonly wakeLockSupported: boolean;
+  readonly wakeLockEnabled: boolean;
+  readonly wakeLockActive: boolean;
+  readonly toggleWakeLock: () => void;
+  readonly notifications: readonly GameNotice[];
+  readonly dismissNotice: (id: string) => void;
 
   // Diagnostics
   readonly lastError: string | null;
@@ -504,6 +532,151 @@ export function isEquivalentRoomConnectionInfo(
   return Math.abs(a.latencyMs - b.latencyMs) < 25;
 }
 
+/**
+ * Returns true ONLY when the local browser is an active online Host with at least
+ * one connected non-host guest or spectator, guarding against accidental tab close.
+ */
+export function shouldConfirmBeforeUnload(params: {
+  readonly mode: GameMode | null;
+  readonly lobby: LobbyState | null;
+}): boolean {
+  if (params.mode !== 'online_host' || !params.lobby) {
+    return false;
+  }
+  const hasConnectedGuest = params.lobby.players.some(
+    (p) => !p.isHost && p.connectionStatus !== 'offline',
+  );
+  if (hasConnectedGuest) {
+    return true;
+  }
+  return (params.lobby.spectators ?? []).some((s) => !s.isHost && s.connected);
+}
+
+/**
+ * Derives concise live presence & seat-change toast notices from consecutive
+ * authoritative `LobbyState` snapshots (pure and deterministic for testing).
+ */
+export function deriveLobbyPresenceNotices(
+  prevLobby: LobbyState | null,
+  nextLobby: LobbyState,
+  localPlayerId: string,
+): readonly { readonly kind: GameNoticeKind; readonly text: string }[] {
+  if (!prevLobby || prevLobby.roomCode !== nextLobby.roomCode) {
+    return [];
+  }
+  const notices: { readonly kind: GameNoticeKind; readonly text: string }[] = [];
+
+  const prevRealPlayers = new Map(
+    prevLobby.players
+      .filter((p) => !p.playerId.startsWith('vacant_'))
+      .map((p) => [p.playerId, p] as const),
+  );
+  const nextRealPlayers = new Map(
+    nextLobby.players
+      .filter((p) => !p.playerId.startsWith('vacant_'))
+      .map((p) => [p.playerId, p] as const),
+  );
+  const prevSpecs = new Map((prevLobby.spectators ?? []).map((s) => [s.playerId, s] as const));
+  const nextSpecs = new Map((nextLobby.spectators ?? []).map((s) => [s.playerId, s] as const));
+
+  const movedToSpecIds = new Set<string>();
+  const claimedSeatIds = new Set<string>();
+
+  // 1. Seated player moved to Spectators (stepped away / released)
+  for (const [id, prevP] of prevRealPlayers) {
+    if (!nextRealPlayers.has(id) && nextSpecs.has(id)) {
+      movedToSpecIds.add(id);
+      if (id !== localPlayerId) {
+        notices.push({ kind: 'presence', text: `${prevP.name} stepped away` });
+      }
+    }
+  }
+
+  // 2. Spectator promoted / claimed a seat
+  for (const [id, nextP] of nextRealPlayers) {
+    if (prevSpecs.has(id) && !prevRealPlayers.has(id)) {
+      claimedSeatIds.add(id);
+      if (id !== localPlayerId) {
+        const primaryInv = nextP.assignedInvestigatorIds[0];
+        const roleLabel = primaryInv ? INVESTIGATORS[primaryInv]?.name : null;
+        notices.push({
+          kind: 'presence',
+          text: roleLabel ? `${nextP.name} claimed ${roleLabel}` : `${nextP.name} took a seat`,
+        });
+      }
+    }
+  }
+
+  // 3. Brand-new seated player joined, or existing player disconnected/reconnected
+  for (const [id, nextP] of nextRealPlayers) {
+    if (claimedSeatIds.has(id)) continue;
+    const prevP = prevRealPlayers.get(id);
+    if (!prevP) {
+      if (id !== localPlayerId) {
+        notices.push({ kind: 'presence', text: `${nextP.name} joined the table` });
+      }
+      continue;
+    }
+    if (id !== localPlayerId) {
+      if (prevP.connectionStatus !== 'offline' && nextP.connectionStatus === 'offline') {
+        notices.push({ kind: 'warning', text: `${nextP.name} disconnected` });
+      } else if (prevP.connectionStatus === 'offline' && nextP.connectionStatus === 'connected') {
+        notices.push({ kind: 'presence', text: `${nextP.name} reconnected` });
+      }
+    }
+  }
+
+  // 4. Spectators joining or leaving
+  for (const [id, nextS] of nextSpecs) {
+    if (!prevSpecs.has(id) && !movedToSpecIds.has(id) && id !== localPlayerId) {
+      notices.push({ kind: 'presence', text: `${nextS.name} is watching` });
+    }
+  }
+  for (const [id, prevS] of prevSpecs) {
+    if (!nextSpecs.has(id) && !claimedSeatIds.has(id) && id !== localPlayerId) {
+      notices.push({ kind: 'presence', text: `${prevS.name} stopped watching` });
+    }
+  }
+
+  // 5. Mid-game seat swap or explicit proxy changes
+  if (prevLobby.phase === 'in_game' && nextLobby.phase === 'in_game') {
+    let seatsReassigned = false;
+    for (const [id, nextP] of nextRealPlayers) {
+      const prevP = prevRealPlayers.get(id);
+      if (
+        prevP &&
+        prevP.assignedInvestigatorIds.join(',') !== nextP.assignedInvestigatorIds.join(',')
+      ) {
+        seatsReassigned = true;
+        break;
+      }
+    }
+    if (seatsReassigned) {
+      notices.push({ kind: 'info', text: 'Investigator seats updated' });
+    }
+
+    for (const nextSeat of nextLobby.players) {
+      const primaryInv = nextSeat.assignedInvestigatorIds[0];
+      if (!primaryInv) continue;
+      const prevSeat = prevLobby.players.find((p) => p.assignedInvestigatorIds.includes(primaryInv));
+      if (
+        prevSeat &&
+        nextSeat.proxyByPlayerId &&
+        nextSeat.proxyByPlayerId !== prevSeat.proxyByPlayerId
+      ) {
+        const proxyName =
+          nextLobby.players.find((p) => p.playerId === nextSeat.proxyByPlayerId)?.name ??
+          nextLobby.spectators?.find((s) => s.playerId === nextSeat.proxyByPlayerId)?.name ??
+          'Teammate';
+        const invLabel = INVESTIGATORS[primaryInv]?.name ?? nextSeat.name;
+        notices.push({ kind: 'info', text: `${proxyName} is playing for ${invLabel}` });
+      }
+    }
+  }
+
+  return notices;
+}
+
 function makeIdleConnectionInfo(localPlayerId: string): RoomConnectionInfo {
   return {
     mode: 'solo',
@@ -594,6 +767,14 @@ export function useGameController(
   });
   const [activePings, setActivePings] = useState<readonly BoardPing[]>([]);
   const pingTimersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
+  const [notifications, setNotifications] = useState<readonly GameNotice[]>([]);
+  const noticeTimersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
+  const noticeCounterRef = useRef<number>(0);
+  const prevLobbyForNoticesRef = useRef<LobbyState | null>(null);
+  const prevConnStatusRef = useRef<ConnectionStatus>('idle');
+  const [isActionInFlight, setIsActionInFlight] = useState<boolean>(false);
+  const isActionInFlightRef = useRef<boolean>(false);
+  const inFlightTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const prevIsMyTurnRef = useRef<boolean>(false);
 
   // Telemetry state & recorder
@@ -622,6 +803,19 @@ export function useGameController(
   }
   const [soundMuted, setSoundMutedState] = useState<boolean>(() => soundRef.current!.isMuted());
   const [soundVolume, setSoundVolumeState] = useState<number>(() => soundRef.current!.getVolume());
+  const [soundHaptics, setSoundHapticsState] = useState<boolean>(() =>
+    soundRef.current!.isHapticsEnabled(),
+  );
+
+  const wakeLockRef = useRef<ScreenWakeLockController | null>(null);
+  const [wakeLockState, setWakeLockState] = useState<ScreenWakeLockState>(() => {
+    const controller = new ScreenWakeLockController({
+      storage: storage.local,
+      onChange: (next) => setWakeLockState(next),
+    });
+    wakeLockRef.current = controller;
+    return controller.getState();
+  });
 
   const initialPlaybackSpeed = useRef<PlaybackSpeed | null>(null);
   if (initialPlaybackSpeed.current === null) {
@@ -666,6 +860,62 @@ export function useGameController(
     setActivePings([]);
   }, []);
 
+  const clearInFlight = useCallback(() => {
+    if (inFlightTimerRef.current !== null) {
+      clearTimeout(inFlightTimerRef.current);
+      inFlightTimerRef.current = null;
+    }
+    if (isActionInFlightRef.current) {
+      isActionInFlightRef.current = false;
+      setIsActionInFlight(false);
+    }
+  }, []);
+
+  const markInFlight = useCallback(() => {
+    if (inFlightTimerRef.current !== null) {
+      clearTimeout(inFlightTimerRef.current);
+    }
+    isActionInFlightRef.current = true;
+    setIsActionInFlight(true);
+    inFlightTimerRef.current = setTimeout(() => {
+      inFlightTimerRef.current = null;
+      isActionInFlightRef.current = false;
+      setIsActionInFlight(false);
+    }, ACTION_IN_FLIGHT_TIMEOUT_MS);
+  }, []);
+
+  const dismissNotice = useCallback((id: string) => {
+    const timer = noticeTimersRef.current.get(id);
+    if (timer !== undefined) {
+      clearTimeout(timer);
+      noticeTimersRef.current.delete(id);
+    }
+    setNotifications((prev) => prev.filter((n) => n.id !== id));
+  }, []);
+
+  const clearAllNotices = useCallback(() => {
+    for (const timer of noticeTimersRef.current.values()) {
+      clearTimeout(timer);
+    }
+    noticeTimersRef.current.clear();
+    setNotifications([]);
+  }, []);
+
+  const pushNotice = useCallback((kind: GameNoticeKind, text: string) => {
+    noticeCounterRef.current += 1;
+    const id = `notice_${Date.now()}_${noticeCounterRef.current}`;
+    const entry: GameNotice = { id, kind, text, createdAt: Date.now() };
+    setNotifications((prev) => {
+      const next = [...prev, entry];
+      return next.length > 4 ? next.slice(next.length - 4) : next;
+    });
+    const timer = setTimeout(() => {
+      noticeTimersRef.current.delete(id);
+      setNotifications((prev) => prev.filter((n) => n.id !== id));
+    }, GAME_NOTICE_TTL_MS);
+    noticeTimersRef.current.set(id, timer);
+  }, []);
+
   const detachTransport = useCallback(() => {
     for (const unsub of unsubsRef.current) {
       unsub();
@@ -677,6 +927,8 @@ export function useGameController(
     }
     prevLiveStateRef.current = null;
     prevIsMyTurnRef.current = false;
+    prevLobbyForNoticesRef.current = null;
+    prevConnStatusRef.current = 'idle';
     telemetryRecorderRef.current?.reset();
     setCurrentActionCount(0);
     setUndoStatusState({
@@ -684,21 +936,36 @@ export function useGameController(
       undoBlockedReason: UNDO_BLOCKED_EMPTY,
       depth: 0,
     });
+    clearInFlight();
     clearAllPings();
-  }, [clearAllPings]);
+  }, [clearAllPings, clearInFlight]);
 
   const attachTransport = useCallback(
     (transport: GameTransport) => {
       detachTransport();
       transportRef.current = transport;
       setMode(transport.mode);
-      setRoomStatus(transport.getConnectionInfo());
+      const initialConn = transport.getConnectionInfo();
+      prevConnStatusRef.current = initialConn.status;
+      setRoomStatus(initialConn);
       const initialLobby = transport.getLobby();
+      prevLobbyForNoticesRef.current = initialLobby;
       setLobby(initialLobby);
       setLocalSeatsState(transport.getLocalSeats ? transport.getLocalSeats() : []);
       setLastError(null);
 
       const unsubLobby = transport.subscribe('lobbyChanged', (nextLobby) => {
+        if (transport.mode === 'online_host' || transport.mode === 'online_guest') {
+          const derived = deriveLobbyPresenceNotices(
+            prevLobbyForNoticesRef.current,
+            nextLobby,
+            profile.playerId,
+          );
+          for (const item of derived) {
+            pushNotice(item.kind, item.text);
+          }
+        }
+        prevLobbyForNoticesRef.current = nextLobby;
         setLobby(nextLobby);
         if (transport.getLocalSeats) {
           setLocalSeatsState([...transport.getLocalSeats()]);
@@ -709,6 +976,7 @@ export function useGameController(
       });
 
       const unsubState = transport.subscribe('stateUpdated', (payload) => {
+        clearInFlight();
         const prevState = prevLiveStateRef.current;
         const recorder = telemetryRecorderRef.current!;
         const authoritativeGameId =
@@ -851,10 +1119,24 @@ export function useGameController(
       });
 
       const unsubRejected = transport.subscribe('actionRejected', (payload) => {
+        clearInFlight();
+        if (payload.code === 'stale_state') {
+          pushNotice('sync', 'Reconnected and synced');
+          return;
+        }
         setLastError(payload.reason);
       });
 
       const unsubConn = transport.subscribe('connectionChanged', (conn) => {
+        const prevStatus = prevConnStatusRef.current;
+        prevConnStatusRef.current = conn.status;
+        if (
+          (transport.mode === 'online_host' || transport.mode === 'online_guest') &&
+          (prevStatus === 'reconnecting' || prevStatus === 'offline') &&
+          conn.status === 'connected'
+        ) {
+          pushNotice('sync', 'Reconnected and synced');
+        }
         setRoomStatus((prev) => (isEquivalentRoomConnectionInfo(prev, conn) ? prev : conn));
         if (conn.errorMessage) {
           setLastError(conn.errorMessage);
@@ -881,7 +1163,7 @@ export function useGameController(
         unsubMigrated,
       ];
     },
-    [detachTransport, engine, storage.local],
+    [clearInFlight, detachTransport, engine, profile.playerId, pushNotice, storage.local],
   );
 
   // Mobile app-switch / network-restore wake recovery for active online rooms
@@ -889,13 +1171,37 @@ export function useGameController(
     return attachMobileWakeRecovery(() => transportRef.current);
   }, []);
 
+  // Keep phone screen awake during active Solo, Local, or Online gameplay
+  useEffect(() => {
+    const isOngoing = liveState !== null && liveState.outcome.status === 'ongoing';
+    const isActiveOnline = mode === 'online_host' || mode === 'online_guest';
+    wakeLockRef.current?.setGameActive(isOngoing || isActiveOnline);
+  }, [liveState, mode]);
+
+  // Guard against accidental tab swipe-close ONLY when active online Host has connected peers
+  useEffect(() => {
+    if (typeof window === 'undefined' || !shouldConfirmBeforeUnload({ mode, lobby })) {
+      return undefined;
+    }
+    const onBeforeUnload = (ev: BeforeUnloadEvent) => {
+      ev.preventDefault();
+      ev.returnValue = '';
+    };
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => {
+      window.removeEventListener('beforeunload', onBeforeUnload);
+    };
+  }, [mode, lobby]);
+
   useEffect(() => {
     return () => {
       detachTransport();
+      clearAllNotices();
+      wakeLockRef.current?.dispose();
       playbackRunnerRef.current?.dispose();
       soundRef.current?.dispose();
     };
-  }, [detachTransport]);
+  }, [clearAllNotices, detachTransport]);
 
   // -------------------------------------------------------------------------
   // Ward Gate Actions
@@ -1814,6 +2120,7 @@ export function useGameController(
     liveState !== null &&
     liveState.outcome.status === 'ongoing' &&
     !inputsLocked &&
+    !isActionInFlight &&
     (isMyTurn || legalActions.length > 0);
 
   const dispatchAction = useCallback(
@@ -1834,6 +2141,14 @@ export function useGameController(
           reason: 'No active game session.',
         };
       }
+      if (isActionInFlightRef.current) {
+        return {
+          ok: false,
+          requestId: 'in_flight',
+          code: 'illegal_action',
+          reason: 'Previous action is still syncing.',
+        };
+      }
       if (arePlaybackInputsLocked(playbackRunnerRef.current!.getState())) {
         return {
           ok: false,
@@ -1842,15 +2157,22 @@ export function useGameController(
           reason: 'Wait for the current event sequence to finish (or click Skip Remaining).',
         };
       }
-      const res = await transportRef.current.sendAction(action);
-      if (!res.ok) {
-        setLastError(res.reason);
-      } else {
-        setLastError(null);
+      markInFlight();
+      try {
+        const res = await transportRef.current.sendAction(action);
+        if (!res.ok) {
+          if (res.code !== 'stale_state') {
+            setLastError(res.reason);
+          }
+        } else {
+          setLastError(null);
+        }
+        return res;
+      } finally {
+        clearInFlight();
       }
-      return res;
     },
-    [canControlAnySeat],
+    [canControlAnySeat, clearInFlight, markInFlight],
   );
 
   // Online "[Your Turn]" brass chime on false -> true transition (seated or proxying players)
@@ -1917,6 +2239,14 @@ export function useGameController(
         reason: 'Undo is not available in this session.',
       };
     }
+    if (isActionInFlightRef.current) {
+      return {
+        ok: false,
+        requestId: 'undo_in_flight',
+        code: 'illegal_action',
+        reason: 'Previous action is still syncing.',
+      };
+    }
     if (arePlaybackInputsLocked(playbackRunnerRef.current!.getState())) {
       return {
         ok: false,
@@ -1925,14 +2255,21 @@ export function useGameController(
         reason: 'Wait for current events to finish before undoing.',
       };
     }
-    const res = await transport.sendUndo();
-    if (!res.ok) {
-      setLastError(res.reason);
-    } else {
-      setLastError(null);
+    markInFlight();
+    try {
+      const res = await transport.sendUndo();
+      if (!res.ok) {
+        if (res.code !== 'stale_state') {
+          setLastError(res.reason);
+        }
+      } else {
+        setLastError(null);
+      }
+      return res;
+    } finally {
+      clearInFlight();
     }
-    return res;
-  }, [canControlAnySeat]);
+  }, [canControlAnySeat, clearInFlight, markInFlight]);
 
   const sendBoardPing = useCallback(
     (locationId: LocationId) => {
@@ -2152,6 +2489,7 @@ export function useGameController(
     () => ({
       muted: soundMuted,
       volume: soundVolume,
+      hapticsEnabled: soundHaptics,
       toggleMute: () => {
         const nextMuted = soundRef.current!.toggleMute();
         setSoundMutedState(nextMuted);
@@ -2164,12 +2502,32 @@ export function useGameController(
         soundRef.current!.setVolume(vol);
         setSoundVolumeState(soundRef.current!.getVolume());
       },
+      setHapticsEnabled: (enabled) => {
+        soundRef.current!.setHapticsEnabled(enabled);
+        setSoundHapticsState(enabled);
+      },
+      toggleHaptics: () => {
+        const next = !soundRef.current!.isHapticsEnabled();
+        soundRef.current!.setHapticsEnabled(next);
+        setSoundHapticsState(next);
+      },
       play: (effect) => {
         soundRef.current?.play(effect);
       },
     }),
-    [soundMuted, soundVolume],
+    [soundMuted, soundVolume, soundHaptics],
   );
+
+  const toggleWakeLock = useCallback(() => {
+    const controller = wakeLockRef.current;
+    if (!controller) return;
+    const nextEnabled = controller.toggle();
+    setWakeLockState(controller.getState());
+    pushNotice(
+      'info',
+      nextEnabled ? 'Keep screen awake enabled' : 'Keep screen awake off',
+    );
+  }, [pushNotice]);
 
   const clearError = useCallback(() => setLastError(null), []);
 
@@ -2209,6 +2567,7 @@ export function useGameController(
     activeInvestigatorId,
     isMyTurn,
     canActNow,
+    isActionInFlight,
     legalActions,
     blockedReasons,
     dispatchAction,
@@ -2238,6 +2597,12 @@ export function useGameController(
     importSave,
     telemetry,
     sound,
+    wakeLockSupported: wakeLockState.supported,
+    wakeLockEnabled: wakeLockState.enabled,
+    wakeLockActive: wakeLockState.active,
+    toggleWakeLock,
+    notifications,
+    dismissNotice,
     lastError,
     clearError,
   };

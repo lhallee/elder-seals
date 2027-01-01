@@ -9,6 +9,7 @@
 
 import type { StorageLike } from '../auth/wardGate';
 import type { ResolutionEvent } from '../engine/types';
+import { safeStorageSetItem } from '../net/storage';
 
 export type SoundEffectId =
   | 'card_flick'
@@ -25,11 +26,20 @@ export type SoundEffectId =
 
 export const SOUND_MUTED_KEY = 'elder_seals.sound_muted.v1';
 export const SOUND_VOLUME_KEY = 'elder_seals.sound_volume.v1';
+export const SOUND_HAPTICS_KEY = 'elder_seals.haptics.v1';
+
+export interface SoundVisibilityDocumentLike {
+  readonly visibilityState: string;
+  addEventListener(type: string, listener: () => void): void;
+  removeEventListener(type: string, listener: () => void): void;
+}
 
 export interface SoundEngineOptions {
   readonly storage?: StorageLike | null;
   readonly defaultMuted?: boolean;
   readonly defaultVolume?: number;
+  readonly defaultHaptics?: boolean;
+  readonly document?: SoundVisibilityDocumentLike | null;
 }
 
 function getDefaultStorage(): StorageLike | null {
@@ -97,15 +107,58 @@ export function mapEventToSoundEffect(event: ResolutionEvent): SoundEffectId | n
 
 export class SoundEngine {
   private readonly storage: StorageLike | null;
+  private readonly doc: SoundVisibilityDocumentLike | null;
   private muted: boolean;
   private volume: number;
+  private hapticsEnabled: boolean;
   private ctx: AudioContext | null = null;
   private noiseBuffer: AudioBuffer | null = null;
 
+  private readonly onVisibilityChange = () => {
+    if (!this.doc || !this.ctx) return;
+    if (this.doc.visibilityState === 'hidden') {
+      if (this.ctx.state === 'running' && typeof this.ctx.suspend === 'function') {
+        void this.ctx.suspend().catch(() => {});
+      }
+    } else if (this.doc.visibilityState === 'visible') {
+      if (!this.muted && this.ctx.state === 'suspended' && typeof this.ctx.resume === 'function') {
+        void this.ctx.resume().catch(() => {});
+      }
+    }
+  };
+
+  private readonly onFirstUserGesture = () => {
+    if (this.ctx && this.ctx.state === 'suspended' && typeof this.ctx.resume === 'function') {
+      void this.ctx.resume().catch(() => {});
+    }
+  };
+
   constructor(options: SoundEngineOptions = {}) {
     this.storage = options.storage !== undefined ? options.storage : getDefaultStorage();
+    this.doc =
+      options.document !== undefined
+        ? options.document
+        : typeof document !== 'undefined'
+          ? (document as unknown as SoundVisibilityDocumentLike)
+          : null;
     this.muted = this.readMuted(options.defaultMuted ?? false);
     this.volume = this.readVolume(options.defaultVolume ?? 0.45);
+    this.hapticsEnabled = this.readHaptics(options.defaultHaptics ?? true);
+    this.doc?.addEventListener('visibilitychange', this.onVisibilityChange);
+    this.doc?.addEventListener('pointerdown', this.onFirstUserGesture);
+    this.doc?.addEventListener('keydown', this.onFirstUserGesture);
+  }
+
+  private readHaptics(fallback: boolean): boolean {
+    if (!this.storage) return fallback;
+    try {
+      const raw = this.storage.getItem(SOUND_HAPTICS_KEY);
+      if (raw === 'true') return true;
+      if (raw === 'false') return false;
+      return fallback;
+    } catch {
+      return fallback;
+    }
   }
 
   private readMuted(fallback: boolean): boolean {
@@ -146,10 +199,9 @@ export class SoundEngine {
 
   setMuted(muted: boolean): void {
     this.muted = muted;
-    try {
-      this.storage?.setItem(SOUND_MUTED_KEY, String(muted));
-    } catch {
-      // Ignore storage write errors.
+    safeStorageSetItem(this.storage, SOUND_MUTED_KEY, String(muted));
+    if (muted && this.ctx && this.ctx.state === 'running' && typeof this.ctx.suspend === 'function') {
+      void this.ctx.suspend().catch(() => {});
     }
   }
 
@@ -160,16 +212,35 @@ export class SoundEngine {
 
   setVolume(volume: number): void {
     this.volume = clampVolume(volume);
-    try {
-      this.storage?.setItem(SOUND_VOLUME_KEY, String(this.volume));
-    } catch {
-      // Ignore storage write errors.
+    safeStorageSetItem(this.storage, SOUND_VOLUME_KEY, String(this.volume));
+  }
+
+  isHapticsEnabled(): boolean {
+    return this.hapticsEnabled;
+  }
+
+  setHapticsEnabled(enabled: boolean): void {
+    this.hapticsEnabled = enabled;
+    safeStorageSetItem(this.storage, SOUND_HAPTICS_KEY, String(enabled));
+  }
+
+  vibrate(pattern: number | readonly number[] = [18, 30, 18]): boolean {
+    if (this.muted || !this.hapticsEnabled) {
+      return false;
     }
+    try {
+      if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+        return navigator.vibrate(Array.isArray(pattern) ? [...pattern] : (pattern as number));
+      }
+    } catch {
+      // Ignore unsupported or blocked haptics errors.
+    }
+    return false;
   }
 
   private ensureContext(): AudioContext | null {
     if (this.ctx) {
-      if (this.ctx.state === 'suspended') {
+      if (this.ctx.state === 'suspended' && typeof this.ctx.resume === 'function') {
         void this.ctx.resume().catch(() => {});
       }
       return this.ctx;
@@ -180,13 +251,33 @@ export class SoundEngine {
     }
     try {
       this.ctx = new Ctor();
-      if (this.ctx.state === 'suspended') {
+      if (this.ctx.state === 'suspended' && typeof this.ctx.resume === 'function') {
         void this.ctx.resume().catch(() => {});
       }
       return this.ctx;
     } catch {
       return null;
     }
+  }
+
+  private scheduleDisconnect(
+    source: AudioScheduledSourceNode,
+    ...nodes: AudioNode[]
+  ): void {
+    source.onended = () => {
+      try {
+        source.disconnect();
+      } catch {
+        // Ignore already-disconnected nodes.
+      }
+      for (const node of nodes) {
+        try {
+          node.disconnect();
+        } catch {
+          // Ignore already-disconnected nodes.
+        }
+      }
+    };
   }
 
   private getNoiseBuffer(ctx: AudioContext): AudioBuffer {
@@ -207,8 +298,16 @@ export class SoundEngine {
     if (this.muted || this.volume <= 0) {
       return false;
     }
+    if (this.doc && this.doc.visibilityState === 'hidden') {
+      return false;
+    }
     const ctx = this.ensureContext();
     if (!ctx) {
+      return false;
+    }
+    // Bail if AudioContext is still suspended (pre-gesture or backgrounded on iOS)
+    // so oscillators never queue at t=0 and burst simultaneously on the next tap.
+    if (ctx.state && ctx.state !== 'running') {
       return false;
     }
 
@@ -225,6 +324,7 @@ export class SoundEngine {
           break;
         case 'eldritch_gong':
           this.playEldritchGong(ctx, now, gainScale);
+          this.vibrate([35, 45, 35]);
           break;
         case 'gate_seal':
           this.playGateSeal(ctx, now, gainScale);
@@ -249,6 +349,7 @@ export class SoundEngine {
           break;
         case 'turn_ready':
           this.playTurnReady(ctx, now, gainScale);
+          this.vibrate([18, 30, 18]);
           break;
       }
       return true;
@@ -279,6 +380,7 @@ export class SoundEngine {
     src.connect(filter);
     filter.connect(gain);
     gain.connect(ctx.destination);
+    this.scheduleDisconnect(src, filter, gain);
     src.start(now);
     src.stop(now + 0.11);
   }
@@ -304,6 +406,7 @@ export class SoundEngine {
 
       osc.connect(gain);
       gain.connect(ctx.destination);
+      this.scheduleDisconnect(osc, gain);
       osc.start(t);
       osc.stop(t + 0.055);
     }
@@ -322,7 +425,8 @@ export class SoundEngine {
     filter.frequency.exponentialRampToValueAtTime(140, now + 1.5);
     filter.connect(ctx.destination);
 
-    for (const p of partials) {
+    for (let idx = 0; idx < partials.length; idx += 1) {
+      const p = partials[idx]!;
       const osc = ctx.createOscillator();
       osc.type = p.type;
       osc.frequency.setValueAtTime(p.freq, now);
@@ -335,6 +439,11 @@ export class SoundEngine {
 
       osc.connect(gain);
       gain.connect(filter);
+      if (idx === 0) {
+        this.scheduleDisconnect(osc, gain, filter);
+      } else {
+        this.scheduleDisconnect(osc, gain);
+      }
       osc.start(now);
       osc.stop(now + p.decay + 0.05);
     }
@@ -359,6 +468,7 @@ export class SoundEngine {
 
       osc.connect(gain);
       gain.connect(ctx.destination);
+      this.scheduleDisconnect(osc, gain);
       osc.start(t);
       osc.stop(t + note.decay + 0.04);
     }
@@ -377,6 +487,7 @@ export class SoundEngine {
 
     osc.connect(gain);
     gain.connect(ctx.destination);
+    this.scheduleDisconnect(osc, gain);
     osc.start(now);
     osc.stop(now + 0.048);
   }
@@ -394,6 +505,7 @@ export class SoundEngine {
 
     osc.connect(gain);
     gain.connect(ctx.destination);
+    this.scheduleDisconnect(osc, gain);
     osc.start(now);
     osc.stop(now + 0.2);
   }
@@ -413,6 +525,7 @@ export class SoundEngine {
 
       osc.connect(gain);
       gain.connect(ctx.destination);
+      this.scheduleDisconnect(osc, gain);
       osc.start(now);
       osc.stop(now + 0.74);
     }
@@ -438,6 +551,7 @@ export class SoundEngine {
       osc.connect(filter);
       filter.connect(gain);
       gain.connect(ctx.destination);
+      this.scheduleDisconnect(osc, filter, gain);
       osc.start(now);
       osc.stop(now + 1.95);
     }
@@ -457,6 +571,7 @@ export class SoundEngine {
 
     osc.connect(gain);
     gain.connect(ctx.destination);
+    this.scheduleDisconnect(osc, gain);
     osc.start(now + 0.05);
     osc.stop(now + 0.6);
   }
@@ -481,6 +596,7 @@ export class SoundEngine {
 
       osc.connect(gain);
       gain.connect(ctx.destination);
+      this.scheduleDisconnect(osc, gain);
       osc.start(t);
       osc.stop(t + tap.dur + 0.02);
     }
@@ -506,14 +622,20 @@ export class SoundEngine {
 
       osc.connect(gain);
       gain.connect(ctx.destination);
+      this.scheduleDisconnect(osc, gain);
       osc.start(t);
       osc.stop(t + tone.decay + 0.04);
     }
   }
 
   dispose(): void {
+    this.doc?.removeEventListener('visibilitychange', this.onVisibilityChange);
+    this.doc?.removeEventListener('pointerdown', this.onFirstUserGesture);
+    this.doc?.removeEventListener('keydown', this.onFirstUserGesture);
     if (this.ctx) {
-      void this.ctx.close().catch(() => {});
+      if (typeof this.ctx.close === 'function') {
+        void this.ctx.close().catch(() => {});
+      }
       this.ctx = null;
     }
     this.noiseBuffer = null;
