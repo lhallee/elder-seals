@@ -2,12 +2,13 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { SharedSvgDefs } from './assets/svgArtwork';
 import { isWardUnlocked } from './auth/wardGate';
 import { FIXTURE_IDS, type FixtureId } from './engine/fixtures';
+import { LOCATION_IDS } from './engine/catalog';
 import type { ActionCategory } from './engine/types';
 import { useGameController, type UseGameControllerOptions } from './state/useGameController';
 import { LiveTabletop } from './ui/LiveTabletop';
 import { RoomLobby } from './ui/RoomLobby';
 import { WardGate } from './ui/WardGate';
-import { FixtureTransport, memoryStorage } from './ui/fixtureTransport';
+import { FixtureLobbyTransport, FixtureTransport, SAMPLE_ROOM, memoryStorage } from './ui/fixtureTransport';
 
 const VIEWS = ['ward', 'lobby', 'tabletop', 'theater', 'rules', 'victory', 'defeat'] as const;
 type View = (typeof VIEWS)[number];
@@ -27,33 +28,50 @@ function LiveGame() {
     if (wardUnlocked && mode === null && !pendingInviteRoomCode) openSoloLobby({ targetPlayerCount: lastTable.current?.targetPlayerCount, difficulty: lastTable.current?.difficulty, allowUndo: lastTable.current?.allowUndo });
   }, [wardUnlocked, mode, pendingInviteRoomCode, openSoloLobby]);
 
-  if (!wardUnlocked) return <WardGate onSubmit={c.unlockWard} inviteRoomCode={pendingInviteRoomCode} />;
+  if (!wardUnlocked) return <WardGate onSubmit={c.unlockWard} inviteRoomCode={pendingInviteRoomCode} inviteAsSpectator={c.pendingInviteAsSpectator} />;
   return c.liveState ? <LiveTabletop controller={c} /> : <RoomLobby controller={c} />;
 }
 
-/** `?view=` and `?fixture=` run the same screens over in-memory storage, for inspection. */
+/**
+ * `?view=` and `?fixture=` run the same screens over in-memory storage, for inspection.
+ *
+ * `spectator=1` looks on from the gallery, `watchers=N` fills it, and `ping=<location>` has someone there
+ * point at a place. In the lobby, `host=1`, `guest=1` or `spectator=1` opens a sample room of `others=N`.
+ */
 function InspectedGame({ view, fixture, params }: { view: View; fixture: FixtureId | undefined; params: URLSearchParams }) {
   const step = Number(params.get('step') ?? 0);
   const archive = params.get('archive') === '1';
   const inventory = params.get('inventory') === '1';
   const ledger = params.get('ledger') === 'player' ? 'player' : params.get('discard') === '1' || params.get('ledger') === 'summoning' ? 'summoning' : null;
   const plays = view === 'theater' || params.get('play') === '1';
+  const spectating = params.get('spectator') === '1';
+  const roomAs = fixture || view === 'ward' ? null : spectating ? 'spectator' : params.get('host') === '1' ? 'host' : params.get('guest') === '1' ? 'guest' : null;
+  const watchers = Math.max(0, Math.min(60, Number(params.get('watchers') ?? (spectating ? 3 : 0)) || 0));
+  const staged = useRef<FixtureTransport | null>(null);
   const options = useMemo<UseGameControllerOptions>(() => ({
     storage: memoryStorage(), autoJoinInvite: false, initialInviteSearch: view === 'ward' ? window.location.search : '',
-    ...(fixture ? { createTransportOverride: () => new FixtureTransport(fixture, plays) } : {}),
-  }), [fixture, plays, view]);
+    ...(fixture ? { createTransportOverride: ({ playerId, playerName }) => (staged.current = new FixtureTransport(fixture, plays, { watchers, self: spectating ? { playerId, name: playerName } : undefined })) } : {}),
+    ...(roomAs ? { createTransportOverride: ({ playerId, playerName }) => new FixtureLobbyTransport({ playerId, name: playerName, as: roomAs, others: Math.min(4, Number(params.get('others') ?? 2) || 0), watchers }) } : {}),
+  }), [fixture, plays, view, spectating, roomAs, watchers, params]);
   const c = useGameController(options);
-  const { startQuickSoloGame, openSoloLobby, playback } = c;
+  const { startQuickSoloGame, openSoloLobby, joinOnlineRoom, hostOnlineRoom, playback } = c;
   useEffect(() => {
     if (view === 'ward') return;
-    if (!fixture) { openSoloLobby(); return; }
-    startQuickSoloGame();
+    if (!fixture) {
+      if (roomAs === 'host') hostOnlineRoom({ roomCode: SAMPLE_ROOM });
+      else if (roomAs) joinOnlineRoom(SAMPLE_ROOM, { asSpectator: spectating });
+      else openSoloLobby();
+      return;
+    }
+    if (spectating) { joinOnlineRoom(SAMPLE_ROOM, { asSpectator: true }); staged.current!.startGame(); } else startQuickSoloGame();
+    const pinged = LOCATION_IDS.find((id) => id === params.get('ping'));
+    if (pinged) staged.current!.pingFromGallery(pinged);
     if (step > 0) playback.setPaused(true);
     for (let i = 1; i < step; i += 1) playback.stepNext();
     // Runs once per inspected screen: the parent keys this component by its view and fixture.
   }, []);
 
-  if (view === 'ward') return <WardGate onSubmit={c.unlockWard} inviteRoomCode={c.pendingInviteRoomCode} />;
+  if (view === 'ward') return <WardGate onSubmit={c.unlockWard} inviteRoomCode={c.pendingInviteRoomCode} inviteAsSpectator={c.pendingInviteAsSpectator} />;
   if (!fixture) return c.liveState ? <LiveTabletop controller={c} /> : <RoomLobby controller={c} initialArchive={archive} />;
   return c.liveState && <LiveTabletop controller={c} initialRules={view === 'rules'} initialLedger={ledger} initialArchive={archive} initialInventory={inventory} pinnedTooltip={params.get('pin') as ActionCategory | null} />;
 }

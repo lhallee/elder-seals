@@ -1,4 +1,4 @@
-import { Check, Copy, Dices, DoorOpen, FileUp, History, LibraryBig, LockKeyhole, LogOut, RotateCw, Share2, Shuffle, Undo2, Users, Wifi, WifiOff } from 'lucide-react';
+import { Check, Copy, Dices, DoorOpen, Eye, FileUp, History, LibraryBig, LockKeyhole, LogOut, RotateCw, Share2, Shuffle, Undo2, Users, Wifi, WifiOff } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
 import { ElderCrestSvg, InvestigatorPawnSvg } from '../assets/svgArtwork';
 import { DIFFICULTIES, INVESTIGATOR_IDS, INVESTIGATORS } from '../engine/catalog';
@@ -8,7 +8,8 @@ import type { GameControllerViewModel } from '../state/useGameController';
 import { ArchiveModal } from './ArchiveModal';
 import { Filigree } from './Cards';
 import { usePhoneLayout } from './mobileViewport';
-import { CONNECTION, ErrorToast, useInvite } from './SessionMenu';
+import { CONNECTION, ErrorToast, useInvite, watchUrlOf } from './SessionMenu';
+import { RoleToggle, SpectatorRoster, WATCH_NOTE } from './Spectators';
 import { useGithubSubmit } from './telemetryUi';
 
 type LobbyMode = 'online' | 'local' | 'solo';
@@ -31,7 +32,7 @@ function NameField({ value, label, onCommit, className = '' }: { value: string; 
 
 interface CardClaim { readonly label: string; readonly mine: boolean; readonly locked: boolean }
 
-function InvestigatorCard({ id, claim, idleLabel, onChoose }: { id: InvestigatorId; claim: CardClaim | null; idleLabel: string | null; onChoose: () => void }) {
+function InvestigatorCard({ id, claim, idleLabel, idleNote, onChoose }: { id: InvestigatorId; claim: CardClaim | null; /** Null when this card cannot be chosen now, for the reason in `idleNote`. */ idleLabel: string | null; idleNote: string; onChoose: () => void }) {
   const [insane, setInsane] = useState(false);
   const def = INVESTIGATORS[id];
   const side = def[insane ? 'insane' : 'sane'];
@@ -50,7 +51,7 @@ function InvestigatorCard({ id, claim, idleLabel, onChoose }: { id: Investigator
       <div className="rule-ink my-1.5 flex-none short:my-1" />
       <ul className="scroll-brass min-h-0 flex-1 space-y-1 overflow-y-auto text-[13.500px] leading-[15.500px]">{side.rulesBullets.map((b) => <li key={b}>{b}</li>)}</ul>
       <p className="mt-1.5 flex-none border-t border-[#241b13]/30 pt-1.5 text-[13px] leading-[15px] short:hidden" style={{ color: insane ? '#1f4a3a' : '#4b2a7c' }}><span className="font-semibold">{insane ? 'When sane: ' : 'When insane: '}</span>{def[insane ? 'sane' : 'insane'].summary}</p>
-      <button type="button" data-choose={id} onClick={onChoose} disabled={(claim?.locked ?? false) || (!claim && idleLabel === null)} className={`${claim ? 'gilt-btn' : 'brass-btn'} mt-2 h-[30px] flex-none truncate short:mt-1.5 px-2 text-[13.500px] font-semibold`}>{claim?.label ?? idleLabel ?? 'Join a room first'}</button>
+      <button type="button" data-choose={id} onClick={onChoose} disabled={(claim?.locked ?? false) || (!claim && idleLabel === null)} className={`${claim ? 'gilt-btn' : 'brass-btn'} mt-2 h-[30px] flex-none truncate short:mt-1.5 px-2 text-[13.500px] font-semibold`}>{claim?.label ?? idleLabel ?? idleNote}</button>
     </article>
   );
 }
@@ -79,6 +80,7 @@ function OnlineTable({ controller: c, onNotice, onLeave }: { controller: GameCon
   const online = c.mode === 'online_host' || c.mode === 'online_guest';
   const { roomCode, inviteUrl, status, errorMessage } = c.roomStatus;
   const invite = useInvite(roomCode, inviteUrl);
+  const watch = useInvite(roomCode, watchUrlOf(c));
   useEffect(() => setName(c.playerName), [c.playerName]);
   const playerName = name.trim() || c.playerName;
   const host = () => {
@@ -87,28 +89,29 @@ function OnlineTable({ controller: c, onNotice, onLeave }: { controller: GameCon
     setCode('');
     c.hostOnlineRoom({ playerName, difficulty: c.lobby?.difficulty, allowUndo: c.allowUndo });
   };
-  const join = () => {
-    const result = c.joinOnlineRoom(code, { playerName });
+  const join = (asSpectator: boolean) => {
+    const result = c.joinOnlineRoom(code, { playerName, asSpectator });
     setNotice(result.ok ? null : result.reason ?? 'That room code was not recognized.');
     c.clearError();
     if (result.ok) onNotice(null);
   };
   const problem = notice ?? (online ? errorMessage : null);
-  const paper = 'flex h-11 items-center justify-center gap-1.5 whitespace-nowrap rounded-[3px] border border-[#241b13]/60 bg-white/35 px-3.5 text-[14.5px] font-semibold hover:bg-white/70 phone:flex-1';
+  const paper = 'flex h-11 items-center justify-center gap-1.5 whitespace-nowrap rounded-[3px] border border-[#241b13]/60 bg-white/35 px-3 text-[14.5px] font-semibold hover:bg-white/70 narrow:px-2.5 narrow:text-[14px] phone:flex-1';
   const lead = 'font-display text-[13.5px] font-bold leading-[17px]';
   return (
     <section aria-label="Online table" data-online-table={online ? c.mode : 'none'} className="parchment flex-none rounded-[4px] px-4 py-2.5 phone:p-3" style={{ boxShadow: 'inset 0 0 0 2px #8d6d30, inset 0 0 26px rgb(110 72 28 / .3)' }}>
       <p className="mb-2.5 hidden text-[15px] italic leading-[19px] phone:block" data-reassurance>{REASSURANCE}</p>
-      <div className="flex items-end justify-center gap-4 phone:flex-col phone:items-stretch phone:gap-3">
+      <div className={`flex items-end gap-4 narrow:gap-3 phone:flex-col phone:items-stretch phone:gap-3 ${online ? 'justify-between' : 'justify-center'}`}>
         {online && roomCode ? (
           <>
-            <div className="flex items-center gap-3 self-center phone:w-full phone:justify-between phone:self-auto">
-              <div><div className={lead}>{c.mode === 'online_host' ? 'You are hosting' : 'You have joined'}</div><span className="num block whitespace-nowrap text-[25px] font-semibold leading-[29px] tracking-wide" data-room-code>{roomCode}</span></div>
-              <span className="flex flex-none items-center gap-1.5 rounded-[3px] bg-[#1a1814] px-2 py-1 text-[13.5px] font-semibold" style={{ color: CONNECTION[status].ink }} role="status">{status === 'connected' ? <Wifi size={13} /> : <WifiOff size={13} />}{CONNECTION[status].label}</span>
+            <div className="self-center whitespace-nowrap phone:flex phone:w-full phone:items-center phone:justify-between phone:gap-3 phone:self-auto">
+              <div><div className={lead}>{c.isSpectator ? (c.mode === 'online_host' ? 'Hosting, and watching' : 'You are watching') : c.mode === 'online_host' ? 'You are hosting' : 'You have joined'}</div><span className="num block text-[25px] font-semibold leading-[29px] tracking-wide narrow:text-[22px] narrow:leading-[25px] phone:!text-[25px]" data-room-code>{roomCode}</span></div>
+              <span className="flex w-fit flex-none items-center gap-1.5 rounded-[3px] bg-[#1a1814] px-2 text-[13px] font-semibold leading-[19px] phone:py-1" style={{ color: CONNECTION[status].ink }} role="status">{status === 'connected' ? <Wifi size={13} /> : <WifiOff size={13} />}{CONNECTION[status].label}</span>
             </div>
             {inviteUrl && (
-              <div className="flex gap-2">
+              <div className="flex gap-2 phone:flex-wrap">
                 <button type="button" data-copy-invite onClick={invite.copy} className={paper}>{invite.outcome === 'copied' ? <Check size={16} /> : <Copy size={16} />}{invite.outcome === 'copied' ? 'Link Copied' : 'Copy Invite Link'}</button>
+                <button type="button" data-copy-watch onClick={watch.copy} title="A link that opens the table to watch, with no seat taken" className={`${paper} phone:order-last phone:basis-full`}>{watch.outcome === 'copied' ? <Check size={16} /> : <Eye size={16} />}{watch.outcome === 'copied' ? 'Link Copied' : 'Copy Watch Link'}</button>
                 <button type="button" data-share-invite onClick={invite.share} className="gilt-btn flex h-11 items-center justify-center gap-1.5 whitespace-nowrap px-4 font-display text-[15px] font-bold phone:flex-1">{invite.outcome === 'shared' ? <Check size={16} /> : <Share2 size={16} />}{invite.outcome === 'shared' ? 'Invite Sent' : 'Share Invite'}</button>
               </div>
             )}
@@ -120,17 +123,19 @@ function OnlineTable({ controller: c, onNotice, onLeave }: { controller: GameCon
           </div>
         )}
         <span className="h-11 w-px flex-none bg-[#241b13]/35 phone:h-px phone:w-full" />
-        <form onSubmit={(e) => { e.preventDefault(); join(); }}>
+        <form onSubmit={(e) => { e.preventDefault(); join(false); }}>
           <label htmlFor="room-code" className={`${lead} mb-1 block`}>{online ? 'Join another table' : 'Join Friend’s Table'}</label>
-          <div className="flex gap-2"><input id="room-code" className="field num h-11 w-[164px] text-[16px] uppercase phone:w-auto phone:min-w-0 phone:flex-1" placeholder="CASCO-4821" autoCapitalize="characters" autoCorrect="off" spellCheck={false} aria-label="Room code" aria-invalid={notice !== null} value={code} onChange={(e) => { setCode(e.target.value.toUpperCase()); setNotice(null); }} /><button type="submit" disabled={!code.trim()} className="brass-btn h-11 px-5 text-[15px] font-semibold disabled:opacity-60">Join</button></div>
+          <div className="flex gap-2"><input id="room-code" className={`field num h-11 text-[16px] uppercase ${online ? 'w-[142px] narrow:w-[124px] narrow:!px-2 narrow:text-[14.5px]' : 'w-[164px]'} phone:w-auto phone:min-w-0 phone:flex-1`} placeholder="CASCO-4821" autoCapitalize="characters" autoCorrect="off" spellCheck={false} aria-label="Room code" aria-invalid={notice !== null} value={code} onChange={(e) => { setCode(e.target.value.toUpperCase()); setNotice(null); }} /><button type="submit" disabled={!code.trim()} className={`brass-btn h-11 text-[15px] font-semibold disabled:opacity-60 ${online ? 'px-3.5 narrow:px-2.5' : 'px-5'}`}>Join</button><button type="button" data-watch-table disabled={!code.trim()} onClick={() => join(true)} aria-label="Watch as Spectator" title="Watch as Spectator" className={`brass-btn flex h-11 items-center gap-1.5 text-[15px] font-semibold disabled:opacity-60 ${online ? 'px-3 narrow:px-2.5' : 'px-4'}`}><Eye size={17} className="narrow:hidden phone:!block" />Watch</button></div>
         </form>
         {online && (
-          <div className="ml-auto flex gap-2 phone:ml-0">
-            <button type="button" data-host-table onClick={host} className={paper}><DoorOpen size={16} />Host New Table</button>
+          <div className="flex gap-2">
+            <button type="button" data-host-table onClick={host} aria-label="Host New Table" className={paper}><DoorOpen size={16} /><span><span className="narrow:hidden phone:!inline">Host </span>New Table</span></button>
             <button type="button" data-leave-table onClick={() => { setNotice(null); onLeave(); }} className={`${paper} text-[#7a2c24]`}><LogOut size={16} />Leave</button>
           </div>
         )}
       </div>
+      {online && roomCode && <p data-watch-note className="mt-1.5 flex items-center justify-center gap-1.5 text-center text-[14px] italic leading-[17px] text-[#55432f] phone:mt-2.5"><Eye size={15} className="flex-none phone:hidden" />{WATCH_NOTE}</p>}
+      {watch.outcome === 'failed' && <p className="mt-2 break-all text-[14px] leading-[17px]">Copy this link by hand: <span className="num select-text font-semibold">{watchUrlOf(c)}</span></p>}
       {invite.outcome === 'failed' && <p className="mt-2 break-all text-[14px] leading-[17px]">Copy this link by hand: <span className="num select-text font-semibold">{inviteUrl}</span></p>}
       {problem && <p role="alert" className="mt-2 text-[14.5px] font-medium leading-[18px] text-[#8d1f31]">{problem}</p>}
     </section>
@@ -240,9 +245,11 @@ export function RoomLobby({ controller: c, initialArchive = false }: { controlle
   };
 
   const waitingOn = players.filter((p) => !p.isHost && !p.ready).map((p) => p.name);
+  const others = players.filter((p) => p.playerId !== c.localPlayerId).length;
   const status = mode !== 'online' ? 'Seats without a choice draw one at random.'
     : !online ? 'Host a room, or join one by its code.'
       : !lobby ? 'Reaching for the host.'
+        : c.isSpectator && !isHost ? 'Watching as a spectator — the host will launch.'
         : players.length < 2 ? 'An online room needs at least 2 players.'
           : waitingOn.length ? `Waiting on ${waitingOn.join(' and ')}.` : isHost ? 'All hands are ready.' : 'Ready. The host will launch.';
   const canLaunch = mode !== 'online' || (online && isHost && players.length >= 2 && waitingOn.length === 0);
@@ -250,13 +257,21 @@ export function RoomLobby({ controller: c, initialArchive = false }: { controlle
   const { isPhone } = usePhoneLayout();
   const leave = () => { setNotice(null); setWantsOnline(true); c.leaveRoom(); };
   const choose = (id: InvestigatorId) => (mode === 'online' ? c.updateLocalPlayer({ selectedInvestigatorId: id }) : assign(id));
-  const idleLabel = mode === 'online' ? (lobby && online ? 'Choose' : null) : `Give to Seat ${seatIndex + 1}`;
+  const idleLabel = mode === 'online' ? (lobby && online && !c.isSpectator ? 'Choose' : null) : `Give to Seat ${seatIndex + 1}`;
+  const idleNote = c.isSpectator ? 'Take a seat to choose' : 'Join a room first';
   const importer = <label className="brass-btn flex cursor-pointer items-center justify-center gap-2 px-3 py-2 text-[14.500px] font-semibold phone:min-h-[44px]"><FileUp size={16} />Import JSON Save<input type="file" accept="application/json,.json" className="sr-only" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void importFile(f); }} /></label>;
   const partySize = <div className="flex gap-1.5" role="radiogroup" aria-label="Investigators in play">{([2, 3, 4] as const satisfies readonly PlayerCount[]).map((n) => <button key={n} type="button" role="radio" aria-checked={count === n} aria-label={`${n} Investigators`} data-party={n} onClick={() => (mode === 'solo' ? c.setSoloPartyCount(n) : c.updateLobbySettings({ targetPlayerCount: n }))} className={`brass-btn num h-9 flex-1 text-[17px] font-semibold ${count === n ? 'is-on' : ''}`}>{n}</button>)}</div>;
   const seats = mode === 'online'
     ? players.map((p) => <PlayerRow key={p.playerId} player={p} isMe={p.playerId === c.localPlayerId} controller={c} />)
     : c.localSeats.map((s, i) => <SeatRow key={i} seat={s} index={i} selected={i === seatIndex} onSelect={() => setSeat(i)} onChange={(patch) => patchSeat(i, patch)} />);
   const saved = c.mirroredSnapshot && c.mirroredSnapshot.state.outcome.status === 'ongoing' && <RecoveryBar controller={c} />;
+  // A host may leave their own seat only once two others are left to play.
+  const gallery = online && lobby && (
+    <>
+      {(c.isSpectator || !isHost || others >= 2) && <RoleToggle isSpectator={c.isSpectator} seatsFull={players.length >= 4} onChange={c.setLocalRole} />}
+      <SpectatorRoster spectators={c.spectators} localPlayerId={c.localPlayerId} />
+    </>
+  );
   const launchLabel = mode === 'online' && !isHost ? 'Host Launches' : 'Launch Expedition';
   const extras = (
     <>
@@ -303,11 +318,12 @@ export function RoomLobby({ controller: c, initialArchive = false }: { controlle
                 {seats}
                 {mode === 'online' && players.length < 4 && <div className="flex h-[46px] items-center justify-center gap-2 rounded-[3px] border border-dashed border-[#8d6d30] text-[14px] italic text-[#cdb98c]"><Users size={15} />{4 - players.length} empty {players.length === 3 ? 'seat' : 'seats'}</div>}
               </div>
+              {gallery}
             </section>
             <section className="min-w-0" aria-label="Investigators">
               <div className="px-1"><H>Investigators</H></div>
               <div className="thumb-row -mx-2.5 snap-x gap-2.5 px-2.5 pb-1.5 pt-1" data-investigator-strip>
-                {INVESTIGATOR_IDS.map((id) => <div key={id} className="flex h-[322px] w-[242px] flex-none snap-center flex-col [&>article]:flex-1 lying:h-[268px]"><InvestigatorCard id={id} claim={claimOf(id)} idleLabel={idleLabel} onChoose={() => choose(id)} /></div>)}
+                {INVESTIGATOR_IDS.map((id) => <div key={id} className="flex h-[322px] w-[242px] flex-none snap-center flex-col [&>article]:flex-1 lying:h-[268px]"><InvestigatorCard id={id} claim={claimOf(id)} idleLabel={idleLabel} idleNote={idleNote} onChoose={() => choose(id)} /></div>)}
               </div>
             </section>
             <section className={`${panel} lying:col-span-2`} style={edge}>
@@ -351,7 +367,7 @@ export function RoomLobby({ controller: c, initialArchive = false }: { controlle
           <SafeUndoSetting on={c.allowUndo} canEdit={isHost} onChange={(allowUndo) => c.updateLobbySettings({ allowUndo })} />
         </section>
         <section className="grid min-h-0 grid-cols-4 grid-rows-2 gap-3" aria-label="Investigators">
-          {INVESTIGATOR_IDS.map((id) => <InvestigatorCard key={id} id={id} claim={claimOf(id)} idleLabel={idleLabel} onChoose={() => choose(id)} />)}
+          {INVESTIGATOR_IDS.map((id) => <InvestigatorCard key={id} id={id} claim={claimOf(id)} idleLabel={idleLabel} idleNote={idleNote} onChoose={() => choose(id)} />)}
           <div className="flex flex-col items-center justify-center gap-2 rounded-[4px] p-4 text-center" style={{ boxShadow: 'inset 0 0 0 1.500px rgb(217 181 99 / .45)', background: 'rgb(12 8 4 / .4)' }}>
             {importer}
             {importError ? <p role="alert" className="text-[14px] font-medium leading-snug text-[#ffb3a8]">{importError}</p> : <p className="text-[14px] italic leading-snug text-[#dcc899]">Resume an expedition from a saved file.</p>}
@@ -361,8 +377,9 @@ export function RoomLobby({ controller: c, initialArchive = false }: { controlle
           <div className="flex items-start justify-between gap-2"><H>Seated party</H>{mode !== 'online' && <button type="button" onClick={c.randomizeLocalSeats} title="Deal a fresh team to every seat" className="brass-btn mb-2 flex h-[27px] items-center gap-1.5 whitespace-nowrap px-2 text-[13px] font-semibold"><Shuffle size={13} className="narrow:hidden" />Randomize Party</button>}</div>
           <div className="scroll-brass -m-1 min-h-0 flex-1 space-y-2.5 overflow-y-auto p-1 short:space-y-2">
             {seats}
-            {mode === 'online' && Array.from({ length: Math.max(0, 4 - players.length) }, (_, i) => <div key={i} className="flex h-[66px] items-center justify-center gap-2 rounded-[3px] border border-dashed border-[#8d6d30] text-[14px] italic text-[#cdb98c]"><Users size={15} />Empty seat</div>)}
+            {mode === 'online' && Array.from({ length: Math.max(0, 4 - players.length) }, (_, i) => <div key={i} className="flex h-[54px] items-center justify-center gap-2 rounded-[3px] border border-dashed short:h-[38px] border-[#8d6d30] text-[14px] italic text-[#cdb98c]"><Users size={15} />Empty seat</div>)}
           </div>
+          {gallery}
           <p className="my-2.5 text-center short:my-2 text-[14.500px] italic leading-snug" style={{ color: notice ? '#ffb3a8' : '#e6d3a4' }} role="status">{notice ?? status}</p>
           <button type="button" disabled={!canLaunch} onClick={launch} className="gilt-btn h-[56px] flex-none font-display short:h-[50px] text-[18px] font-bold">{launchLabel}</button>
         </section>

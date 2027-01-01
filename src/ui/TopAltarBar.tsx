@@ -1,9 +1,11 @@
 import { BookOpen, ChevronDown, ScrollText, Volume2, VolumeX, Wifi } from 'lucide-react';
-import type { ReactNode } from 'react';
+import { memo, type ReactNode } from 'react';
 import { CultistTokenSvg, ElderCrestSvg, ShoggothTokenSvg } from '../assets/svgArtwork';
 import { SUMMONING_RATE_TRACK, TOTAL_CULTIST_SUPPLY, TOTAL_SHOGGOTH_SUPPLY } from '../engine/catalog';
 import type { OldOneTrackSlot, TurnPhase } from '../engine/types';
+import type { SpectatorPeer } from '../net';
 import { OldOneTileView } from './Cards';
+import { WatcherBadge } from './Spectators';
 import { dreadForecast, type DreadOutlook } from './tacticalCues';
 
 export const PHASE_LABEL: Readonly<Record<TurnPhase, string>> = { actions: 'Actions', draw: 'Draw Cards', summon: 'Summoning', game_over: 'Game Over' };
@@ -33,6 +35,9 @@ export interface TopAltarBarProps {
   readonly onToggleMute: () => void;
   readonly onToggleChronicle: () => void;
   readonly onOpenRules: () => void;
+  /** Shown only while someone is watching. */
+  readonly spectators: readonly SpectatorPeer[];
+  readonly spectatorCount: number;
 }
 
 function Gauge({ icon, value, max, label, low, heading, detail }: { icon: ReactNode; value: number; max?: number; label: ReactNode; low: boolean; heading: string; detail: readonly string[] }) {
@@ -102,7 +107,7 @@ function DeckGauge({ count, dread, onOpen }: { count: number; dread: DreadOutloo
 
 const Divider = () => <span className="h-10 w-px flex-none bg-gradient-to-b from-transparent via-[#b89347] to-transparent" />;
 
-export function TopAltarBar(p: TopAltarBarProps) {
+export const TopAltarBar = memo(function TopAltarBar(p: TopAltarBarProps) {
   const revealed = p.oldOneTrack.filter((s) => s.revealed).length;
   const rate = SUMMONING_RATE_TRACK[Math.min(revealed, SUMMONING_RATE_TRACK.length - 1)]!;
   const icon = 'brass-btn flex h-8 w-9 items-center narrow:w-8 justify-center';
@@ -112,7 +117,7 @@ export function TopAltarBar(p: TopAltarBarProps) {
         <ElderCrestSvg size={50} className="narrow:h-[42px] narrow:w-[42px]" />
         <div className="leading-none">
           <h1 className="brass-text whitespace-nowrap font-display text-[20px] font-bold tracking-[.03em]">Elder Seals</h1>
-          <p className="mt-1 whitespace-nowrap text-[12.5px] italic text-[#cdb98c]">The Four Thresholds of Maine</p>
+          {p.spectatorCount > 0 ? <WatcherBadge spectators={p.spectators} /> : <p className="mt-1 whitespace-nowrap text-[12.5px] italic text-[#cdb98c]">The Four Thresholds of Maine</p>}
         </div>
         <Divider />
         <div className="leading-none">
@@ -154,4 +159,4 @@ export function TopAltarBar(p: TopAltarBarProps) {
       </div>
     </header>
   );
-}
+});

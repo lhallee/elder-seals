@@ -7,11 +7,13 @@ import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
 import { ActionLanternSvg, CultistTokenSvg, ElderCrestSvg, InvestigatorPawnSvg, RelicArtworkSvg, SanityOrbSvg, ShoggothTokenSvg, TownEmblemSvg } from '../assets/svgArtwork';
 import { LOCATIONS, TOWN_IDS, TOWNS } from '../engine/catalog';
 import type { ActionCategory, BlockedActionReason, GameState, HandCard, InvestigatorState, LegalAction, LocationId, RelicId, TurnPhase } from '../engine/types';
+import type { SpectatorPeer } from '../net';
 import { DOCK_BUTTONS, type DockButton, type PhaseCommand } from './ActionDock';
 import { PhoneTheater, type EventTheaterProps } from './EventTheater';
 import type { StageGuard } from './GameStageBar';
 import { HandCount, sideRules } from './InvestigatorSheet';
 import type { PromptBrief, PromptChoice } from './PendingPromptModal';
+import { PhoneWatcherBadge, WatchPills, type WatchLens } from './Spectators';
 import type { TargetingTrayProps } from './TargetingTray';
 import { FREE_HOP, actionsOf, nextLooseMoves } from './targeting';
 import { TOWN_SHORT, type SealReadiness } from './teamInventory';
@@ -34,6 +36,9 @@ export interface MobileTopBarProps {
   readonly awake: number;
   /** Set online, where the line to the other players can drop. */
   readonly lineInk: string | null;
+  /** Shown only while someone is watching, where the crest would stand. */
+  readonly spectators: readonly SpectatorPeer[];
+  readonly spectatorCount: number;
   readonly onOpenOldOnes: () => void;
   readonly onOpenMenu: () => void;
 }
@@ -52,7 +57,7 @@ export function MobileTopBar(p: MobileTopBarProps) {
     <header className="iron safe-top relative z-30 flex-none" data-phone-top>
       <div className={`flex items-center justify-between gap-1 pl-2 pr-1.5 ${p.landscape ? 'h-[42px]' : 'h-[50px]'}`}>
         <div className="flex min-w-0 items-center gap-1.5">
-          <ElderCrestSvg size={p.landscape ? 30 : 32} className="flex-none" />
+          {p.spectatorCount > 0 ? <PhoneWatcherBadge spectators={p.spectators} landscape={p.landscape} /> : <ElderCrestSvg size={p.landscape ? 30 : 32} className="flex-none" />}
           <div className="leading-none">
             <div className="flex items-center gap-[3px]" role="img" aria-label={`${sealed} of 4 Gates sealed`}>
               {TOWN_IDS.map((t) => <span key={t} className="h-[10px] w-[10px] rounded-full" style={{ background: p.gates[t].sealed ? 'radial-gradient(circle at 35% 30%,#a5f5d2,#2c8c6e 60%,#0c3a2e)' : 'radial-gradient(circle,#d2527a,#4b2286 65%,#150a2b)', boxShadow: `0 0 0 1px ${p.gates[t].warded ? '#fff3c9' : '#b89347'}` }} />)}
@@ -175,6 +180,8 @@ export interface MobileDockProps {
   readonly toolsLit: boolean;
   readonly sheet: PhoneSheet | null;
   readonly onSheet: (sheet: PhoneSheet) => void;
+  /** Set for a spectator, whose lens takes the place of every command. */
+  readonly watch: WatchLens | null;
 }
 
 const pill = 'flex h-[46px] flex-none items-center gap-1.5 whitespace-nowrap px-3 text-[14.5px] font-semibold leading-[16px]';
@@ -298,7 +305,7 @@ export function MobileDock(p: MobileDockProps) {
   const calm = `flex min-w-0 flex-1 ${landscape ? 'flex-col items-stretch justify-center gap-2 text-center' : 'items-center gap-2'}`;
   const trade = canTradeRelic && <button type="button" onClick={() => p.onSelectMode('trade_clue')} className={`brass-btn ${pill} justify-center`}><HandHelping size={17} />Trade Relic</button>;
 
-  const row = p.playing ? (
+  const row = p.watch && !p.onReopenPrompt ? <WatchPills lens={p.watch} landscape={landscape} /> : p.playing ? (
     <div className={calm} data-playing>
       <p className="min-w-0 flex-1 font-display text-[14px] font-semibold leading-[17px] text-[#f3dda0] lying:flex-none" role="status">{p.playing.isPaused ? 'Paused' : 'Events unfold'}<span className="num ml-2 text-[13px] font-normal text-[#dcc899]" data-beat>{p.playing.beat} of {p.playing.total}</span></p>
       <button type="button" onClick={p.playing.onSkip} className={`brass-btn ${pill} justify-center`}>Skip All</button>
@@ -328,9 +335,9 @@ export function MobileDock(p: MobileDockProps) {
   );
 
   return (
-    <section data-phone-dock aria-label={`${rules.maxActions} actions a turn`} className={`iron safe-right relative z-30 flex-none ${landscape ? 'safe-top safe-bottom h-full' : 'safe-bottom safe-left'}`} style={landscape ? { borderLeft: '3px solid #8d6d30' } : { borderTop: '3px solid #8d6d30' }}>
+    <section data-phone-dock aria-label={p.watch ? 'Spectating' : `${rules.maxActions} actions a turn`} className={`iron safe-right relative z-30 flex-none ${landscape ? 'safe-top safe-bottom h-full' : 'safe-bottom safe-left'}`} style={landscape ? { borderLeft: '3px solid #8d6d30' } : { borderTop: '3px solid #8d6d30' }}>
       <div className={landscape ? 'flex h-full w-[284px] flex-col gap-2 p-2' : ''}>
-        <div role="toolbar" aria-label="Actions" className={landscape ? 'flex min-h-0 flex-1 flex-col' : 'flex h-[60px] items-center gap-1.5 px-2 pt-1'}>{row}</div>
+        <div role="toolbar" aria-label={p.watch ? 'Spectator lens' : 'Actions'} className={landscape ? 'flex min-h-0 flex-1 flex-col' : 'flex h-[60px] items-center gap-1.5 px-2 pt-1'}>{row}</div>
         <div className={landscape ? 'flex flex-none flex-col gap-2' : 'flex h-[56px] items-center gap-2 px-2 pb-1'}>
           <div className="flex flex-none items-center gap-1.5" data-crew={inv.id}>
             <InvestigatorPawnSvg id={inv.id} isActive isInsane={inv.isInsane} size={40} className="flex-none" />
@@ -344,7 +351,7 @@ export function MobileDock(p: MobileDockProps) {
             <SheetTab name="hand" label={`Hand, ${inv.hand.length} cards`} on={p.sheet === 'hand'} onOpen={p.onSheet}><span className="flex items-center gap-1"><Hand size={15} />Hand</span><HandCount held={inv.hand.length} limit={rules.handLimit} className="!leading-[15px]" /></SheetTab>
             <SheetTab name="team" label={`Team. ${p.seals.filter((s) => s.status === 'ready').length} Gates ready to seal`} on={p.sheet === 'team'} onOpen={p.onSheet}>
               <span className="flex items-center gap-1"><Users size={15} />Team</span>
-              <span className="flex h-[15px] items-center gap-[4px]">{p.seals.map((s) => <span key={s.town} data-seal-dot={s.status} className={`h-[10px] w-[10px] rounded-full ${s.status === 'ready' ? 'a-glow' : ''}`} style={{ background: SEAL_DOT[s.status], boxShadow: `0 0 0 1.500px ${TOWNS[s.town].accentHex}${s.status === 'ready' ? ', 0 0 8px #ffe08a' : ''}` }} />)}</span>
+              <span className="flex h-[15px] items-center gap-[4px]">{p.seals.map((s) => <span key={s.town} data-seal-dot={s.status} className="h-[10px] w-[10px] rounded-full" style={{ background: SEAL_DOT[s.status], boxShadow: `0 0 0 1.500px ${TOWNS[s.town].accentHex}${s.status === 'ready' ? ', 0 0 8px #ffe08a' : ''}` }} />)}</span>
             </SheetTab>
             <SheetTab name="tools" label="Tools" on={p.sheet === 'tools'} onOpen={p.onSheet}><Wrench size={17} style={p.toolsLit ? { color: '#ffe08a' } : undefined} />Tools</SheetTab>
           </div>

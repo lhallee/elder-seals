@@ -23,6 +23,8 @@ export interface EndGameModalProps {
   readonly github: GithubSubmitter;
   readonly onOpenArchive: () => void;
   readonly onReviewChronicle: () => void;
+  /** A watcher keeps the story and the replay. Logging the game is left to those who played it. */
+  readonly watching?: boolean;
   /** Omitted for online guests, whose host opens the next room. */
   readonly onPlayAgain?: () => void;
   readonly onReturnToLobby: () => void;
@@ -41,7 +43,7 @@ function uploadFeedback(record: GameTelemetryRecord | null, t: TelemetryViewMode
   return undefined;
 }
 
-export function EndGameModal({ outcome, gates, tally, telemetry: t, github, onOpenArchive, onReviewChronicle, onPlayAgain, onReturnToLobby }: EndGameModalProps) {
+export function EndGameModal({ outcome, gates, tally, telemetry: t, github, onOpenArchive, onReviewChronicle, watching = false, onPlayAgain, onReturnToLobby }: EndGameModalProps) {
   const won = outcome.status === 'won';
   const loss = outcome.status === 'lost' ? LOSS[outcome.reason] : null;
   const record = t.lastCompletedRecord;
@@ -71,7 +73,7 @@ export function EndGameModal({ outcome, gates, tally, telemetry: t, github, onOp
         <section className="mt-4 rounded-[3px] bg-white/25 px-4 pb-3.5 pt-2.5 short:mt-3" style={{ boxShadow: 'inset 0 0 0 1.5px #a37e38' }} aria-label="Expedition record">
           <div className="flex min-h-[26px] items-center justify-center text-center text-[14.5px] leading-[18px]" role="status" data-upload={feedback?.kind ?? 'idle'}>{feedback ? <SubmitNote feedback={feedback} /> : filed ? 'This run is filed in your Study Archive on this browser.' : 'This run is not in your Study Archive.'}</div>
           <div className="mt-2 flex justify-center gap-2.5 phone:flex-col phone:gap-2 phone:[&>button]:justify-center">
-            {feedback?.kind !== 'logged' && <button type="button" disabled={feedback?.kind === 'busy'} onClick={() => void github.submit(record)} className="gilt-btn flex h-10 items-center gap-2 whitespace-nowrap px-5 text-[15px] font-semibold"><Github size={16} />Log Game to GitHub DB</button>}
+            {feedback?.kind !== 'logged' && !watching && <button type="button" disabled={feedback?.kind === 'busy'} onClick={() => void github.submit(record)} className="gilt-btn flex h-10 items-center gap-2 whitespace-nowrap px-5 text-[15px] font-semibold"><Github size={16} />Log Game to GitHub DB</button>}
             <button type="button" className={tool} onClick={saveReplay}><Download size={16} />Download Replay JSON</button>
             <button type="button" className={tool} onClick={onOpenArchive}><LibraryBig size={16} />Open Study Archive</button>
           </div>

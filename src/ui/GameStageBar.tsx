@@ -37,6 +37,8 @@ export interface GameStageBarProps {
   readonly onSpeedChange: (speed: PlaybackSpeed) => void;
   readonly chronicleOpen: boolean;
   readonly onToggleChronicle: () => void;
+  /** A watcher has nothing to take back, so Undo is not offered at all. */
+  readonly watching?: boolean;
 }
 
 const tool = 'brass-btn flex h-[34px] items-center gap-1.5 whitespace-nowrap px-2.5 text-[14px] font-semibold narrow:px-2 narrow:text-[13.5px]';
@@ -70,13 +72,13 @@ export function GameStageBar(p: GameStageBarProps) {
           <div className="line-clamp-2 text-[15.5px] leading-[18px] text-[#dcc899] narrow:text-[14.5px] narrow:leading-[17px]">{p.hint}</div>
         </div>
         <div className="flex flex-none items-center gap-2 narrow:gap-1.5" role="group" aria-label="Table tools">
-          <div className="has-pop relative">
+          {!p.watching && <div className="has-pop relative">
             {/* aria-disabled, so the button can still be focused to say why it is locked. */}
             <button type="button" data-undo aria-disabled={!p.canUndo} aria-describedby={p.canUndo ? undefined : 'undo-why'} title={p.canUndo ? 'Take back the last action (Ctrl+Z)' : undefined} onClick={() => { if (p.canUndo) p.onUndo(); }} className={tool} style={p.canUndo ? undefined : { background: 'linear-gradient(180deg,#26231d,#191713)', color: '#8f8570', cursor: 'help' }}><Undo2 size={16} />Undo</button>
             {!p.canUndo && p.undoBlockedReason && (
               <div id="undo-why" role="tooltip" className={`popover parchment left-1/2 top-[42px] w-max max-w-[250px] -translate-x-1/2 rounded-[3px] px-3 py-2 text-left text-[14.5px] font-semibold leading-[18px] ${p.undoNudged && idle ? 'is-pinned' : ''}`} style={{ border: '2px solid #8d6d30', boxShadow: '0 10px 28px rgb(0 0 0 / .7)' }}>{p.undoBlockedReason}</div>
             )}
-          </div>
+          </div>}
           <button type="button" data-lens-toggle aria-pressed={p.lensOn} onClick={p.onToggleLens} title="Light every danger on the map (V, or hold Alt)" className={`${tool} ${p.lensOn ? 'is-on' : ''}`}><Eye size={16} />Threat Lens</button>
           <SpeedToggle speed={p.speed} onChange={p.onSpeedChange} />
           <button type="button" data-chronicle-toggle aria-pressed={p.chronicleOpen} onClick={p.onToggleChronicle} className={`${tool} ${p.chronicleOpen ? 'is-on' : ''}`}><ScrollText size={15} />Chronicle</button>

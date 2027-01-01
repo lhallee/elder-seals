@@ -22,6 +22,8 @@ export interface RelicModalProps {
   readonly onPickOnMap: () => void;
   readonly onPlay: (action: GameAction) => void;
   readonly onClose: () => void;
+  /** Shows the card to be read, with nothing offered. */
+  readonly readOnly?: boolean;
 }
 
 type Payload<R extends RelicId> = Extract<RelicPlayPayload, { relicId: R }>;
@@ -41,7 +43,7 @@ function clueKinds(hand: readonly HandCard[]): readonly ClueCard[] {
   return TOWN_IDS.flatMap((town) => hand.filter((c): c is ClueCard => c.kind === 'clue' && c.town === town).slice(0, 1));
 }
 
-export function RelicModal({ state, legal, actorId, card, initialTo = null, onPickOnMap, onPlay, onClose }: RelicModalProps) {
+export function RelicModal({ state, legal, actorId, card, initialTo = null, onPickOnMap, onPlay, onClose, readOnly = false }: RelicModalProps) {
   const { isPhone } = usePhoneLayout();
   const actor = state.investigators.find((i) => i.id === actorId)!;
   const active = state.investigators[state.activePlayerIndex]!;
@@ -177,7 +179,7 @@ export function RelicModal({ state, legal, actorId, card, initialTo = null, onPi
     <Dialog
       title={relic.name} width={860} onClose={onClose}
       note={<span className="italic text-[#55432f]">Held by {actor.displayName}, {INVESTIGATORS[actorId].name}</span>}
-      footer={(
+      footer={readOnly ? <button type="button" className="brass-btn h-11 px-7 text-[15.5px] font-semibold" onClick={onClose}>Close</button> : (
         <>
           <span className="mr-auto flex items-center gap-2 rounded-[3px] px-3 py-1.5 text-[15px] font-semibold phone:mr-0 phone:w-full phone:justify-center phone:text-[14px]" style={rolls ? { background: '#3a2558', color: '#f1e2ff' } : { background: '#1f5a47', color: '#dcffef' }}>{rolls ? <Dices size={17} /> : <ShieldCheck size={17} />}{rollText}</span>
           <button type="button" className="brass-btn h-11 px-5 text-[15.5px] font-semibold" onClick={onClose}>Keep It</button>
@@ -189,10 +191,13 @@ export function RelicModal({ state, legal, actorId, card, initialTo = null, onPi
         {/* A phone keeps the card small beside its rule, so the choices below stay in view. */}
         {isPhone ? <div className="flex gap-3"><RelicCardView relicId={card.relicId} scale="hand" /><div className="min-w-0 flex-1"><div className="flex justify-start"><RelicPills relicId={card.relicId} /></div><p className="mt-1.5 text-[15px] font-medium leading-[18px]">{relic.rulesText}</p></div></div> : <RelicCardView relicId={card.relicId} scale="full" />}
         <div className="min-w-0 flex-1">
+          {readOnly && <>{!isPhone && <p className="text-[18px] leading-[24px]">{relic.rulesText}</p>}{relic.clarification && <p className="mt-2.5 text-[15.5px] italic leading-[20px] text-[#55432f]">{relic.clarification}</p>}</>}
+          {!readOnly && <>
           {blocked && <p className="rounded-[3px] border-2 border-[#7a2c24]/60 bg-[#7a2c24]/10 p-3 text-[16px] font-medium leading-[21px] text-[#6a1f1a]">{blocked}</p>}
           {noTarget && <p className="text-[16.5px] leading-[22px]">There is nothing for this Relic to act on. The Insane Antiquarian Illusionist must still play one each turn, so it can be spent for no effect.</p>}
           {!blocked && !noTarget && (chooser ?? <>{!isPhone && <p className="text-[18px] leading-[24px]">{relic.rulesText}</p>}{relic.clarification && <p className="mt-2.5 text-[15.5px] italic leading-[20px] text-[#55432f]">{relic.clarification}</p>}</>)}
           {!blocked && problem && <p className="mt-2 text-[14.5px] font-medium text-[#8d1f31]">{problem}</p>}
+          </>}
         </div>
       </div>
     </Dialog>

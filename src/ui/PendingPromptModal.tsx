@@ -16,6 +16,8 @@ export interface PendingPromptProps {
   /** False when an online teammate holds this decision. */
   readonly isMine: boolean;
   readonly ownerName: string;
+  /** Set for a spectator, who can only look on while someone decides. */
+  readonly watching?: boolean;
   readonly onAct: (action: GameAction) => void;
   readonly onPlayRelic: (actorId: InvestigatorId, cardUid: string) => void;
   readonly onPeek: () => void;
@@ -55,11 +57,12 @@ export interface PromptChoice { readonly key: string; readonly label: string; re
 export interface PromptBrief { readonly art: ReactNode; readonly title: string; readonly text: string; readonly choices: readonly PromptChoice[] }
 
 /** A banner prompt as a phone tells it: a line for the stage, and its answers for the thumb row. */
-export function promptBrief({ state, prompt, legal, isMine, ownerName, onAct }: Pick<PendingPromptProps, 'state' | 'prompt' | 'legal' | 'isMine' | 'ownerName' | 'onAct'>): PromptBrief | null {
+export function promptBrief({ state, prompt, legal, isMine, ownerName, watching = false, onAct }: Pick<PendingPromptProps, 'state' | 'prompt' | 'legal' | 'isMine' | 'ownerName' | 'watching' | 'onAct'>): PromptBrief | null {
   const title = PROMPT_TITLE[prompt.kind];
   const find = (id: InvestigatorId) => state.investigators.find((i) => i.id === id)!;
   const relics = actionsOf(legal, 'play_relic').length > 0;
   const answer = (action: GameAction | undefined) => (action ? () => onAct(action) : null);
+  if (watching) return { art: <Hourglass size={34} className="text-[#f0a44c]" />, title: `${ownerName} is deciding...`, text: title, choices: [] };
   if (!isMine) return { art: <Hourglass size={34} className="text-[#f0a44c]" />, title, text: `Waiting for ${ownerName} to resolve it.${relics ? ' You may still play a Relic.' : ''}`, choices: [] };
   switch (prompt.kind) {
     case 'shoggoth_tie_break':
@@ -164,9 +167,10 @@ function FolioOrder({ cards, onAct, onPeek }: { cards: readonly PlayerCard[]; on
   );
 }
 
-export function PendingPromptModal({ state, prompt, legal, isMine, ownerName, onAct, onPlayRelic, onPeek }: PendingPromptProps) {
+export function PendingPromptModal({ state, prompt, legal, isMine, ownerName, watching = false, onAct, onPlayRelic, onPeek }: PendingPromptProps) {
   const find = (id: InvestigatorId) => state.investigators.find((i) => i.id === id)!;
   const playable = new Set(actionsOf(legal, 'play_relic').map((a) => a.cardUid));
+  if (watching) return <Banner art={<Hourglass size={52} className="text-[#f0a44c]" />} title={`${ownerName} is deciding...`} text={<><b className="font-semibold text-[#ffe0a8]">{PROMPT_TITLE[prompt.kind]}.</b> Play goes on once the choice is made.</>} />;
   if (!isMine) {
     return <Banner art={<Hourglass size={52} className="text-[#f0a44c]" />} title={PROMPT_TITLE[prompt.kind]} text={<>Waiting for {ownerName} to resolve...{playable.size > 0 && ' You may still play a Relic from your hand.'}</>} />;
   }

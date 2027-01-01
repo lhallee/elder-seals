@@ -38,13 +38,13 @@ const MARSH = [...scatter(29, 34, [560, 20, 930, 290])];
 const HOUSES = [...scatter(53, 24, [150, 420, 430, 600])];
 const SOUNDINGS = scatter(7, 46, [800, 320, 1120, 690]).concat(scatter(19, 16, [-120, 625, 120, 690]), scatter(23, 14, [430, 640, 800, 696]));
 
-function Lighthouse({ x, y, sweep }: { x: number; y: number; sweep: string }) {
+/** A lamp held on one bearing. Its glow is plain translucent gradient, so it costs no more than any other shape. */
+function Lighthouse({ x, y, bearing }: { x: number; y: number; bearing: number }) {
   return (
-    <g transform={`translate(${x} ${y})`} style={{ mixBlendMode: 'screen' }} pointerEvents="none">
-      <g className={sweep}>
-        <path d="M0 0L270 40 262 118Z" fill="url(#bd-beam)" opacity=".5" />
-        <path d="M0 0L-190-22-182-70Z" fill="url(#bd-beam-b)" opacity=".3" />
-      </g>
+    <g transform={`translate(${x} ${y}) rotate(${bearing})`} pointerEvents="none">
+      <path d="M0 0L282 30 268 134Z" fill="url(#bd-beam)" />
+      <path d="M0 0L270 54 262 104Z" fill="url(#bd-beam)" />
+      <path d="M0 0L-190-22-182-70Z" fill="url(#bd-beam-b)" />
     </g>
   );
 }
@@ -68,8 +68,9 @@ function CompassRose() {
 function Whirlpool() {
   return (
     <g transform="translate(1004 188)" pointerEvents="none">
-      <g className="a-spin-rev" fill="none" stroke="#a9d9d6" strokeWidth="1.300" opacity=".8">
+      <g fill="none" stroke="#a9d9d6" strokeWidth="1.300" opacity=".8">
         {[0, 60, 120, 180, 240, 300].map((a) => <path key={a} d="M0 0Q8-3 9-12T-3-26" transform={`rotate(${a})`} />)}
+        <path d="M0 0C5-5 12-2 11 6S-3 17-11 9-15-13-3-18 21-13 23 2 11 27-5 26" strokeWidth=".8" opacity=".7" />
         <circle r="28" strokeDasharray="14 7" opacity=".6" /><circle r="34" strokeDasharray="7 11" opacity=".4" />
       </g>
       <circle r="4.500" fill="#050b10" />
@@ -120,14 +121,19 @@ export const MaineNauticalBackdropSvg = memo(function MaineNauticalBackdropSvg()
       <defs>
         <radialGradient id="bd-sea" cx=".62" cy=".72" r=".75"><stop offset="0" stopColor="#2b5466" /><stop offset=".55" stopColor="#1b3a4b" /><stop offset="1" stopColor="#0f2330" /></radialGradient>
         <radialGradient id="bd-land" cx=".42" cy=".4" r=".75"><stop offset="0" stopColor="#dfcda3" /><stop offset=".55" stopColor="#cbb582" /><stop offset="1" stopColor="#a18a5a" /></radialGradient>
-        <linearGradient id="bd-beam" x1="0" x2="1"><stop offset="0" stopColor="#fff2b8" stopOpacity=".95" /><stop offset="1" stopColor="#fff2b8" stopOpacity="0" /></linearGradient>
-        <linearGradient id="bd-beam-b" x1="1" x2="0"><stop offset="0" stopColor="#fff2b8" stopOpacity=".9" /><stop offset="1" stopColor="#fff2b8" stopOpacity="0" /></linearGradient>
+        <linearGradient id="bd-beam" x1="0" x2="1"><stop offset="0" stopColor="#ffe9a6" stopOpacity=".24" /><stop offset=".55" stopColor="#ffe9a6" stopOpacity=".08" /><stop offset="1" stopColor="#ffe9a6" stopOpacity="0" /></linearGradient>
+        <linearGradient id="bd-beam-b" x1="1" x2="0"><stop offset="0" stopColor="#ffe9a6" stopOpacity=".2" /><stop offset=".55" stopColor="#ffe9a6" stopOpacity=".06" /><stop offset="1" stopColor="#ffe9a6" stopOpacity="0" /></linearGradient>
         {([['portland', '#c4622a'], ['bangor', '#23704c'], ['eastport', '#2b8a95'], ['bar_harbor', '#3f62ad']] as const).map(([id, c]) => (
           <radialGradient key={id} id={`bd-${id}`}><stop offset="0" stopColor={c} stopOpacity=".5" /><stop offset=".6" stopColor={c} stopOpacity=".28" /><stop offset="1" stopColor={c} stopOpacity="0" /></radialGradient>
         ))}
         <clipPath id="bd-landclip"><path d={LAND} /></clipPath>
         <pattern id="bd-waves" width="46" height="18" patternUnits="userSpaceOnUse"><path d="M3 6q4-4 8 0t8 0M26 14q4-4 8 0t8 0" fill="none" stroke="#9cc3cd" strokeWidth=".7" opacity=".28" /></pattern>
-        <filter id="bd-grain" x="0" y="0" width="1" height="1"><feTurbulence type="fractalNoise" baseFrequency=".7" numOctaves="2" seed="3" /><feColorMatrix values="0 0 0 0 .2  0 0 0 0 .13  0 0 0 0 .05  0 0 0 .5 -.14" /></filter>
+        {/* Rag-paper fleck: a few sepia ticks repeated, in place of generated noise. */}
+        <pattern id="bd-stipple" width="64" height="64" patternUnits="userSpaceOnUse" patternTransform="rotate(11)">
+          <path d="M5 9h.01M19 4h.01M33 15h.01M49 7h.01M60 21h.01M11 27h.01M26 33h.01M42 29h.01M55 40h.01M6 46h.01M20 53h.01M37 47h.01M47 58h.01M30 61h.01M61 55h.01" stroke="#3a2510" strokeWidth="1.3" strokeLinecap="round" opacity=".3" />
+          <path d="M14 15h.01M40 5h.01M57 12h.01M23 22h.01M50 25h.01M3 35h.01M34 39h.01M15 41h.01M46 50h.01M9 58h.01M27 46h.01" stroke="#fff4d6" strokeWidth="1.2" strokeLinecap="round" opacity=".34" />
+          <path d="M8 19l4 1.200M36 24l3.400-1.600M52 47l3.600 .8M17 62l3-1.400M44 37l-3 1.800" stroke="#4a3014" strokeWidth=".6" strokeLinecap="round" opacity=".3" />
+        </pattern>
         <g id="bd-tree"><path d="M0-9L3.600-3H2L5 2H-5L-2-3H-3.600Z" fill="#32553b" stroke="#1c2a1b" strokeWidth=".7" /><path d="M.5-7L2.500-3M1-2L4 1.500" stroke="#c9d6a8" strokeWidth=".6" /><path d="M0 2V5" stroke="#3a2715" strokeWidth="1.400" /></g>
         <g id="bd-rock" fill="none" stroke="#2f3b52" strokeWidth=".9"><path d="M-8 4L-5-3-1-1 2-6 7 4" fill="#8d99ae" fillOpacity=".55" /><path d="M-4-2L-3 3M2.500-5L4 3M0-1L1 3" /></g>
         <g id="bd-marsh" fill="none" stroke="#1f5557" strokeWidth="1"><path d="M-6 2H6M-3 2Q-4-3-6-5M0 2V-6M3 2Q4-3 6-4" /></g>
@@ -141,7 +147,7 @@ export const MaineNauticalBackdropSvg = memo(function MaineNauticalBackdropSvg()
       </g>
       {/* Bathymetric rings: paired strokes leave a hairline at each depth. */}
       <g fill="none" strokeLinejoin="round">
-        {([[124, '#234757'], [96, '#28505f'], [70, '#2f5c69'], [46, '#386a74'], [26, '#477d82']] as const).map(([w, c]) => (
+        {([[114, '#25495a'], [66, '#2f5c69'], [28, '#457b81']] as const).map(([w, c]) => (
           <g key={w}><path d={LAND} stroke="#a8ccd0" strokeOpacity=".5" strokeWidth={w} /><path d={LAND} stroke={c} strokeWidth={w - 1.500} />{ISLANDS.map((d) => <g key={d}><path d={d} stroke="#a8ccd0" strokeOpacity=".4" strokeWidth={w * 0.32} /><path d={d} stroke={c} strokeWidth={w * 0.32 - 1.200} /></g>)}</g>
         ))}
       </g>
@@ -159,7 +165,7 @@ export const MaineNauticalBackdropSvg = memo(function MaineNauticalBackdropSvg()
         <path d="M-420 372Q-60 352 60 356T300 344 454 372M572-80Q532 40 540 140T556 318 500 372M548 318Q640 336 758 316" fill="none" stroke="#5c3c1e" strokeWidth="1.300" strokeDasharray="8 3 1.500 3" opacity=".6" />
         <path d={RIVER} fill="none" stroke="#2b1d10" strokeWidth="9" /><path d={RIVER} fill="none" stroke="#3f7480" strokeWidth="6.500" /><path d={RIVER} fill="none" stroke="#a8ccd0" strokeWidth="1" strokeDasharray="9 7" />
         <path d="M150 340Q170 332 176 344T206 352M62 214q12-9 26 0t-6 12-20-12z" fill="#3f7480" fillOpacity=".55" stroke="#2b1d10" strokeWidth=".9" />
-        <rect x="-420" y="-80" width="1840" height="860" filter="url(#bd-grain)" opacity=".55" />
+        <rect x="-420" y="-80" width="1840" height="860" fill="url(#bd-stipple)" />
       </g>
       <g>
         {TREES.map((m, i) => <use key={i} href="#bd-tree" transform={`translate(${m.x} ${m.y}) scale(${m.s * 1.100})`} />)}
@@ -175,9 +181,9 @@ export const MaineNauticalBackdropSvg = memo(function MaineNauticalBackdropSvg()
       <CompassRose />
       <Cartouche />
       <Legend />
-      <Lighthouse x={light.x} y={light.y} sweep="a-sweep" />
-      <Lighthouse x={bass.x} y={bass.y} sweep="a-sweep-b" />
-      <g className="a-fog" pointerEvents="none" opacity=".5">
+      <Lighthouse x={light.x} y={light.y} bearing={2} />
+      <Lighthouse x={bass.x} y={bass.y} bearing={-6} />
+      <g pointerEvents="none" opacity=".6">
         {([[960, 350, 190, 34], [1040, 480, 220, 40], [840, 690, 260, 30], [80, 690, 200, 26], [560, 700, 180, 22]] as const).map(([x, y, rx, ry]) => (
           <ellipse key={x} cx={x} cy={y} rx={rx} ry={ry} fill="url(#bd-fog)" />
         ))}

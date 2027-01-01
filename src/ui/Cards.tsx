@@ -118,7 +118,7 @@ export function DreadRisingCardView({ activeStep, ...base }: CardBaseProps & { a
       <span className="flex h-full flex-col items-center px-2 pb-2 pt-2.5 text-center">
         <span className={`font-display font-bold leading-none tracking-[.04em] ${hand ? 'text-[13px]' : 'text-[19px]'}`}>Dread Rising</span>
         <svg viewBox="-34 -30 68 60" className={hand ? 'mt-1 w-[72px]' : 'my-1 w-[88px]'} aria-hidden>
-          {Array.from({ length: 9 }, (_, i) => <g key={i} transform={`rotate(${i * 40}) scale(.92)`}><path className={i % 2 ? 'a-writhe-a' : 'a-writhe-b'} d="M0-9Q8-17 0-24T5-31" fill="none" stroke="#ffb79a" strokeWidth="2.500" strokeLinecap="round" /></g>)}
+          {Array.from({ length: 9 }, (_, i) => <g key={i} transform={`rotate(${i * 40}) scale(.92)`}><path d="M0-9Q8-17 0-24T5-31" fill="none" stroke="#ffb79a" strokeWidth="2.500" strokeLinecap="round" /></g>)}
           <path d="M-22 0Q0-19 22 0 0 19-22 0z" fill="#17040a" stroke="#ffe3b2" strokeWidth="2" /><circle r="8.500" fill="#ffb547" /><ellipse rx="2.400" ry="7.500" fill="#17040a" />
         </svg>
         {!hand && (

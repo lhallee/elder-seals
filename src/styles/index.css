@@ -41,9 +41,14 @@
   --ward-hot: #54c8a0;
   --seaglass: #4f9d7a;
   --amber: #d6a346;
-  --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='240'%3E%3Cfilter id='g' x='0' y='0' width='1' height='1'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.75 .9' numOctaves='3' seed='4' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .22 0 0 0 0 .15 0 0 0 0 .08 0 0 0 .34 -.07'/%3E%3C/filter%3E%3Crect width='240' height='240' filter='url(%23g)'/%3E%3C/svg%3E");
-  --blotch: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='420' height='420'%3E%3Cfilter id='b' x='0' y='0' width='1' height='1'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.012 .017' numOctaves='4' seed='11' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .42 0 0 0 0 .27 0 0 0 0 .1 0 0 0 .8 -.34'/%3E%3C/filter%3E%3Crect width='420' height='420' filter='url(%23b)'/%3E%3C/svg%3E");
-  --wood: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='900' height='300'%3E%3Cfilter id='w' x='0' y='0' width='1' height='1'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.004 .11' numOctaves='4' seed='7' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .02 0 0 0 0 .01 0 0 0 0 0 0 0 0 1.5 -.5'/%3E%3C/filter%3E%3Crect width='900' height='300' filter='url(%23w)'/%3E%3C/svg%3E");
+  /* Paper fleck, foxing and oak grain, all drawn once as plain strokes and gradients. Nothing here is generated noise. */
+  --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='128' height='128'%3E%3Cg fill='none' stroke='%23452c10' stroke-linecap='round'%3E%3Cpath stroke-opacity='.17' stroke-width='1' d='M98 107h.01M87 86h.01M39 103h.01M50 36h.01M52 24h.01M123 3h.01M120 3h.01M53 7h.01M54 57h.01M63 38h.01M69 93h.01M70 110h.01M109 69h.01M47 10h.01M89 41h.01M46 31h.01M13 75h.01M110 122h.01M60 60h.01M123 96h.01M107 68h.01M42 36h.01M52 57h.01M92 86h.01M126 93h.01M37 35h.01M45 1h.01M13 55h.01M127 93h.01M99 66h.01M94 87h.01M122 13h.01M4 79h.01M114 88h.01M74 112h.01M3 48h.01M15 102h.01M98 125h.01M79 54h.01M71 53h.01M118 13h.01M46 122h.01M82 88h.01M68 87h.01M66 69h.01M92 30h.01M10 83h.01M101 48h.01M14 29h.01M118 48h.01M88 94h.01M116 35h.01M117 10h.01M95 88h.01M108 77h.01M92 100h.01M115 2h.01M1 31h.01M114 126h.01M38 62h.01M86 41h.01M112 55h.01M122 63h.01M54 2h.01'/%3E%3Cpath stroke-opacity='.1' stroke-width='1.8' d='M104 33h.01M115 70h.01M109 10h.01M59 69h.01M82 95h.01M81 68h.01M110 9h.01M74 51h.01M100 117h.01M41 14h.01M16 59h.01M101 121h.01M85 6h.01M96 54h.01M18 57h.01M16 9h.01M38 11h.01M89 17h.01M112 36h.01M49 62h.01M93 16h.01M105 1h.01M85 14h.01M46 18h.01M100 105h.01M52 74h.01M91 31h.01M6 21h.01M85 111h.01M63 43h.01'/%3E%3Cpath stroke-opacity='.15' stroke-width='.6' d='M71 102l3 -2M94 116l6 1M47 75l5 2M78 100l4 1M21 112l3 -2M77 124l6 -2M99 114l5 2M23 80l3 -2M16 39l3 -2M98 70l3 -2M30 19l3 -2M64 96l4 -1M86 50l4 1'/%3E%3C/g%3E%3C/svg%3E");
+  --blotch:
+    radial-gradient(36% 44% at 13% 17%, rgb(122 78 28 / .15), transparent 72%),
+    radial-gradient(48% 38% at 89% 76%, rgb(122 78 28 / .18), transparent 70%),
+    radial-gradient(26% 30% at 67% 10%, rgb(122 78 28 / .1), transparent 75%),
+    radial-gradient(32% 24% at 31% 94%, rgb(122 78 28 / .12), transparent 72%);
+  --wood: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='640' height='192'%3E%3Cg fill='none' stroke='%23080401'%3E%3Cpath stroke-opacity='.2' stroke-width='.7' d='M0 114Q160 119 320 114T640 114M0 187Q160 195 320 187T640 187'/%3E%3Cpath stroke-opacity='.2' stroke-width='1.1' d='M0 124Q160 119 320 124T640 124'/%3E%3Cpath stroke-opacity='.2' stroke-width='1.8' d='M0 3Q160 11 320 3T640 3M0 23Q160 26 320 23T640 23M0 72Q160 67 320 72T640 72M0 133Q160 126 320 133T640 133'/%3E%3Cpath stroke-opacity='.3' stroke-width='1.8' d='M0 87Q160 90 320 87T640 87M0 104Q160 97 320 104T640 104'/%3E%3Cpath stroke-opacity='.3' stroke-width='2.6' d='M0 29Q160 26 320 29T640 29M0 63Q160 71 320 63T640 63M0 172Q160 177 320 172T640 172'/%3E%3Cpath stroke-opacity='.42' stroke-width='.7' d='M0 13Q160 18 320 13T640 13M0 43Q160 36 320 43T640 43M0 53Q160 61 320 53T640 53M0 143Q160 148 320 143T640 143'/%3E%3Cpath stroke-opacity='.42' stroke-width='1.1' d='M0 156Q160 164 320 156T640 156M0 163Q160 160 320 163T640 163'/%3E%3Cpath stroke-opacity='.42' stroke-width='1.8' d='M0 38Q160 46 320 38T640 38M0 78Q160 86 320 78T640 78M0 93Q160 98 320 93T640 93M0 98Q160 103 320 98T640 98'/%3E%3Cpath stroke-opacity='.42' stroke-width='2.6' d='M0 149Q160 144 320 149T640 149M0 182Q160 187 320 182T640 182'/%3E%3Cpath stroke-opacity='.3' stroke-width='1' d='M404 70q14-9 30 0-14 9-30 0zM410 70q9-4 18 0-9 4-18 0z'/%3E%3C/g%3E%3C/svg%3E");
 }
 
 @layer base {
@@ -116,12 +121,10 @@ button:disabled { cursor: not-allowed; }
   background: linear-gradient(180deg, #f6e4b0, #b89347 40%, #5d4619);
   box-shadow: 0 1px 3px rgb(0 0 0 / .7);
 }
+/* Struck brass: a lit upper edge, a worn lower one, and the shadow it throws. */
 .brass-text {
-  background: linear-gradient(180deg, #fbeec5 5%, #dcb964 48%, #9b7731 100%);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-  filter: drop-shadow(0 1px 1px rgb(0 0 0 / .8));
+  color: #e2c070;
+  text-shadow: 0 -1px 0 rgb(255 244 208 / .5), 0 1px 0 #7d5e22, 0 2px 3px rgb(0 0 0 / .85);
 }
 .brass-btn {
   position: relative;
@@ -142,7 +145,7 @@ button:disabled { cursor: not-allowed; }
 }
 .gilt-btn { border-width: 1px; border-style: solid; border-radius: 3px; transition: filter .15s, transform .15s; }
 .gilt-btn:not(:disabled):hover { filter: brightness(1.1); transform: translateY(-1px); }
-.gilt-btn:disabled { filter: saturate(.55) brightness(.82); color: #3b2c10; }
+.gilt-btn:disabled { background: linear-gradient(180deg, #c3b78f, #a08d5f 45%, #77663c); color: #3b2c10; }
 .field {
   width: 100%;
   border: 1px solid rgb(80 55 25 / .7);
@@ -174,48 +177,32 @@ button:disabled { cursor: not-allowed; }
 
 /* ------------------------------ Animations ----------------------------- */
 @keyframes spin { to { transform: rotate(360deg); } }
-@keyframes spin-rev { to { transform: rotate(-360deg); } }
 @keyframes breathe { 0%, 100% { transform: scale(1, 1); } 50% { transform: scale(1.05, .95); } }
-@keyframes writhe-a { 0%, 100% { transform: rotate(-5deg) scaleY(1); } 50% { transform: rotate(7deg) scaleY(1.08); } }
-@keyframes writhe-b { 0%, 100% { transform: rotate(6deg) scaleY(1.06); } 50% { transform: rotate(-6deg) scaleY(.98); } }
-@keyframes flicker { 0%, 100% { opacity: 1; } 18% { opacity: .62; } 31% { opacity: .95; } 47% { opacity: .55; } 63% { opacity: 1; } 82% { opacity: .74; } }
 @keyframes pulse-ring { 0%, 100% { opacity: .95; transform: scale(1); } 50% { opacity: .35; transform: scale(1.13); } }
 @keyframes glow { 0%, 100% { opacity: .5; } 50% { opacity: 1; } }
-@keyframes sweep { 0%, 100% { transform: rotate(-16deg); } 50% { transform: rotate(26deg); } }
-@keyframes sweep-b { 0%, 100% { transform: rotate(18deg); } 50% { transform: rotate(-22deg); } }
 @keyframes tumble { 0% { transform: rotate(0) scale(.86); } 35% { transform: rotate(210deg) scale(1.12); } 70% { transform: rotate(520deg) scale(.95); } 100% { transform: rotate(720deg) scale(1); } }
-@keyframes fog { 0% { transform: translateX(-9%); } 50% { transform: translateX(7%); } 100% { transform: translateX(-9%); } }
-@keyframes dash { to { stroke-dashoffset: -48; } }
 @keyframes rise { from { opacity: 0; transform: translateY(-14px); } to { opacity: 1; transform: none; } }
 @keyframes shudder { 0%, 100% { transform: translateX(0); } 20% { transform: translateX(-7px); } 45% { transform: translateX(6px); } 70% { transform: translateX(-3px); } }
-@keyframes beckon { 0%, 100% { box-shadow: inset 0 1px 0 rgb(255 250 222 / .85), inset 0 -2px 3px rgb(70 45 8 / .5), 0 0 0 0 rgb(255 214 110 / .0); } 50% { box-shadow: inset 0 1px 0 rgb(255 250 222 / .85), inset 0 -2px 3px rgb(70 45 8 / .5), 0 0 20px 3px rgb(255 214 110 / .55); } }
+@keyframes glow-in { 0%, 100% { opacity: 0; } 50% { opacity: 1; } }
 @keyframes stage-in { from { opacity: 0; } to { opacity: 1; } }
-@keyframes flash { 0%, 100% { opacity: .3; transform: scale(1); } 50% { opacity: .85; transform: scale(1.05); } }
+@keyframes flash { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: .35; transform: scale(1.07); } }
 @keyframes ping { 0% { opacity: 0; transform: scale(.7); } 12% { opacity: 1; } 60% { opacity: .85; } 100% { opacity: 0; transform: scale(2.6); } }
 @keyframes ping-name { 0% { opacity: 0; } 8%, 82% { opacity: 1; } 100% { opacity: 0; } }
-@keyframes blink { 0%, 92%, 100% { transform: scaleY(1); } 96% { transform: scaleY(.08); } }
 
-.a-spin { animation: spin 26s linear infinite; }
+/* Every endless motion moves by transform or opacity alone, and each one marks something in play. */
+.a-spin { animation: spin 40s linear infinite; }
 .a-spin-fast { animation: spin 11s linear infinite; }
-.a-spin-rev { animation: spin-rev 18s linear infinite; }
 .a-spin-vault { animation: spin 120s linear infinite; }
-.a-spin-vault-rev { animation: spin-rev 84s linear infinite; }
-.a-breathe { animation: breathe 3.6s ease-in-out infinite; }
-.a-writhe-a { animation: writhe-a 2.9s ease-in-out infinite; }
-.a-writhe-b { animation: writhe-b 3.4s ease-in-out infinite; }
-.a-flicker { animation: flicker 2.3s linear infinite; }
+.a-breathe { animation: breathe 4.6s ease-in-out infinite; }
 .a-pulse { animation: pulse-ring 1.5s ease-in-out infinite; }
 .a-glow { animation: glow 2.2s ease-in-out infinite; }
-.a-sweep { animation: sweep 22s ease-in-out infinite; }
-.a-sweep-b { animation: sweep-b 26s ease-in-out infinite; }
 .a-tumble { animation: tumble 1.1s cubic-bezier(.3,.7,.3,1) both; }
 .a-tumble-loop { animation: tumble .8s linear infinite; }
-.a-fog { animation: fog 38s ease-in-out infinite; }
-.a-dash { animation: dash 1.5s linear infinite; }
 .a-rise { animation: rise .4s cubic-bezier(.2,.8,.3,1) both; }
 .a-shudder { animation: shudder .42s ease-out; }
-.a-beckon { animation: beckon 2.4s ease-in-out infinite; }
-.a-blink { animation: blink 5s linear infinite; }
+/* The glow is painted once, on a layer of its own, and only its opacity rises and falls. */
+.a-beckon { position: relative; }
+.a-beckon::after { content: ''; position: absolute; inset: -1px; border-radius: inherit; pointer-events: none; box-shadow: 0 0 20px 4px rgb(255 214 110 / .6); animation: glow-in 2.4s ease-in-out infinite; }
 .a-stage { animation: stage-in .26s ease-out both; }
 .a-flash { animation: flash 2.8s ease-in-out infinite; }
 .a-ping { animation: ping 1s ease-out 3 both; }
@@ -232,15 +219,22 @@ button:disabled { cursor: not-allowed; }
 @keyframes sheet-up { from { transform: translateY(100%); } to { transform: none; } }
 .a-sheet { animation: sheet-up .26s cubic-bezier(.2,.8,.25,1); }
 
-/* The touch chart is two layers moved in step: an engraved sheet beneath, and all that answers a finger above. */
-.touch-chart { touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; cursor: grab; }
+/* The chart is two pictures, one over the other: the engraved sheet, which is painted once, and all that is in play.
+   On a phone both ride one stage, and a finger moves that stage alone. */
+.chart-paper { pointer-events: none; transform: translateZ(0); }
+.chart-stage { transform-origin: 0 0; }
+.touch-surface { touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; cursor: grab; }
 .touch-chart .map-label { transform: scale(var(--label, 1)); }
 .touch-chart .map-hit { transform: scale(var(--hit, 44)); }
 .touch-chart[data-far] [data-label]:not([data-keep]) { display: none; }
 .touch-chart[data-far] .map-town { transform: scale(1.85); }
 .touch-chart[data-far] .map-region { display: none; }
-.chart-paper { transform-origin: 0 0; pointer-events: none; }
-.chart-paper :is(.a-fog, .a-sweep, .a-sweep-b, .a-spin-rev) { animation: none; }
+
+/* Under a finger the chart rests between taps and events. A new turn or a new danger pulses, then holds steady at full strength. */
+@media (pointer: coarse) {
+  .a-spin-vault, .touch-chart :is(.a-spin, .a-breathe, .a-glow) { animation: none; }
+  .touch-chart :is(.a-pulse, .a-flash) { animation-iteration-count: 5; }
+}
 
 @media (max-width: 899px), (max-height: 500px) {
   body { user-select: none; -webkit-user-select: none; }

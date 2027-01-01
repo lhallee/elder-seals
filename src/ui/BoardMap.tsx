@@ -1,5 +1,5 @@
 import { Crosshair, Megaphone, Minus, Plus, X } from 'lucide-react';
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react';
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import {
   BusStopBadgeSvg, CultistTokenSvg, GateSigilSvg, InvestigatorPawnSvg, LOCATION_GLYPH, MaineNauticalBackdropSvg,
   SanctuaryBadgeSvg, ShoggothMoveIconSvg, ShoggothTokenSvg, StartStationBadgeSvg, TOWN_SECONDARY, TownEmblemSvg, type GateSigilStatus,
@@ -137,7 +137,12 @@ function SeaChevron({ edge, t }: { edge: BoardEdge; t: number }) {
   return <path d="M-6-6L4 0-6 6-3 0Z" fill="#d9b563" stroke="#0a1922" strokeWidth="1" transform={`translate(${p.x} ${p.y}) rotate(${angle})`} />;
 }
 
-function Medallion({ id, gate }: { id: LocationId; gate: GateState | undefined }) {
+/** All 31 roads, rails and sea lanes. Nothing in play ever changes them, so they are drawn once and left alone. */
+const StaticEdges = memo(function StaticEdges() {
+  return <g pointerEvents="none">{BOARD_EDGES.map((edge, i) => <EdgeInk key={`${edge.from}-${edge.to}`} edge={edge} index={i} />)}</g>;
+});
+
+const Medallion = memo(function Medallion({ id, gate }: { id: LocationId; gate: GateState | undefined }) {
   const loc = LOCATIONS[id];
   const town = TOWNS[loc.town];
   const r = nodeRadius(id);
@@ -160,9 +165,9 @@ function Medallion({ id, gate }: { id: LocationId; gate: GateState | undefined }
       {loc.isStart && <StartStationBadgeSvg cx={x - r * 0.74} cy={y + r * 0.74} size={17} />}
     </g>
   );
-}
+});
 
-function LabelPill({ id, hot, keep = false }: { id: LocationId; hot: boolean; keep?: boolean }) {
+const LabelPill = memo(function LabelPill({ id, hot, keep = false }: { id: LocationId; hot: boolean; keep?: boolean }) {
   const loc = LOCATIONS[id];
   const [dx, dy] = NODE_LAYOUT[id].label;
   const w = labelWidth(loc.name);
@@ -175,20 +180,20 @@ function LabelPill({ id, hot, keep = false }: { id: LocationId; hot: boolean; ke
       <text y="3.300" textAnchor="middle" fontSize="12.400" fontWeight="600" fill="#1c130b" fontFamily="var(--font-body)">{loc.name}</text>
     </g></g>
   );
-}
+});
 
-function TownTitle({ id, warded }: { id: TownId; warded: boolean }) {
+const TownTitle = memo(function TownTitle({ id, warded }: { id: TownId; warded: boolean }) {
   const t = TOWNS[id];
   const [ox, oy] = TOWN_TITLE_OFFSET[id];
   return (
     <g transform={`translate(${t.labelPosition.x + ox} ${t.labelPosition.y + oy})`} data-town={id}><g className="map-town">
-      {warded && <ellipse rx="86" ry="22" cy="-3" fill="url(#es-halo-ward)" className="a-glow" />}
+      {warded && <ellipse rx="86" ry="22" cy="-3" fill="url(#es-halo-ward)" opacity=".8" />}
       <TownEmblemSvg town={id} cx={-t.name.length * 6.6 - 19} cy={0} size={27} />
       <text textAnchor="middle" x="4" fontSize="16.5" fontWeight="700" letterSpacing="1.8" fill="#1f140a" stroke="#eadab4" strokeWidth="3.200" paintOrder="stroke" fontFamily="var(--font-display)">{t.name.toUpperCase()}</text>
       <text className="map-region" textAnchor="middle" x="4" y="11.500" fontSize="10" fontWeight="600" fontStyle="italic" fill="#3e2412" stroke="#eadab4" strokeWidth="2.400" paintOrder="stroke" fontFamily="var(--font-body)">{t.region}</text>
     </g></g>
   );
-}
+});
 
 const CRIMSON = '#9c1530';
 
@@ -220,13 +225,6 @@ function Inspector({ id, props, route, box, brief }: { id: LocationId; props: Bo
   const x = (box.w - VIEW.width * scale) / 2 + loc.coords.x * scale;
   const y = (box.h - VIEW.height * scale) / 2 + (loc.coords.y - VIEW.y) * scale;
   const gap = 56 * scale + 6;
-  // Settled before paint: the card centres on its node, then slides clear of the board's edges.
-  useLayoutEffect(() => {
-    const el = card.current;
-    if (el) el.style.top = `${Math.max(6, Math.min(box.h - el.offsetHeight - 8, y - el.offsetHeight / 2))}px`;
-  });
-  // While aiming, only a place that calls for a roll has anything to add.
-  if (brief && (risk === 'none' || risk === 'immune')) return null;
   const covered = props.coveredLeft ?? 0;
   const side = x > (box.w + covered) / 2 ? { right: box.w - x + gap } : { left: Math.max(covered + 8, x + gap) };
   const facts = [
@@ -239,6 +237,17 @@ function Inspector({ id, props, route, box, brief }: { id: LocationId; props: Bo
   const exposed = route && !(props.immune ?? false) ? props.pawns.filter((p) => route.next.includes(p.locationId)) : [];
   const journey = mover && journeyNote(id, mover);
   const wave = props.lens?.hot.get(id);
+  // Settled before paint: the card centres on its node, then slides clear of the board's edges. Reading its
+  // height forces a layout, so that waits for something that can change the height.
+  const words = [cultists, shoggoths, risk, journey, wave, route?.distance, route?.onGate, exposed.map((e) => e.id).join(), here.map((h) => h.id).join(), facts.length].join('|');
+  useLayoutEffect(() => {
+    const el = card.current;
+    if (!el) return;
+    const tall = el.offsetHeight;
+    el.style.top = `${Math.max(6, Math.min(box.h - tall - 8, y - tall / 2))}px`;
+  }, [id, brief, box.h, y, words]);
+  // While aiming, only a place that calls for a roll has anything to add.
+  if (brief && (risk === 'none' || risk === 'immune')) return null;
   const warning = risk === 'insanity' ? <div data-entry-risk={risk} className="font-bold" style={{ color: '#8a1060' }}>Sanity roll on entry. Insanity risk!</div>
     : risk === 'roll' ? <div data-entry-risk={risk} className="font-semibold" style={{ color: '#5b2a8c' }}>Sanity roll on entry</div>
       : risk === 'immune' ? <div data-entry-risk={risk}>No Sanity roll while the Strongbox holds</div> : null;
@@ -337,22 +346,46 @@ function roadArrow({ from, to }: RouteStep): { readonly x: number; readonly y: n
 }
 
 /** Roads a Shoggoth may take, the next move in crimson and the rest in violet. */
-function ShoggothPaths({ steps }: { steps: readonly RouteStep[] }) {
+function ShoggothPaths({ steps, live }: { steps: readonly RouteStep[]; /** Roads from the place now under the pointer, whose next step pulses. */ live: number }) {
   return (
     <g fill="none" pointerEvents="none" strokeLinecap="round" data-shoggoth-path>
-      {[...steps].sort((a, b) => b.depth - a.depth).map((s) => {
+      {steps.map((s, i) => ({ s, hunted: i < live })).sort((a, b) => b.s.depth - a.s.depth).map(({ s, hunted }) => {
         const d = routePath([s.from, s.to]);
         const now = s.depth === 0;
         const ink = now ? '#ff4f7d' : '#c79bff';
         const arrow = roadArrow(s);
         return (
           <g key={`${s.from}-${s.to}`} data-step={`${s.from}|${s.to}`}>
-            <path d={d} stroke={now ? '#a3123f' : '#4b1f86'} strokeWidth={now ? 15 : 11} opacity=".5" className="a-glow" /><path d={d} stroke="#1d0716" strokeWidth={now ? 8 : 6.5} opacity=".8" />
-            <path d={d} stroke={ink} strokeWidth={now ? 4.4 : 3.2} strokeDasharray="10 6" className="a-dash" />
+            <path d={d} stroke={now ? '#a3123f' : '#4b1f86'} strokeWidth={now ? 15 : 11} opacity=".5" className={now && hunted ? 'a-glow' : undefined} /><path d={d} stroke="#1d0716" strokeWidth={now ? 8 : 6.5} opacity=".8" />
+            <path d={d} stroke={ink} strokeWidth={now ? 4.4 : 3.2} strokeDasharray="10 6" />
             <path d="M-8-8L9 0-8 8-4 0Z" fill={ink} stroke="#1d0716" strokeWidth="1.6" transform={`translate(${arrow.x} ${arrow.y}) rotate(${arrow.angle})`} />
           </g>
         );
       })}
+    </g>
+  );
+}
+
+/** A watcher's ping. No investigator stands behind it, so it spreads in tarnished brass under an open eye. */
+function WatcherRipple({ ping }: { ping: BoardPing }) {
+  const { x, y } = LOCATIONS[ping.locationId].coords;
+  const r = nodeRadius(ping.locationId);
+  const name = `${ping.senderName} (Spectator)`;
+  const w = name.length * 6.7 + 48;
+  return (
+    <g transform={`translate(${x} ${y})`} pointerEvents="none" data-ping={ping.locationId} data-ping-spectator>
+      {[0, 0.28, 0.56].map((delay, i) => (
+        <g key={delay} className="a-ping" style={{ animationDelay: `${delay}s` }} fill="none">
+          <circle r={r + 6} stroke="#1d1608" strokeWidth="7" opacity=".55" />
+          <circle r={r + 6} stroke={i === 1 ? '#a9c9ae' : '#cdae62'} strokeWidth={i === 1 ? 2.6 : 4.6} strokeDasharray={i === 1 ? undefined : '13 5'} />
+          {i === 0 && Array.from({ length: 8 }, (_, k) => <path key={k} d={k % 2 ? `M0 ${-r - 11}V${-r - 4}` : `M0 ${-r - 17}L3.600 ${-r - 7} 0 ${-r - 3}-3.600 ${-r - 7}Z`} fill={k % 2 ? 'none' : '#e0c680'} stroke={k % 2 ? '#a9c9ae' : '#2b230f'} strokeWidth={k % 2 ? 1.6 : 0.8} transform={`rotate(${k * 45})`} />)}
+        </g>
+      ))}
+      <g className="a-ping-name"><g transform={`translate(0 ${-r - 27})`}><g className="map-label">
+        <rect x={-w / 2} y="-11.500" width={w} height="23" rx="11.500" fill="#1b1910" stroke="#b39b5e" strokeWidth="2" />
+        <g transform={`translate(${-w / 2 + 15} 0)`}><circle r="8.500" fill="#4c4226" stroke="#cdb777" strokeWidth="1.200" /><path d="M-6 0Q0-5.600 6 0 0 5.600-6 0z" fill="#efe3bd" stroke="#1b1910" strokeWidth=".8" /><circle r="2.100" fill="#2f4a3c" /></g>
+        <text x="11" y="4.400" textAnchor="middle" fontSize="13" fontWeight="700" fill="#e9dcb2" fontFamily="var(--font-body)">{name}</text>
+      </g></g></g>
     </g>
   );
 }
@@ -409,19 +442,24 @@ function TravelLines({ from, to, mode, via, hovered }: { from: LocationId; to: r
         if (mode === 'gate') {
           return (
             <g key={id} opacity={strength}>
-              <path d={d} stroke="#7a2fe0" strokeWidth="20" opacity=".34" className="a-glow" /><path d={d} stroke="#2a0f52" strokeWidth="8.500" opacity=".8" />
-              <path d={d} stroke="#c58bff" strokeWidth="5" /><path d={d} stroke="#ffe9ad" strokeWidth="2" strokeDasharray="14 7 3 7" className="a-dash" />
-              {[0, 0.5].map((t) => <path key={t} d="M0-7L5 0 0 7-5 0Z" fill="#ffe9ad" stroke="#4b1f86" strokeWidth="1.300"><animateMotion dur="2.800s" begin={`${-t * 2.8}s`} repeatCount="indefinite" path={d} /></path>)}
+              <path d={d} stroke="#7a2fe0" strokeWidth="20" opacity=".34" className={id === hovered ? 'a-glow' : undefined} /><path d={d} stroke="#2a0f52" strokeWidth="8.500" opacity=".8" />
+              <path d={d} stroke="#c58bff" strokeWidth="5" /><path d={d} stroke="#ffe9ad" strokeWidth="2" strokeDasharray="14 7 3 7" />
+              {/* Lit pips set along the ley line, each on the curve itself. */}
+              {[0.3, 0.5, 0.7].map((t) => {
+                const [cx, cy] = [(a.x + b.x) / 2 + (b.y - a.y) * 0.1, (a.y + b.y) / 2 - (b.x - a.x) * 0.1];
+                const along = (p: number, q: number, r: number) => (1 - t) ** 2 * p + 2 * t * (1 - t) * q + t ** 2 * r;
+                return <g key={t} transform={`translate(${along(a.x, cx, b.x)} ${along(a.y, cy, b.y)})`}><circle r="11" fill="url(#es-halo-plan)" /><path d="M0-7.500L5.500 0 0 7.500-5.500 0Z" fill="#ffe9ad" stroke="#4b1f86" strokeWidth="1.300" /></g>;
+              })}
             </g>
           );
         }
         const bus = mode === 'bus';
         return (
           <g key={id} opacity={strength}>
-            {bus && !crowded && <path d={d} stroke="#ffb02e" strokeWidth="13" opacity=".3" className="a-glow" />}
-            {bus && id === hovered && <path d={d} stroke="#ffb02e" strokeWidth="15" opacity=".45" />}
+            {bus && !crowded && id !== hovered && <path d={d} stroke="#ffb02e" strokeWidth="13" opacity=".22" />}
+            {id === hovered && <path d={d} stroke={MODE_INK[mode]} strokeWidth="15" opacity=".45" className="a-glow" />}
             <path d={d} stroke={mode === 'target' ? '#0b3b30' : '#3f2705'} strokeWidth={bus ? (crowded ? 4.6 : 6) : 8} opacity=".62" />
-            <path d={d} stroke={MODE_INK[mode]} strokeWidth={bus ? (crowded ? 2.6 : 3.2) : 3.600} strokeDasharray="10 7" className="a-dash" />
+            <path d={d} stroke={MODE_INK[mode]} strokeWidth={bus ? (crowded ? 2.6 : 3.2) : 3.600} strokeDasharray="10 7" />
           </g>
         );
       })}
@@ -431,8 +469,19 @@ function TravelLines({ from, to, mode, via, hovered }: { from: LocationId; to: r
 
 const MODE_INK: Readonly<Record<TravelMode, string>> = { walk: '#ffe08a', bus: '#ffcf62', gate: '#d98bff', target: '#7fffd0' };
 
-export function BoardMap(props: BoardMapProps) {
-  const { locations, gates, pawns, activeInvestigatorId, reachable = [], travelMode = null, travelFrom = null, travelVia = {}, spotlight = null, focusLocation = null, onLocationClick, lens = null, pings = [], onPing, touch = null } = props;
+const NOWHERE: readonly LocationId[] = [];
+const DIRECT: NonNullable<BoardMapProps['travelVia']> = {};
+const SILENT: readonly BoardPing[] = [];
+
+/** The engraved sheet, a picture of its own beneath the play, so nothing that happens on the board redraws it. */
+const Paper = memo(function Paper() {
+  return <div className="chart-paper absolute inset-0"><svg viewBox={`0 ${VIEW.y} ${VIEW.width} ${VIEW.height}`} preserveAspectRatio="xMidYMid meet" className="block h-full w-full" style={{ overflow: 'visible' }} aria-hidden><MaineNauticalBackdropSvg /></svg></div>;
+});
+
+const CHART_NAME = 'Chart of the Maine coast with 24 locations';
+
+export const BoardMap = memo(function BoardMap(props: BoardMapProps) {
+  const { locations, gates, pawns, activeInvestigatorId, reachable = NOWHERE, travelMode = null, travelFrom = null, travelVia = DIRECT, spotlight = null, focusLocation = null, onLocationClick, lens = null, pings = SILENT, onPing, touch = null } = props;
   const [hovered, setHovered] = useState<LocationId | null>(null);
   const frame = useRef<HTMLDivElement>(null);
   const [box, setBox] = useState<{ readonly w: number; readonly h: number } | null>(null);
@@ -471,32 +520,30 @@ export function BoardMap(props: BoardMapProps) {
   }, [hunting, lens]);
   const stalked = new Set([...(hunting?.next ?? []), ...(lens?.routes.flatMap((r) => r.next) ?? [])]);
 
-  return (
-    <div ref={frame} className="relative h-full w-full">
-      {touch && <div ref={gestures.paper} className="chart-paper absolute inset-0"><svg viewBox={`0 ${VIEW.y} ${VIEW.width} ${VIEW.height}`} preserveAspectRatio="xMidYMid meet" className="block h-full w-full" style={{ overflow: 'visible' }} aria-hidden><MaineNauticalBackdropSvg /></svg></div>}
-      <svg ref={gestures.svg} data-board data-board-map viewBox={`0 ${VIEW.y} ${VIEW.width} ${VIEW.height}`} preserveAspectRatio="xMidYMid meet" className={`block h-full w-full ${touch ? 'touch-chart relative' : ''}`} style={{ overflow: 'visible' }} role="group" aria-label="Chart of the Maine coast with 24 locations" {...(touch ? gestures.handlers : {})}>
+  const play = (
+      <svg
+        ref={gestures.svg} viewBox={`0 ${VIEW.y} ${VIEW.width} ${VIEW.height}`} preserveAspectRatio="xMidYMid meet" className={`relative block h-full w-full ${touch ? 'touch-chart' : ''}`} style={{ overflow: 'visible' }} role="group"
+        {...(touch ? { 'aria-label': 'Places on the chart' } : { 'aria-label': CHART_NAME, 'data-board': true, 'data-board-map': true })}
+      >
         <defs><radialGradient id="es-halo-plan"><stop offset="0" stopColor="#ffe9a8" stopOpacity=".85" /><stop offset=".55" stopColor="#f0b84a" stopOpacity=".38" /><stop offset="1" stopColor="#f0b84a" stopOpacity="0" /></radialGradient><marker id="es-arrow" viewBox="0 0 12 12" refX="7" refY="6" markerWidth="4.200" markerHeight="4.200" orient="auto-start-reverse"><path d="M0 0L12 6 0 12 3 6Z" fill="#ffd6e6" stroke="#5a0f3a" strokeWidth=".8" /></marker></defs>
-        <g ref={gestures.chart}>
-        {!touch && <MaineNauticalBackdropSvg />}
-
         {TOWN_IDS.filter((t) => gates[t].warded).map((t) => {
           const own = LOCATION_IDS.filter((id) => LOCATIONS[id].town === t).map((id) => LOCATIONS[id].coords);
           const cx = own.reduce((s, p) => s + p.x, 0) / own.length;
           const cy = own.reduce((s, p) => s + p.y, 0) / own.length;
-          return <ellipse key={t} cx={cx} cy={cy + 6} rx="205" ry="138" fill="rgb(84 200 160 / .1)" stroke="#dffff2" strokeWidth="1.800" strokeDasharray="2 7" className="a-glow" pointerEvents="none" />;
+          return <ellipse key={t} cx={cx} cy={cy + 6} rx="205" ry="138" fill="rgb(84 200 160 / .1)" stroke="#dffff2" strokeWidth="1.800" strokeDasharray="2 7" opacity=".85" pointerEvents="none" />;
         })}
-        {(spotlight?.towns ?? []).map((t) => <ellipse key={t} cx={LOCATIONS[TOWNS[t].gateLocationId].coords.x} cy={LOCATIONS[TOWNS[t].gateLocationId].coords.y} rx="150" ry="110" {...(planning ? { fill: 'url(#es-halo-plan)' } : { fill: 'url(#es-halo-red)', opacity: 0.5 })} className="a-glow" pointerEvents="none" />)}
+        {(spotlight?.towns ?? []).map((t) => <ellipse key={t} cx={LOCATIONS[TOWNS[t].gateLocationId].coords.x} cy={LOCATIONS[TOWNS[t].gateLocationId].coords.y} rx="150" ry="110" {...(planning ? { fill: 'url(#es-halo-plan)' } : { fill: 'url(#es-halo-red)', opacity: 0.45 })} pointerEvents="none" />)}
   
-        <g pointerEvents="none">{BOARD_EDGES.map((edge, i) => <EdgeInk key={`${edge.from}-${edge.to}`} edge={edge} index={i} />)}</g>
+        <StaticEdges />
         <rect x="-420" y="-80" width="1840" height="860" fill="#0a0610" pointerEvents="none" style={{ opacity: lens ? 0.42 : 0, transition: 'opacity .25s' }} />
         {travelFrom && travelMode && <TravelLines from={travelFrom} to={reachable} mode={travelMode} via={travelVia} hovered={hovered} />}
-        {paths.length > 0 && <ShoggothPaths steps={paths} />}
+        {paths.length > 0 && <ShoggothPaths steps={paths} live={hunting?.steps.length ?? 0} />}
         <g pointerEvents="none">{TOWN_IDS.map((id) => <TownTitle key={id} id={id} warded={gates[id].warded} />)}</g>
   
         {route && (
           <g fill="none" pointerEvents="none">
             <path d={route} stroke="#4b1f86" strokeWidth="15" opacity=".5" className="a-glow" /><path d={route} stroke="#ff4f7d" strokeWidth="7" />
-            <path d={route} stroke="#ffe0ec" strokeWidth="2.800" strokeDasharray="10 6" className="a-dash" markerEnd="url(#es-arrow)" />
+            <path d={route} stroke="#ffe0ec" strokeWidth="2.800" strokeDasharray="10 6" markerEnd="url(#es-arrow)" />
           </g>
         )}
   
@@ -526,11 +573,11 @@ export function BoardMap(props: BoardMapProps) {
               onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onLocationClick?.(id); } }}
             >
               {touch && <g transform={`translate(${x} ${y})`}><circle r="1" className="map-hit" data-hit={id} fill="transparent" /></g>}
-              {hot.has(id) && <g transform={`translate(${x} ${y})`} data-hot={id}><circle r={r + 8} fill={ink} opacity={travelMode ? 0.34 : 0.2} /><circle r={r + 5} fill="none" stroke="#241204" strokeWidth="5" opacity=".55" /><circle r={r + 5} fill="none" stroke={ink} strokeWidth={travelMode || hovered === id ? 3.4 : 2.2} className="a-pulse" /></g>}
-              {lit.has(id) && <g transform={`translate(${x} ${y})`} data-lit={id}><circle r={r + 26} fill={planning ? 'url(#es-halo-plan)' : 'url(#es-halo-red)'} className="a-glow" /><circle r={r + 9} fill="none" stroke={planning ? '#ffe08a' : '#ff5f8d'} strokeWidth="4" className="a-pulse" /><circle r={r + 14} fill="none" stroke={planning ? '#8d6d30' : '#c79bff'} strokeWidth="2" strokeDasharray="12 7" className="a-spin-fast" /></g>}
+              {hot.has(id) && <g transform={`translate(${x} ${y})`} data-hot={id}><circle r={r + 8} fill={ink} opacity={travelMode ? 0.34 : 0.2} /><circle r={r + 5} fill="none" stroke="#241204" strokeWidth="5" opacity=".55" /><circle r={r + 5} fill="none" stroke={ink} strokeWidth={travelMode || hovered === id ? 3.4 : 2.4} className={hovered === id ? 'a-pulse' : undefined} /></g>}
+              {lit.has(id) && <g transform={`translate(${x} ${y})`} data-lit={id}><circle r={r + 26} fill={planning ? 'url(#es-halo-plan)' : 'url(#es-halo-red)'} opacity=".9" /><circle r={r + 9} fill="none" stroke={planning ? '#ffe08a' : '#ff5f8d'} strokeWidth="4" className="a-pulse" /><circle r={r + 14} fill="none" stroke={planning ? '#8d6d30' : '#c79bff'} strokeWidth="2" strokeDasharray="12 7" className="a-spin-fast" /></g>}
               {wave !== undefined && <g transform={`translate(${x} ${y})`} data-lens-hot={wave}><circle r={r + 12} fill="#ffb02e" opacity=".26" /><circle r={r + 9} fill="none" stroke="#2a1603" strokeWidth="6" opacity=".7" /><circle r={r + 9} fill="none" stroke="#ffb02e" strokeWidth="3.4" opacity={wave === 1 ? 1 : 0.6} /></g>}
               {locations[id].cultists === 3 && <g transform={`translate(${x} ${y})`} data-flashpoint={id}><circle r={r + 4.5} fill="none" stroke="#ff5a5f" strokeWidth={lens ? 5 : 3} className="a-flash" /></g>}
-              {hunting?.onGate && inspected === id && <circle r={r + 12} cx={x} cy={y} fill="none" stroke="#ff4f7d" strokeWidth="4" strokeDasharray="10 6" className="a-dash" />}
+              {hunting?.onGate && inspected === id && <circle r={r + 12} cx={x} cy={y} fill="none" stroke="#ff4f7d" strokeWidth="4" strokeDasharray="10 6" className="a-glow" />}
               {inspected === id && <circle cx={x} cy={y} r={r + 4} fill="none" stroke="#fff3c9" strokeWidth="2.400" />}
               <Medallion id={id} gate={gate} />
               {lens?.movers.has(id) && <g data-lens-mover={id}><circle cx={x - r * 0.78} cy={y - r * 0.78} r="12" fill="#0b1f19" stroke="#7fe0a8" strokeWidth="2" /><ShoggothMoveIconSvg cx={x - r * 0.78} cy={y - r * 0.78} size={19} /></g>}
@@ -553,19 +600,29 @@ export function BoardMap(props: BoardMapProps) {
                 {shoggoths > 0 && <g data-token={`${id}:shoggoth`}><ShoggothTokenSvg count={shoggoths} cx={x + slot.shoggoth[0]} cy={y + slot.shoggoth[1]} size={43} /></g>}
                 {here.map((p, i) => {
                   const [cx, cy] = [x + slot.pawns[0] + i * step * slot.pawnDir, y + slot.pawns[1]];
-                  return <g key={p.id} data-token={`${id}:${p.id}`}>{stalked.has(id) && <g transform={`translate(${cx} ${cy})`} data-stalked={p.id}><circle r="20" fill="#ff4f7d" opacity=".3" /><circle r="20" fill="none" stroke="#ff4f7d" strokeWidth="3" className="a-pulse" /></g>}<InvestigatorPawnSvg id={p.id} isInsane={p.isInsane} isActive={p.id === activeInvestigatorId} cx={cx} cy={cy} size={31} /></g>;
+                  return <g key={p.id} data-token={`${id}:${p.id}`}>{stalked.has(id) && <g transform={`translate(${cx} ${cy})`} data-stalked={p.id}><circle r="20" fill="#ff4f7d" opacity=".3" /><circle r="20" fill="none" stroke="#ff4f7d" strokeWidth="3" /></g>}<InvestigatorPawnSvg id={p.id} isInsane={p.isInsane} isActive={p.id === activeInvestigatorId} cx={cx} cy={cy} size={31} /></g>;
                 })}
               </g>
             );
           })}
         </g>
-        {pings.map((p) => <PingRipple key={p.id} ping={p} />)}
-        </g>
+        {pings.map((p) => (p.isSpectator ? <WatcherRipple key={p.id} ping={p} /> : <PingRipple key={p.id} ping={p} />))}
       </svg>
+  );
+
+  return (
+    <div ref={frame} className="relative h-full w-full">
+      {touch ? (
+        <div ref={gestures.surface} className="touch-surface absolute inset-0" {...gestures.handlers}>
+          {/* Names the chart and holds its frame, while the stage beneath travels under the finger. */}
+          <svg ref={gestures.gauge} data-board data-board-map role="img" aria-label={CHART_NAME} className="pointer-events-none absolute inset-0 block h-full w-full" />
+          <div ref={gestures.stage} className="chart-stage absolute inset-0"><Paper />{play}</div>
+        </div>
+      ) : <><Paper />{play}</>}
       {lens && <LensLegend left={(props.coveredLeft ?? 0) + 8} />}
       {touch && <ZoomPills landscape={touch.landscape} onZoom={gestures.zoomBy} onFit={gestures.fit} onMe={gestures.toMe} />}
       {touch && focusLocation && <LocationPeek id={focusLocation} props={props} touch={touch} route={hunting} />}
       {!touch && inspected && box && <Inspector key={`${inspected}-${brief}`} id={inspected} props={props} route={hunting} box={box} brief={brief} />}
     </div>
   );
-}
+});

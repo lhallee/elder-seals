@@ -8,6 +8,8 @@ export interface WardGateProps {
   readonly onSubmit: (passphrase: string, remember: boolean) => Promise<WardUnlockResult>;
   /** Room from a `?room=` invite, joined as soon as the ward opens. */
   readonly inviteRoomCode?: string | null;
+  /** The invite came from a watch link, so its bearer joins without a seat. */
+  readonly inviteAsSpectator?: boolean;
 }
 
 const REFUSAL: Readonly<Record<NonNullable<WardUnlockResult['reason']>, string>> = {
@@ -17,21 +19,31 @@ const REFUSAL: Readonly<Record<NonNullable<WardUnlockResult['reason']>, string>>
 
 const GLYPHS = ['M-5-8V8M-5-2L5-8M-5 4L5-1', 'M0-8V8M-6-3L0-8 6-3', 'M-5 8V-8L5 0-5 3', 'M-5-8L5 8M5-8L-5 8', 'M-5-8V8M5-8V8M-5-5L5 3', 'M0 8V-8M0-5L6 0 0 5', 'M-6 8L0-8 6 8M-3 2H3'];
 
+/** Light caught by turned metal: narrow sectors laid over one another, brightest down the middle of each fan. */
+const GLINTS = [-56, 124].flatMap((bearing) => [34, 25, 17, 10, 5].map((half) => {
+  const edge = (deg: number) => { const a = ((bearing + deg) * Math.PI) / 180; return `${(392 * Math.cos(a)).toFixed(1)} ${(392 * Math.sin(a)).toFixed(1)}`; };
+  return `M0 0L${edge(-half)}A392 392 0 0 1 ${edge(half)}Z`;
+}));
+
 function VaultDoor() {
   return (
     <svg viewBox="-500 -500 1000 1000" className="absolute left-1/2 top-1/2 h-[min(1060px,132vmin)] w-[min(1060px,132vmin)] max-w-none -translate-x-1/2 -translate-y-1/2 phone:h-[min(1060px,172vmin)] phone:w-[min(1060px,172vmin)]" aria-hidden>
       <defs>
         <radialGradient id="wg-door" cx=".42" cy=".34" r=".75"><stop offset="0" stopColor="#4d5557" /><stop offset=".5" stopColor="#262c2f" /><stop offset="1" stopColor="#0c1013" /></radialGradient>
-        <filter id="wg-hammer" x="0" y="0" width="1" height="1"><feTurbulence type="turbulence" baseFrequency=".045" numOctaves="2" seed="5" result="n" /><feDiffuseLighting in="n" lightingColor="#d9c9a0" surfaceScale="2.200" result="l"><feDistantLight azimuth="235" elevation="58" /></feDiffuseLighting><feComposite in="l" in2="SourceGraphic" operator="in" /></filter>
+        <radialGradient id="wg-sheen" cx=".36" cy=".26" r=".62"><stop offset="0" stopColor="#f0e2bb" stopOpacity=".34" /><stop offset=".45" stopColor="#d9c9a0" stopOpacity=".1" /><stop offset="1" stopColor="#d9c9a0" stopOpacity="0" /></radialGradient>
+        <radialGradient id="wg-dish" cx=".5" cy=".5" r=".5"><stop offset=".72" stopColor="#05080a" stopOpacity="0" /><stop offset=".93" stopColor="#05080a" stopOpacity=".5" /><stop offset="1" stopColor="#e7d6a6" stopOpacity=".2" /></radialGradient>
       </defs>
       <circle r="432" fill="#050607" /><circle r="424" fill="url(#es-brass)" /><circle r="398" fill="#17120a" /><circle r="392" fill="url(#wg-door)" />
-      <circle r="392" fill="#fff" filter="url(#wg-hammer)" opacity=".2" />
+      {/* Iron turned on a lathe: fine rings, each cut dark with a bright lip, and two fans of light across them. */}
+      <g fill="#e9dcb4" fillOpacity=".04">{GLINTS.map((d) => <path key={d} d={d} />)}</g>
+      <g fill="none">{Array.from({ length: 21 }, (_, i) => <g key={i} opacity={i % 4 ? 0.55 : 1}><circle r={48 + i * 16.5} stroke="#020405" strokeWidth={i % 4 ? 1.200 : 2.200} opacity=".42" /><circle r={49.800 + i * 16.5} stroke="#efe2bb" strokeWidth=".9" opacity=".13" /></g>)}</g>
+      <circle r="392" fill="url(#wg-sheen)" /><circle r="392" fill="url(#wg-dish)" />
       {Array.from({ length: 24 }, (_, i) => <g key={i} transform={`rotate(${i * 15}) translate(0 -411)`}><circle r="8" fill="#3a2b10" cy="1.500" /><circle r="7" fill="url(#es-brass)" stroke="#2b1d08" /></g>)}
       <g className="a-spin-vault">
         <circle r="368" fill="none" stroke="url(#es-brass)" strokeWidth="5" /><circle r="308" fill="none" stroke="url(#es-brass)" strokeWidth="5" />
         {Array.from({ length: 28 }, (_, i) => <path key={i} d={GLYPHS[i % 7]} fill="none" stroke="#e2c176" strokeWidth="2.600" strokeLinecap="round" transform={`rotate(${(i * 360) / 28}) translate(0 -338) scale(1.700)`} />)}
       </g>
-      <g className="a-spin-vault-rev">
+      <g>
         <circle r="296" fill="none" stroke="#54c8a0" strokeWidth="1.500" strokeDasharray="22 9" opacity=".75" />
         {[0, 1, 2, 3, 4].map((i) => { const a = (k: number) => ((k * 144 - 90) * Math.PI) / 180; return <path key={i} d={`M${296 * Math.cos(a(i))} ${296 * Math.sin(a(i))}L${296 * Math.cos(a(i + 1))} ${296 * Math.sin(a(i + 1))}`} stroke="#54c8a0" strokeWidth="2.200" opacity=".5" />; })}
       </g>
@@ -49,16 +61,16 @@ function Headland() {
         <radialGradient id="wg-fog"><stop offset="0" stopColor="#cfe0df" stopOpacity=".5" /><stop offset="1" stopColor="#cfe0df" stopOpacity="0" /></radialGradient>
       </defs>
       <rect width="1440" height="900" fill="url(#wg-sky)" />
-      <g transform="translate(148 400)"><g className="a-sweep"><path d="M0 0L1300-150V130Z" fill="url(#wg-beam)" opacity=".5" /></g></g>
+      <g transform="translate(148 400) rotate(3)"><path d="M0 0L1300-150V130Z" fill="url(#wg-beam)" opacity=".5" /></g>
       <path d="M0 640Q90 610 150 622T300 700 420 770Q540 838 660 900H0ZM1440 600Q1360 590 1310 640T1200 720 1090 790Q960 846 820 900H1440Z" fill="#071016" />
-      <path d="M126 625L134 430H164L172 625Z" fill="#101d23" stroke="#d9b563" strokeWidth="1.500" strokeOpacity=".5" /><path d="M130 540H168L170 580H128ZM133 455H165L166 492H131Z" fill="#5c1b24" /><path d="M128 430H170V424H128ZM136 424V388H162V424ZM132 388L149 368 166 388Z" fill="#0d171c" stroke="#d9b563" strokeWidth="1.500" strokeOpacity=".6" /><circle cx="149" cy="406" r="26" fill="url(#es-ember)" className="a-flicker" />
+      <path d="M126 625L134 430H164L172 625Z" fill="#101d23" stroke="#d9b563" strokeWidth="1.500" strokeOpacity=".5" /><path d="M130 540H168L170 580H128ZM133 455H165L166 492H131Z" fill="#5c1b24" /><path d="M128 430H170V424H128ZM136 424V388H162V424ZM132 388L149 368 166 388Z" fill="#0d171c" stroke="#d9b563" strokeWidth="1.500" strokeOpacity=".6" /><circle cx="149" cy="406" r="26" fill="url(#es-ember)" />
       {[1240, 1275, 1306, 1345, 1378, 1410].map((x, i) => <path key={x} d="M0-74L16-44H8L24-16H12L30 16H-30L-12-16H-24L-8-44H-16ZM-3 16H3V40H-3Z" fill="#050c10" transform={`translate(${x} ${655 - (i % 3) * 14}) scale(${1.1 + (i % 2) * 0.4})`} />)}
       <g stroke="#7ea5a8" strokeWidth="1.200" fill="none" opacity=".3">{Array.from({ length: 11 }, (_, i) => <path key={i} d={`M0 ${742 + i * 15}Q60 ${734 + i * 15} 120 ${742 + i * 15}T240 ${742 + i * 15} 360 ${742 + i * 15} 480 ${742 + i * 15} 600 ${742 + i * 15} 720 ${742 + i * 15} 840 ${742 + i * 15} 960 ${742 + i * 15} 1080 ${742 + i * 15} 1200 ${742 + i * 15} 1320 ${742 + i * 15} 1440 ${742 + i * 15}`} />)}</g>
     </svg>
   );
 }
 
-export function WardGate({ onSubmit, inviteRoomCode = null }: WardGateProps) {
+export function WardGate({ onSubmit, inviteRoomCode = null, inviteAsSpectator = false }: WardGateProps) {
   const [phrase, setPhrase] = useState('');
   const [visible, setVisible] = useState(false);
   const [remember, setRemember] = useState(true);
@@ -79,7 +91,7 @@ export function WardGate({ onSubmit, inviteRoomCode = null }: WardGateProps) {
     <main className="app-shell relative w-full overflow-hidden">
       <Headland />
       <VaultDoor />
-      <svg style={{ overflow: 'visible' }} className="a-fog pointer-events-none absolute inset-x-[-10%] bottom-0 h-[420px] w-[120%]" viewBox="0 0 1700 420" preserveAspectRatio="none" aria-hidden>
+      <svg style={{ overflow: 'visible' }} className="pointer-events-none absolute inset-x-[-10%] bottom-0 h-[420px] w-[120%]" viewBox="0 0 1700 420" preserveAspectRatio="none" aria-hidden>
         {([[200, 330, 430, 100], [760, 380, 520, 90], [1380, 310, 460, 120], [1000, 220, 340, 60]] as const).map(([x, y, rx, ry]) => <ellipse key={x} cx={x} cy={y} rx={rx} ry={ry} fill="url(#wg-fog)" />)}
       </svg>
       {/* A keyboard takes its height from this layer alone, so the card centres in what is left and can still be scrolled. */}
@@ -90,7 +102,7 @@ export function WardGate({ onSubmit, inviteRoomCode = null }: WardGateProps) {
           <h1 className="text-center font-display text-[33px] font-bold leading-none tracking-[.03em]">Elder Seals</h1>
           <p className="mt-1.5 text-center text-[17px] italic text-[#7a2c24]">The Four Thresholds of Maine</p>
           <div className="rule-ink my-4 phone:my-3" />
-          {inviteRoomCode && <p role="status" className="-mt-1 mb-3.5 rounded-[3px] px-3 py-2 text-center text-[15px] font-semibold leading-[19px] text-[#4a3208]" style={{ background: 'linear-gradient(180deg, rgb(246 224 160 / .85), rgb(208 168 80 / .55))', boxShadow: 'inset 0 0 0 1px #a37e38' }}>Invited to Room <span className="num whitespace-nowrap">{inviteRoomCode}</span> — Speak the Ward to join</p>}
+          {inviteRoomCode && <p role="status" data-invite={inviteAsSpectator ? 'watch' : 'play'} className="-mt-1 mb-3.5 rounded-[3px] px-3 py-2 text-center text-[15px] font-semibold leading-[19px] text-[#4a3208]" style={{ background: 'linear-gradient(180deg, rgb(246 224 160 / .85), rgb(208 168 80 / .55))', boxShadow: 'inset 0 0 0 1px #a37e38' }}>{inviteAsSpectator && <Eye size={17} className="-mt-0.5 mr-1.5 inline" aria-hidden />}{inviteAsSpectator ? 'Invited to watch Room' : 'Invited to Room'} <span className="num whitespace-nowrap">{inviteRoomCode}</span> — Speak the Ward to {inviteAsSpectator ? 'spectate' : 'join'}</p>}
           <label htmlFor="ward" className="font-display text-[15px] font-bold">Speak the Ward</label>
           <div className="relative mt-1.5">
             <input id="ward" className="field h-[44px] pr-11 phone:!pr-12 text-[18px]" type={visible ? 'text' : 'password'} value={phrase} onChange={(e) => { setPhrase(e.target.value); setFailed(undefined); }} placeholder="Passphrase" autoComplete="current-password" aria-invalid={failed !== undefined} aria-describedby={failed ? 'ward-error' : undefined} style={failed ? { boxShadow: '0 0 0 2px #a12b3d' } : undefined} />

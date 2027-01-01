@@ -1,10 +1,13 @@
 import { Check, RotateCw } from 'lucide-react';
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { memo, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { ActionLanternSvg, InvestigatorPawnSvg, RelicArtworkSvg, SanityOrbSvg, TownEmblemSvg } from '../assets/svgArtwork';
 import { INVESTIGATORS, LOCATIONS, RELICS, TOWNS } from '../engine/catalog';
 import type { GameState, HandCard, InvestigatorId, InvestigatorState, RelicId, TownId } from '../engine/types';
 import { ClueCardView, RelicCardView } from './Cards';
 import { RELIC_SHORT, SEAL_STRIP_ORDER, TOWN_ABBR, TOWN_SHORT, calledName, clueGroups, limitNote, limitTone, relicsIn, sealModifiers, sealReadiness, type LimitTone, type SealReadiness } from './teamInventory';
+
+/** A card held up over the table to be read. */
+const LIFTED: CSSProperties = { boxShadow: '0 14px 30px rgb(0 0 0 / .85)' };
 
 export const sideRules = (inv: Pick<InvestigatorState, 'id' | 'isInsane'>) => INVESTIGATORS[inv.id][inv.isInsane ? 'insane' : 'sane'];
 
@@ -191,7 +194,7 @@ function HandChips({ inv, crowded, litTown, playableUids, onRelicClick, onRelicT
   );
 }
 
-export function PartyRosterRail({ table, activeId, actingId, playableUids, onRelicClick, onOpenInventory, onHoverTown }: PartyRosterRailProps) {
+export const PartyRosterRail = memo(function PartyRosterRail({ table, activeId, actingId, playableUids, onRelicClick, onOpenInventory, onHoverTown }: PartyRosterRailProps) {
   const { investigators, activeRelicEffects: effects } = table;
   const [tip, setTip] = useState<RailTip | null>(null);
   const actingCard = useRef<HTMLElement>(null);
@@ -264,13 +267,13 @@ export function PartyRosterRail({ table, activeId, actingId, playableUids, onRel
         </div>
       )}
       {tip && (tipSeal || tipCard) && (
-        <div role="tooltip" data-rail-tip className="pointer-events-none fixed z-[60]" style={{ top: tip.top, right: tip.right, filter: 'drop-shadow(0 12px 22px rgb(0 0 0 / .8))' }}>
-          {tipSeal ? <SealTip seal={tipSeal} table={table} /> : tipCard && <RelicCardView relicId={tipCard.relicId} scale="full" />}
+        <div role="tooltip" data-rail-tip className="pointer-events-none fixed z-[60]" style={{ top: tip.top, right: tip.right }}>
+          {tipSeal ? <SealTip seal={tipSeal} table={table} /> : tipCard && <RelicCardView relicId={tipCard.relicId} scale="full" style={LIFTED} />}
         </div>
       )}
     </aside>
   );
-}
+});
 
 /* ------------------------------ Active brass ledger ------------------------------ */
 
@@ -282,11 +285,13 @@ export interface InvestigatorSheetProps {
   readonly onCardClick: (card: HandCard) => void;
   /** Stands in for the hand while an action waits for its target. */
   readonly tray?: ReactNode;
-  /** Slot for the ActionDock command bar. */
+  /** Slot for the ActionDock command bar, or a watcher's lens in its place. */
   readonly dock: ReactNode;
+  /** A watcher looks on. Relics can be read, and nothing can be spent. */
+  readonly watching?: boolean;
 }
 
-export function InvestigatorSheet({ investigator: inv, actionsRemaining, selectedCardUids, playableUids, onCardClick, dock, tray }: InvestigatorSheetProps) {
+export function InvestigatorSheet({ investigator: inv, actionsRemaining, selectedCardUids, playableUids, onCardClick, dock, tray, watching = false }: InvestigatorSheetProps) {
   const [preview, setPreview] = useState(false);
   const def = INVESTIGATORS[inv.id];
   const rules = sideRules(inv);
@@ -295,7 +300,7 @@ export function InvestigatorSheet({ investigator: inv, actionsRemaining, selecte
   const mid = (inv.hand.length - 1) / 2;
   return (
     /* One height in every phase: the board above takes what this leaves, so it must never change. */
-    <section data-ledger className="iron relative z-30 flex h-[176px] w-full flex-none gap-3 px-3 py-2 short:h-[164px] short:py-1" aria-label={`${def.name}, active investigator`}>
+    <section data-ledger className="iron relative z-30 flex h-[176px] w-full flex-none gap-3 px-3 py-2 short:h-[164px] short:py-1" aria-label={`${def.name}, ${watching ? 'as a spectator sees them' : 'active investigator'}`}>
       <div className="relative flex w-[330px] flex-none items-center gap-3 narrow:w-[284px] narrow:gap-1.5">
         <InvestigatorPawnSvg id={inv.id} isActive isInsane={inv.isInsane} size={96} style={{ margin: 10 }} />
         <div className="min-w-0 flex-1">
@@ -319,12 +324,13 @@ export function InvestigatorSheet({ investigator: inv, actionsRemaining, selecte
         {tray}
         {!tray && <div className="flex min-h-0 flex-1 items-end pb-[5px]">
           <div className="mb-2 mr-3 w-[74px] flex-none text-center leading-none"><div className="num text-[19px] font-semibold" style={{ color: over ? '#ff8d92' : '#f3e6c6' }}>{inv.hand.length}/{rules.handLimit}</div><div className="mt-1 text-[12.500px] text-[#cdb98c]">{over ? 'Discard to limit' : 'Cards held'}</div></div>
-          <div className="flex flex-1 items-end justify-center" style={{ gap: inv.hand.length > 7 ? 4 : 14 }}>
+          {inv.hand.length === 0 && <p className="flex-1 self-center text-center text-[16px] italic text-[#cdb98c]">No cards in hand.</p>}
+          <div className={`flex items-end justify-center ${inv.hand.length > 0 ? 'flex-1' : ''}`} style={{ gap: inv.hand.length > 7 ? 4 : 14 }}>
             {inv.hand.map((card, i) => (
               <div key={card.uid} className="has-pop relative">
-                <HandCardView card={card} scale="hand" selected={selectedCardUids.includes(card.uid)} onClick={() => onCardClick(card)} style={{ ...(playableUids.has(card.uid) ? { boxShadow: '0 0 0 2px #ffe08a, 0 0 14px rgb(255 205 100 / .75)' } : {}), transform: `rotate(${(i - mid) * 1.300}deg) translateY(${Math.abs(i - mid) * 1.600}px)` }} />
+                <HandCardView card={card} scale="hand" selected={selectedCardUids.includes(card.uid)} onClick={watching && card.kind === 'clue' ? undefined : () => onCardClick(card)} style={{ ...(playableUids.has(card.uid) ? { boxShadow: '0 0 0 2px #ffe08a, 0 0 14px rgb(255 205 100 / .75)' } : {}), transform: `rotate(${(i - mid) * 1.300}deg) translateY(${Math.abs(i - mid) * 1.600}px)` }} />
                 {card.kind === 'relic' && (
-                  <div className="popover bottom-[124px] left-1/2 -translate-x-1/2" style={{ filter: 'drop-shadow(0 12px 22px rgb(0 0 0 / .8))' }}><RelicCardView relicId={card.relicId} scale="full" /></div>
+                  <div className="popover bottom-[124px] left-1/2 -translate-x-1/2"><RelicCardView relicId={card.relicId} scale="full" style={LIFTED} /></div>
                 )}
               </div>
             ))}

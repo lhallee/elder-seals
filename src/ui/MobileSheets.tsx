@@ -1,5 +1,5 @@
 /** Drawers that slide up from the phone's dock. Each stops short of the top, so the chart stays in sight. */
-import { BookOpen, Bus, Check, Eye, Keyboard, Layers, LayoutGrid, Sparkles, Undo2, Volume2, VolumeX, X } from 'lucide-react';
+import { BookOpen, Bus, Check, Eye, Keyboard, Layers, LayoutGrid, Megaphone, Sparkles, Undo2, Volume2, VolumeX, X } from 'lucide-react';
 import { useMemo, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from 'react';
 import { InvestigatorPawnSvg, MonolithBackSvg, OldOneArtworkSvg, RelicArtworkSvg, TownEmblemSvg } from '../assets/svgArtwork';
 import { INVESTIGATORS, OLD_ONES, RELICS, TOWNS } from '../engine/catalog';
@@ -12,6 +12,7 @@ import { ChronicleEntries } from './EventTheater';
 import { HandCardView, HandCount, MindPill, RoleSideCard, SanityRow, sideRules } from './InvestigatorSheet';
 import { useEscape, type RuleTab } from './RulesModal';
 import { CONNECTION, SessionItems } from './SessionMenu';
+import { WatcherNote } from './Spectators';
 import { Whereabouts } from './TeamInventoryModal';
 import { DreadPiles } from './TopAltarBar';
 import { dreadForecast, type DreadOutlook } from './tacticalCues';
@@ -71,8 +72,8 @@ const H = ({ children }: { children: ReactNode }) => <h3 className="mb-1.5 mt-3.
 
 /* -------------------------------------- Hand -------------------------------------- */
 
-export function HandSheet({ investigator: inv, playableUids, fareTowns, landscape, onCard, onClose }: {
-  investigator: InvestigatorState; playableUids: ReadonlySet<string>; /** Towns whose Clues can buy a ride now. */ fareTowns: ReadonlySet<TownId>; landscape: boolean; onCard: (card: HandCard) => void; onClose: () => void;
+export function HandSheet({ investigator: inv, watching, playableUids, fareTowns, landscape, onCard, onClose }: {
+  investigator: InvestigatorState; /** A watcher is looking over someone else's hand. */ watching: boolean; playableUids: ReadonlySet<string>; /** Towns whose Clues can buy a ride now. */ fareTowns: ReadonlySet<TownId>; landscape: boolean; onCard: (card: HandCard) => void; onClose: () => void;
 }) {
   const [insane, setInsane] = useState(inv.isInsane);
   const rules = sideRules(inv);
@@ -91,7 +92,7 @@ export function HandSheet({ investigator: inv, playableUids, fareTowns, landscap
           );
         })}
       </ul>
-      <H>Your role</H>
+      <H>{watching ? 'Role' : 'Your role'}</H>
       <RoleSideCard id={inv.id} insane={insane} onFlip={() => setInsane((v) => !v)} />
     </BottomSheet>
   );
@@ -164,18 +165,19 @@ export function TeamSheet({ table, activeId, legal, playableUids, landscape, onT
 const SPEEDS: readonly { readonly id: PlaybackSpeed; readonly label: string }[] = [{ id: 'slow', label: 'Slow' }, { id: 'normal', label: 'Norm' }, { id: 'fast', label: 'Fast' }];
 
 export function ToolsSheet(p: {
-  landscape: boolean; canUndo: boolean; undoBlockedReason: string | null; onUndo: () => void; lensOn: boolean; onToggleLens: () => void; speed: PlaybackSpeed; onSpeedChange: (speed: PlaybackSpeed) => void;
+  /** A watcher gets the lens, the speed and the record, and no Undo. */ watching: boolean; landscape: boolean; canUndo: boolean; undoBlockedReason: string | null; onUndo: () => void; lensOn: boolean; onToggleLens: () => void; speed: PlaybackSpeed; onSpeedChange: (speed: PlaybackSpeed) => void;
   history: readonly ResolutionEvent[]; focusedSeq: number | null; onFocusEvent: (seq: number) => void; onFocusLocation: (seq: number, id: LocationId) => void; onOpenOldOnes: () => void; onOpenLedger: () => void; onClose: () => void;
 }) {
   return (
     <BottomSheet name="tools" title="Tools" landscape={p.landscape} reach={55} onClose={p.onClose}>
-      <div className="grid grid-cols-2 gap-2 pt-1 lying:grid-cols-4">
-        <button type="button" data-undo aria-disabled={!p.canUndo} aria-describedby={p.canUndo ? undefined : 'phone-undo-why'} onClick={() => { if (p.canUndo) p.onUndo(); }} className={`brass-btn ${wide}`} style={p.canUndo ? undefined : { background: 'linear-gradient(180deg,#26231d,#191713)', color: '#a99f88' }}><Undo2 size={18} />Undo</button>
+      <div className={`grid gap-2 pt-1 ${p.watching ? 'grid-cols-3 [&>button]:!gap-1.5 [&>button]:!text-[14px]' : 'grid-cols-2 lying:grid-cols-4'}`}>
+        {!p.watching && <button type="button" data-undo aria-disabled={!p.canUndo} aria-describedby={p.canUndo ? undefined : 'phone-undo-why'} onClick={() => { if (p.canUndo) p.onUndo(); }} className={`brass-btn ${wide}`} style={p.canUndo ? undefined : { background: 'linear-gradient(180deg,#26231d,#191713)', color: '#a99f88' }}><Undo2 size={18} />Undo</button>}
         <button type="button" data-lens-toggle aria-pressed={p.lensOn} onClick={p.onToggleLens} className={`brass-btn ${wide} ${p.lensOn ? 'is-on' : ''}`}><Eye size={18} />Threat Lens</button>
         <button type="button" onClick={p.onOpenOldOnes} className={`brass-btn ${wide}`}><Eye size={18} className="text-[#ffb547]" />Old Ones</button>
         <button type="button" data-open-ledger onClick={p.onOpenLedger} className={`brass-btn ${wide}`}><Layers size={18} />Deck Ledger</button>
       </div>
-      {!p.canUndo && p.undoBlockedReason && <p id="phone-undo-why" className="mt-1.5 text-[14px] italic leading-[17px] text-[#dcc899]">{p.undoBlockedReason}</p>}
+      {p.watching && <p className="mt-2 flex items-center justify-center gap-1.5 text-[14px] italic leading-[17px] text-[#dcc899]" data-ping-hint><Megaphone size={15} />Long-press the map to Ping</p>}
+      {!p.watching && !p.canUndo && p.undoBlockedReason && <p id="phone-undo-why" className="mt-1.5 text-[14px] italic leading-[17px] text-[#dcc899]">{p.undoBlockedReason}</p>}
       <div className="mt-2 flex items-center gap-2">
         <span className="flex-none font-display text-[14px] font-bold text-[#f3dda0]">Event speed</span>
         <div className="flex min-w-0 flex-1 gap-1" role="group" aria-label="Event speed">{SPEEDS.map((s) => <button key={s.id} type="button" data-speed={s.id} aria-pressed={p.speed === s.id} onClick={() => p.onSpeedChange(s.id)} className={`brass-btn h-11 flex-1 text-[14.5px] font-semibold ${p.speed === s.id ? 'is-on' : ''}`}>{s.label}</button>)}</div>
@@ -238,6 +240,7 @@ export function MenuSheet({ controller: c, landscape, onOpenArchive, onOpenRules
         <button type="button" data-open-rules onClick={() => onOpenRules('Turn Flow')} className={`brass-btn ${wide} !text-[14px]`}><BookOpen size={18} />Rules</button>
         <button type="button" onClick={() => onOpenRules('Hotkeys')} className={`brass-btn ${wide} !text-[14px]`}><Keyboard size={18} />Hotkeys</button>
       </div>
+      <WatcherNote spectators={c.spectators} localPlayerId={c.localPlayerId} />
       <div className="mt-2 grid gap-2 lying:grid-cols-2"><SessionItems controller={c} onOpenArchive={onOpenArchive} onClose={onClose} /></div>
     </BottomSheet>
   );

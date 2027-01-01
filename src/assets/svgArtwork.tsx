@@ -2,6 +2,9 @@
  * Bespoke woodcut art for Elder Seals. Every figure is drawn around (0,0) in a
  * 64-unit field so it nests inside the board SVG and inside HTML cards alike.
  * Mount <SharedSvgDefs /> once per page: gradients and hatches are shared by id.
+ *
+ * Almost everything here holds still. Only the acting investigator's ring, one rune ring on each open
+ * Gate and one slow breath on each Shoggoth move, by transform and opacity alone, and only on the board.
  */
 import type { CSSProperties, ReactNode } from 'react';
 import { INVESTIGATORS, TOWNS } from '../engine/catalog';
@@ -29,6 +32,9 @@ export const TOWN_SECONDARY: Readonly<Record<TownId, string>> = {
   eastport: '#1f5557',
   bar_harbor: '#3b4d6b',
 };
+
+/** Art placed by its centre is standing on the board. Anywhere else it is a picture, and a picture keeps still. */
+const onBoard = (p: ArtProps) => p.cx !== undefined;
 
 function Art({ size = 48, cx, cy, className, style, title, children, box = 64 }: ArtProps & { children: ReactNode; box?: number }) {
   const nested = cx !== undefined && cy !== undefined;
@@ -220,23 +226,23 @@ function CultistFigure() {
 function CultistLantern() {
   return (
     <g transform="translate(15 8)">
-      <circle r="13" fill="url(#es-ember)" className="a-flicker" />
+      <circle r="13" fill="url(#es-ember)" />
       <path d="M-3.500-6Q0-11 3.500-6M-4-5h8l1 10h-10z" fill="none" stroke="#19100a" strokeWidth="1.800" />
-      <rect x="-2.500" y="-3" width="5" height="7" rx="1.500" fill="#ffe08a" className="a-flicker" />
+      <rect x="-2.500" y="-3" width="5" height="7" rx="1.500" fill="#ffe08a" />
     </g>
   );
 }
 
-/** 1-3 hooded figures. Three stand shoulder to shoulder in a pulsing crimson halo. */
+/** 1-3 hooded figures. Three stand shoulder to shoulder in a crimson halo, and the board pulses a ring beneath them. */
 export function CultistTokenSvg({ count = 1, ...props }: ArtProps & { count?: number }) {
   const n = Math.max(1, Math.min(3, count));
   return (
     <Art title={`${n} Cultist${n > 1 ? 's' : ''}`} size={36} {...props}>
       {n === 3 && (
         <>
-          <circle r="46" fill="url(#es-halo-red)" className="a-glow" />
+          <circle r="46" fill="url(#es-halo-red)" opacity=".85" />
           <circle r="36" fill="none" stroke="#c8102e" strokeWidth="3.500" />
-          <circle r="36" fill="none" stroke="#ffd0d0" strokeWidth="2.400" strokeDasharray="9 5" className="a-pulse" />
+          <circle r="36" fill="none" stroke="#ffd0d0" strokeWidth="2.400" strokeDasharray="9 5" />
         </>
       )}
       {n === 3 && <g transform="translate(0 -9) scale(.72)"><CultistFigure /></g>}
@@ -261,22 +267,20 @@ export function ShoggothTokenSvg({ count = 1, ...props }: ArtProps & { count?: n
     <Art title={`${count} Shoggoth${count > 1 ? 's' : ''}`} size={42} {...props}>
       <ellipse cy="25" rx="27" ry="5" fill="#000" opacity=".45" />
       <g fill="none" stroke="#0a1420" strokeWidth="7.500">
-        <path className="a-writhe-a" d="M-14 8Q-31 6-28-12-26-20-20-17" /><path className="a-writhe-b" d="M14 6Q32 6 29-14 26-23 20-18" />
-        <path className="a-writhe-b" d="M-6-12Q-14-28-4-31" /><path className="a-writhe-a" d="M8-12Q18-27 9-31" />
+        <path d="M-14 8Q-31 6-28-12-26-20-20-17" /><path d="M14 6Q32 6 29-14 26-23 20-18" />
+        <path d="M-6-12Q-14-28-4-31" /><path d="M8-12Q18-27 9-31" />
       </g>
       <g fill="none" stroke="#3f8a78" strokeWidth="4">
-        <path className="a-writhe-a" d="M-14 8Q-31 6-28-12-26-20-20-17" /><path className="a-writhe-b" d="M14 6Q32 6 29-14 26-23 20-18" />
-        <path className="a-writhe-b" d="M-6-12Q-14-28-4-31" /><path className="a-writhe-a" d="M8-12Q18-27 9-31" />
+        <path d="M-14 8Q-31 6-28-12-26-20-20-17" /><path d="M14 6Q32 6 29-14 26-23 20-18" />
+        <path d="M-6-12Q-14-28-4-31" /><path d="M8-12Q18-27 9-31" />
       </g>
-      <g className="a-breathe">
+      <g className={onBoard(props) ? 'a-breathe' : undefined}>
         <path d="M-22 14C-29 4-22-8-17-10-15-20-3-21 1-18 8-24 20-17 20-9 28-5 27 10 21 15 24 22 13 27 8 22 2 28-7 27-9 21-17 26-24 21-22 14z" fill="url(#es-shog)" stroke="#07101b" strokeWidth="2.200" />
         <path d="M-18-3q3-7 8-9M4-16q7-3 11 2M-19 13q3 6 8 5M12 19q6 0 7-6" fill="none" stroke="#b6f2cd" strokeWidth="1.500" opacity=".75" />
         {EYES.map(([x, y, r], i) => (
           <g key={i} transform={`translate(${x} ${y})`}>
-            <g className="a-blink" style={{ animationDelay: `${i * -1.1}s` }}>
-              <circle r={r} fill="#ffe88f" stroke="#0a1420" strokeWidth="1.300" /><circle r={r * 0.62} fill="#e0622c" />
-              <ellipse rx={r * 0.2} ry={r * 0.72} fill="#120503" />
-            </g>
+            <circle r={r} fill="#ffe88f" stroke="#0a1420" strokeWidth="1.300" /><circle r={r * 0.62} fill="#e0622c" />
+            <ellipse rx={r * 0.2} ry={r * 0.72} fill="#120503" />
           </g>
         ))}
         <path d="M-10 16q8 6 17 0l-2 4-3-2-3 3-3-3-3 2z" fill="#07101b" stroke="#d9f7e3" strokeWidth=".8" />
@@ -344,8 +348,8 @@ export function InvestigatorPawnSvg({ id, isActive, isInsane, ...props }: ArtPro
     <Art title={`${def.name}${isInsane ? ', insane' : ''}`} size={32} {...props}>
       {isActive && (
         <>
-          <circle r="36" fill="none" stroke="#ffe9a8" strokeWidth="3.500" className="a-pulse" />
-          <circle r="33" fill="#ffd76f" opacity=".35" className="a-glow" />
+          <circle r="36" fill="none" stroke="#ffe9a8" strokeWidth="3.500" className={onBoard(props) ? 'a-pulse' : undefined} />
+          <circle r="33" fill="#ffd76f" opacity=".3" />
         </>
       )}
       <circle r="30" cy="1.500" fill="#000" opacity=".45" />
@@ -355,7 +359,7 @@ export function InvestigatorPawnSvg({ id, isActive, isInsane, ...props }: ArtPro
       <circle r="20.500" fill={isInsane ? '#cdbce6' : 'url(#es-parch)'} />
       <g transform="scale(.93)">{ROLE_ART[id]}</g>
       {isInsane && (
-        <g fill="none" className="a-glow">
+        <g fill="none" opacity=".85">
           <path d="M-13-26-6-12-11-4 0 5-5 15 3 28M-6-12 9-19 14-27M0 5 17 8 28 3M-11-4-27 1" stroke="#1d0838" strokeWidth="3" />
           <path d="M-13-26-6-12-11-4 0 5-5 15 3 28M-6-12 9-19 14-27M0 5 17 8 28 3M-11-4-27 1" stroke="#d6a8ff" strokeWidth="1.300" />
           <circle r="31" stroke="#a76bf2" strokeWidth="3.500" strokeDasharray="13 4 5 6" />
@@ -392,15 +396,15 @@ export function GateSigilSvg({ status, ...props }: ArtProps & { status: GateSigi
   if (status === 'open') {
     return (
       <Art title="Open Gate" size={52} {...props}>
-        <circle r="37" fill="url(#es-rift)" opacity=".4" className="a-glow" />
+        <circle r="37" fill="url(#es-rift)" opacity=".5" />
         <circle r="30" fill="#12081f" stroke="url(#es-brass)" strokeWidth="2.500" />
         <circle r="28" fill="url(#es-rift)" />
-        <g className="a-spin-rev" fill="none" stroke="#ffb3cf" strokeWidth="1.700" opacity=".9">
+        <g fill="none" stroke="#ffb3cf" strokeWidth="1.700" opacity=".9">
           {[0, 72, 144, 216, 288].map((a) => <path key={a} d="M0 0Q9-4 9-12T1-20" transform={`rotate(${a})`} />)}
         </g>
-        <g className="a-spin"><circle r="25.500" fill="none" stroke="#e56a96" strokeWidth=".8" /><RuneRing r={22} count={10} color="#ffd9e8" width={1.300} /></g>
-        <ellipse rx="4" ry="8.500" fill="#08030f" stroke="#ffd1e4" strokeWidth="1.300" className="a-breathe" />
-        <path d="M-29-7l8 3-4 4 7 3M27-13l-7 5 5 3-8 5" fill="none" stroke="#ffe4f1" strokeWidth="1.300" className="a-flicker" />
+        <g className={onBoard(props) ? 'a-spin' : undefined}><circle r="25.500" fill="none" stroke="#e56a96" strokeWidth=".8" /><RuneRing r={22} count={10} color="#ffd9e8" width={1.300} /></g>
+        <ellipse rx="4" ry="8.500" fill="#08030f" stroke="#ffd1e4" strokeWidth="1.300" />
+        <path d="M-29-7l8 3-4 4 7 3M27-13l-7 5 5 3-8 5" fill="none" stroke="#ffe4f1" strokeWidth="1.300" />
       </Art>
     );
   }
@@ -417,12 +421,12 @@ export function GateSigilSvg({ status, ...props }: ArtProps & { status: GateSigi
   }
   return (
     <Art title="Warded Gate" size={52} {...props}>
-      <circle r="46" fill="url(#es-halo-ward)" className="a-glow" />
-      <g className="a-spin">{Array.from({ length: 10 }, (_, i) => <path key={i} d="M0-31L1.800-41-1.800-41z" fill="#e9fff6" transform={`rotate(${i * 36})`} />)}</g>
+      <circle r="46" fill="url(#es-halo-ward)" opacity=".85" />
+      <g>{Array.from({ length: 10 }, (_, i) => <path key={i} d="M0-31L1.800-41-1.800-41z" fill="#e9fff6" transform={`rotate(${i * 36})`} />)}</g>
       <circle r="30" fill="url(#es-brass)" stroke="#1c1306" strokeWidth="1.500" /><circle r="26" fill="#14463a" stroke="#1c1306" />
       <path d={star(27, 12.500)} fill="url(#es-granite)" stroke="#1f2a30" strokeWidth="1.800" />
       <path d={star(27, 12.500)} fill="url(#es-hatch)" opacity=".35" />
-      <ellipse rx="7.500" ry="4.700" fill="#fff6d5" stroke="#1f2a30" strokeWidth="1.500" /><path d="M0-4.500Q3.500 0 0 4.500-3.500 0 0-4.500z" fill="#d6632b" className="a-flicker" />
+      <ellipse rx="7.500" ry="4.700" fill="#fff6d5" stroke="#1f2a30" strokeWidth="1.500" /><path d="M0-4.500Q3.500 0 0 4.500-3.500 0 0-4.500z" fill="#d6632b" />
     </Art>
   );
 }
@@ -487,7 +491,7 @@ export function SanityDieSvg({ face, rolling, ...props }: ArtProps & { face: San
 /* ------------------------------------ Relics ------------------------------------ */
 
 const RELIC_ART: Readonly<Record<RelicId, ReactNode>> = {
-  beacon_lamp: <><circle cy="2" r="24" fill="#9fdcf0" opacity=".35" /><path d="M-8-15Q0-28 8-15" fill="none" stroke={INK} strokeWidth="2.200" /><path d="M-10-15H10L7-9H-7zM-12 18H12L9 11H-9z" fill="#b08a3f" stroke={INK} strokeWidth="1.700" /><path d="M-8-9H8L10 11H-10z" fill="#e9f8fb" stroke={INK} strokeWidth="1.800" /><path d="M-3-9V11M3-9V11" stroke={INK} strokeWidth="1.100" /><path d="M0-6Q7 2 3 7 0 10-3 7-6 2 0-6z" fill="#3f9fc9" stroke={INK} strokeWidth="1.200" className="a-flicker" /><path d="M-15 1H-24M-14-8L-22-14M15 1H24M14-8L22-14M-14 10L-21 15M14 10L21 15" stroke="#2f7a9c" strokeWidth="2" /></>,
+  beacon_lamp: <><circle cy="2" r="24" fill="#9fdcf0" opacity=".35" /><path d="M-8-15Q0-28 8-15" fill="none" stroke={INK} strokeWidth="2.200" /><path d="M-10-15H10L7-9H-7zM-12 18H12L9 11H-9z" fill="#b08a3f" stroke={INK} strokeWidth="1.700" /><path d="M-8-9H8L10 11H-10z" fill="#e9f8fb" stroke={INK} strokeWidth="1.800" /><path d="M-3-9V11M3-9V11" stroke={INK} strokeWidth="1.100" /><path d="M0-6Q7 2 3 7 0 10-3 7-6 2 0-6z" fill="#3f9fc9" stroke={INK} strokeWidth="1.200" /><path d="M-15 1H-24M-14-8L-22-14M15 1H24M14-8L22-14M-14 10L-21 15M14 10L21 15" stroke="#2f7a9c" strokeWidth="2" /></>,
   scrimshaw_idol: <><path d="M-7 21Q-14 5-9-9-7-22 2-23 10-20 9-8 15 4 8 21z" fill="#fbf3df" stroke={INK} strokeWidth="2" /><path d="M7-10Q12 5 6 20H1Q8 4 4-9z" fill="url(#es-hatch)" /><ellipse cx="-3.500" cy="-10" rx="2.700" ry="4" fill={INK} /><ellipse cx="4.500" cy="-10" rx="2.200" ry="3.600" fill={INK} /><path d="M-4-1Q0 3 4-1M-9 6Q0 11 10 5M-9 10Q0 15 10 9M-3 13V19M3 13V19" fill="none" stroke={INK} strokeWidth="1.500" /><path d="M-9-9Q-20-6-18 5M9-8Q19-5 18 6" fill="none" stroke={INK} strokeWidth="2.200" /></>,
   granite_fetish: <><path d="M-15 20V-6Q-14-22 0-23 14-22 15-6V20z" fill="#99a4a8" stroke={INK} strokeWidth="2" /><path d="M5-22Q15-19 15-6V20H7Z" fill="url(#es-hatch)" /><path d="M-10-7Q-6-11-2-7-6-3-10-7zM2-7Q6-11 10-7 6-3 2-7z" fill="#ffe9a5" stroke={INK} strokeWidth="1.500" /><circle cx="-6" cy="-7" r="1.500" fill={INK} /><circle cx="6" cy="-7" r="1.500" fill={INK} /><path d="M0-4V4H-3M-7 10Q0 6 7 10 0 14-7 10z" fill="none" stroke={INK} strokeWidth="1.800" /><path d="M-26 20Q-21 14-17 20M17 20Q21 14 26 20M-27 25H27" fill="none" stroke="#1f5557" strokeWidth="2" /></>,
   bowdoin_folio: <><path d="M0-14Q-12-21-24-15V15Q-12 9 0 16 12 9 24 15V-15Q12-21 0-14z" fill="#f6ecd2" stroke={INK} strokeWidth="2" /><path d="M0-14V16" stroke={INK} strokeWidth="1.700" /><path d="M-20-9Q-12-13-4-8M-20-4Q-12-8-4-3M-20 1Q-12-3-4 2M-20 6Q-12 2-4 7" fill="none" stroke={INK} strokeWidth="1.200" /><circle cx="12" cy="-2" r="7.500" fill="none" stroke="#8a3c2d" strokeWidth="1.600" /><path d="M12-9V5M5-2H19M7-7L17 3M17-7L7 3" stroke="#8a3c2d" strokeWidth="1.100" /><path d="M-24 17Q-12 11 0 19 12 11 24 17" fill="none" stroke="#6b3d1d" strokeWidth="3" /></>,
@@ -517,25 +521,25 @@ const spider = [-1, 1].flatMap((s) => [`M${s * 5}-3Q${s * 17}-17 ${s * 24}-4`, `
 
 /** Line plates drawn in currentColor so slumbering and awakened states re-ink the same block. */
 const OLD_ONE_ART: Readonly<Record<OldOneId, ReactNode>> = {
-  cthulhu: <><path d="M-10-6Q-28-24-31-4-26-9-23-2-20-7-17 1-13-3-10 4zM10-6Q28-24 31-4 26-9 23-2 20-7 17 1 13-3 10 4z" fill="currentColor" fillOpacity=".28" strokeWidth="1.700" /><path d="M-12 0Q-15-26 0-28 15-26 12 0 10 6 0 6T-12 0z" fill="currentColor" fillOpacity=".5" strokeWidth="2" /><path d="M-8-9L-2-5-7-3zM8-9L2-5 7-3z" fill="#ffe04d" stroke="none" className="a-flicker" /><path d="M-9 4Q-16 16-9 24-5 28-4 23M-4 6Q-8 18-2 27M4 6Q8 18 2 27M9 4Q16 16 9 24 5 28 4 23M0 6V22M-6-20Q0-15 6-20M-4-24Q0-20 4-24" fill="none" strokeWidth="2.200" /></>,
-  azathoth: <><g className="a-spin">{Array.from({ length: 12 }, (_, i) => <path key={i} d="M0-13Q5-20-2-28" fill="none" strokeWidth="2" transform={`rotate(${i * 30})`} />)}</g><circle r="12" fill="currentColor" fillOpacity=".45" strokeWidth="2" /><path d="M0 0Q5-3 3-7T-6-5-6 5 4 8 10 1" fill="none" strokeWidth="2" /><circle r="2" fill="#ffe04d" stroke="none" /></>,
+  cthulhu: <><path d="M-10-6Q-28-24-31-4-26-9-23-2-20-7-17 1-13-3-10 4zM10-6Q28-24 31-4 26-9 23-2 20-7 17 1 13-3 10 4z" fill="currentColor" fillOpacity=".28" strokeWidth="1.700" /><path d="M-12 0Q-15-26 0-28 15-26 12 0 10 6 0 6T-12 0z" fill="currentColor" fillOpacity=".5" strokeWidth="2" /><path d="M-8-9L-2-5-7-3zM8-9L2-5 7-3z" fill="#ffe04d" stroke="none" /><path d="M-9 4Q-16 16-9 24-5 28-4 23M-4 6Q-8 18-2 27M4 6Q8 18 2 27M9 4Q16 16 9 24 5 28 4 23M0 6V22M-6-20Q0-15 6-20M-4-24Q0-20 4-24" fill="none" strokeWidth="2.200" /></>,
+  azathoth: <><g>{Array.from({ length: 12 }, (_, i) => <path key={i} d="M0-13Q5-20-2-28" fill="none" strokeWidth="2" transform={`rotate(${i * 30})`} />)}</g><circle r="12" fill="currentColor" fillOpacity=".45" strokeWidth="2" /><path d="M0 0Q5-3 3-7T-6-5-6 5 4 8 10 1" fill="none" strokeWidth="2" /><circle r="2" fill="#ffe04d" stroke="none" /></>,
   atlach_nacha: <><path d="M-29-29L29 29M29-29L-29 29M0-31V-10M-20-20Q0-12 20-20M-12-12Q0-7 12-12" fill="none" strokeWidth=".9" opacity=".6" /><path d={spider} fill="none" strokeWidth="2.300" /><ellipse cy="11" rx="9" ry="12" fill="currentColor" fillOpacity=".5" strokeWidth="2" /><circle cy="-5" r="6" fill="currentColor" fillOpacity=".7" strokeWidth="1.700" /><circle cx="-2.500" cy="-6" r="1.400" fill="#ffe04d" stroke="none" /><circle cx="2.500" cy="-6" r="1.400" fill="#ffe04d" stroke="none" /><path d="M-3 8L3 14M3 8L-3 14" strokeWidth="1.500" /></>,
   dagon: <><path d="M-15 6Q-18-16 0-24 18-16 15 6 8 16 0 16T-15 6z" fill="currentColor" fillOpacity=".38" strokeWidth="2" /><path d="M-15-4L-26-12-22 6-14 6M15-4L26-12 22 6 14 6M-5-23L0-31 5-23" fill="currentColor" fillOpacity=".25" strokeWidth="1.800" /><circle cx="-7" cy="-7" r="4.200" fill="#ffe04d" strokeWidth="1.500" /><circle cx="7" cy="-7" r="4.200" fill="#ffe04d" strokeWidth="1.500" /><circle cx="-7" cy="-7" r="1.500" fill="#160303" stroke="none" /><circle cx="7" cy="-7" r="1.500" fill="#160303" stroke="none" /><path d="M-10 6Q0 1 10 6L7 9 4 6 0 9-4 6-7 9zM-22 24Q-14 17-7 24T7 24 22 24" fill="none" strokeWidth="1.900" /></>,
-  hastur: <><path d="M0-29Q-15-26-15-8-24 8-22 28H22Q24 8 15-8 15-26 0-29z" fill="currentColor" fillOpacity=".34" strokeWidth="2" /><path d="M0-22Q-9-18-8-7 0 1 8-7 9-18 0-22z" fill="#120406" strokeWidth="1.300" /><path d="M0 4Q8 5 6 12M0 4Q-7 8-2 14M0 4Q-1-3 6-3M6 12Q4 17 9 18M-2 14Q-8 14-8 20M0 4L-7 1" fill="none" stroke="#ffe04d" strokeWidth="2.500" className="a-glow" /></>,
+  hastur: <><path d="M0-29Q-15-26-15-8-24 8-22 28H22Q24 8 15-8 15-26 0-29z" fill="currentColor" fillOpacity=".34" strokeWidth="2" /><path d="M0-22Q-9-18-8-7 0 1 8-7 9-18 0-22z" fill="#120406" strokeWidth="1.300" /><path d="M0 4Q8 5 6 12M0 4Q-7 8-2 14M0 4Q-1-3 6-3M6 12Q4 17 9 18M-2 14Q-8 14-8 20M0 4L-7 1" fill="none" stroke="#ffe04d" strokeWidth="2.500" /></>,
   ithaqua: <><path d="M-6-14Q-15-17-17-29M-11-18L-20-19M6-14Q15-17 17-29M11-18L20-19" fill="none" strokeWidth="2.500" /><path d="M-7-14H7L5 0H-5z" fill="currentColor" fillOpacity=".55" strokeWidth="1.800" /><path d="M-4-9L-1-7M4-9L1-7" stroke="#ffe04d" strokeWidth="2.500" /><path d="M-5 0Q-20 4-25 21M5 0Q20 4 25 21M-4 0L-8 28M4 0L8 28M-25 21L-29 27M-25 21L-22 28M25 21L29 27M25 21L22 28" fill="none" strokeWidth="2.200" /><path d="M-30-6Q-20-11-12-4T4 5M30-2Q20-7 14 1M-14 14Q0 8 14 15" fill="none" strokeWidth="1.200" opacity=".7" /></>,
-  nyarlathotep: <><path d="M0 28Q-4 8-3-2M0 28Q4 8 3-2" fill="none" strokeWidth="2" /><path d="M0-30Q12-19 5-8 22-13 27 2 14 11 4 1 3 7 0 8-3 7-4 1-14 11-27 2-22-13-5-8-12-19 0-30z" fill="currentColor" fillOpacity=".4" strokeWidth="2" /><ellipse cy="-18" rx="2.500" ry="6" fill="#ffe04d" stroke="none" className="a-flicker" /><ellipse cx="-16" cy="-1" rx="5.500" ry="2.500" fill="#ffe04d" stroke="none" className="a-flicker" /><ellipse cx="16" cy="-1" rx="5.500" ry="2.500" fill="#ffe04d" stroke="none" className="a-flicker" /><path d="M-3 12Q-16 13-19 25M3 12Q16 13 19 25M-2 18Q-10 20-10 29M2 18Q10 20 10 29" fill="none" strokeWidth="1.900" /></>,
+  nyarlathotep: <><path d="M0 28Q-4 8-3-2M0 28Q4 8 3-2" fill="none" strokeWidth="2" /><path d="M0-30Q12-19 5-8 22-13 27 2 14 11 4 1 3 7 0 8-3 7-4 1-14 11-27 2-22-13-5-8-12-19 0-30z" fill="currentColor" fillOpacity=".4" strokeWidth="2" /><ellipse cy="-18" rx="2.500" ry="6" fill="#ffe04d" stroke="none" /><ellipse cx="-16" cy="-1" rx="5.500" ry="2.500" fill="#ffe04d" stroke="none" /><ellipse cx="16" cy="-1" rx="5.500" ry="2.500" fill="#ffe04d" stroke="none" /><path d="M-3 12Q-16 13-19 25M3 12Q16 13 19 25M-2 18Q-10 20-10 29M2 18Q10 20 10 29" fill="none" strokeWidth="1.900" /></>,
   shub_niggurath: <><path d="M-8-9Q-27-10-25-28-17-15-5-17M8-9Q27-10 25-28 17-15 5-17" fill="currentColor" fillOpacity=".3" strokeWidth="2" /><path d="M-9-17H9L11-4 5 14 0 20-5 14-11-4z" fill="currentColor" fillOpacity=".45" strokeWidth="2" /><path d="M-7-7L-2-4M7-7L2-4" stroke="#ffe04d" strokeWidth="3" /><path d="M-3 10L0 13 3 10M0 20V30M-4 17L-7 28M4 17L7 28M-11-4L-21 0-11 3M11-4L21 0 11 3" fill="none" strokeWidth="1.800" /></>,
   shudde_mell: <><path d="M-27 26Q-24 2-8 3T6 14 21 7 14-15" fill="none" strokeWidth="12" opacity=".4" /><path d="M-27 26Q-24 2-8 3T6 14 21 7 14-15" fill="none" strokeWidth="1.500" strokeDasharray="1.500 5" /><circle cx="11" cy="-18" r="10" fill="#120406" strokeWidth="2.200" /><path d="M11-28L13-22M21-18L15-17M11-8L10-14M1-18L7-19M18-25L14-21M18-11L14-15M4-25L8-21M4-11L8-15" stroke="#ffe04d" strokeWidth="2" /><path d="M-30 29H30M-16 24L-12 29M2 23L-2 29M18 22L22 29" strokeWidth="1.700" /></>,
   tsathoggua: <><path d="M-14-9L-20-26-8-17M14-9L20-26 8-17" fill="currentColor" fillOpacity=".3" strokeWidth="2" /><path d="M-17-5Q-14-19 0-19T17-5Q26 5 25 25H-25Q-26 5-17-5z" fill="currentColor" fillOpacity=".42" strokeWidth="2" /><path d="M-11-7Q-7-4-3-7M11-7Q7-4 3-7" fill="none" stroke="#ffe04d" strokeWidth="2.800" /><path d="M-14 1Q0 9 14 1M-7 5L-6 9M7 5L6 9M-15 12Q0 20 15 12M-25 25L-27 30M-19 25V30M19 25V30M25 25L27 30" fill="none" strokeWidth="1.800" /></>,
   yig: <><path d="M6 25Q-24 29-22 14T5 8 17-4-2-11" fill="none" strokeWidth="8" opacity=".42" /><path d="M6 25Q-24 29-22 14T5 8 17-4-2-11" fill="none" strokeWidth="1.500" strokeDasharray="3 3" /><path d="M-2-6Q-17-7-19-17-11-27-1-22 6-17-2-6z" fill="currentColor" fillOpacity=".6" strokeWidth="2" /><path d="M-10-16L-7-15" stroke="#ffe04d" strokeWidth="3.500" /><path d="M-19-15L-27-13M-27-13L-31-16M-27-13L-30-9M6 25L16 27 20 23" fill="none" strokeWidth="1.700" /><path d="M11-27A8 8 0 1 0 22-16 9 9 0 0 1 11-27z" fill="#ffe04d" stroke="none" opacity=".85" /></>,
-  yog_sothoth: <><g fill="currentColor" fillOpacity=".25" strokeWidth="1.900"><circle cy="-11" r="13" /><circle cx="-11" cy="7" r="13" /><circle cx="11" cy="7" r="13" /><circle cx="-20" cy="-14" r="5.500" /><circle cx="21" cy="-13" r="6.500" /><circle cy="24" r="5" /></g><path d="M-3-4A4 4 0 1 1 3-4L4 7H-4z" fill="#ffe04d" stroke="none" className="a-glow" /></>,
+  yog_sothoth: <><g fill="currentColor" fillOpacity=".25" strokeWidth="1.900"><circle cy="-11" r="13" /><circle cx="-11" cy="7" r="13" /><circle cx="11" cy="7" r="13" /><circle cx="-20" cy="-14" r="5.500" /><circle cx="21" cy="-13" r="6.500" /><circle cy="24" r="5" /></g><path d="M-3-4A4 4 0 1 1 3-4L4 7H-4z" fill="#ffe04d" stroke="none" /></>,
 };
 
 export function OldOneArtworkSvg({ oldOneId, awakened = true, ...props }: ArtProps & { oldOneId: OldOneId; awakened?: boolean }) {
   const grand = oldOneId === 'cthulhu';
   return (
     <Art size={64} {...props} style={{ color: awakened ? '#ffb45e' : '#8b8577', ...props.style }}>
-      {grand && awakened && <circle r="34" fill="url(#es-halo-red)" className="a-glow" />}
+      {grand && awakened && <circle r="34" fill="url(#es-halo-red)" opacity=".8" />}
       <g stroke={awakened ? 'url(#es-gold-art)' : 'currentColor'}>{OLD_ONE_ART[oldOneId]}</g>
     </Art>
   );
@@ -545,7 +549,7 @@ export function OldOneArtworkSvg({ oldOneId, awakened = true, ...props }: ArtPro
 export function DreadEyeSvg(props: ArtProps) {
   return (
     <Art {...props}>
-      {Array.from({ length: 9 }, (_, i) => <g key={i} transform={`rotate(${i * 40}) scale(.92)`}><path className={i % 2 ? 'a-writhe-a' : 'a-writhe-b'} d="M0-9Q8-17 0-24T5-31" fill="none" stroke="#ffb79a" strokeWidth="2.500" /></g>)}
+      {Array.from({ length: 9 }, (_, i) => <g key={i} transform={`rotate(${i * 40}) scale(.92)`}><path d="M0-9Q8-17 0-24T5-31" fill="none" stroke="#ffb79a" strokeWidth="2.500" /></g>)}
       <path d="M-22 0Q0-19 22 0 0 19-22 0z" fill="#17040a" stroke="#ffe3b2" strokeWidth="2" /><circle r="8.500" fill="#ffb547" /><ellipse rx="2.400" ry="7.500" fill="#17040a" />
     </Art>
   );
@@ -564,7 +568,7 @@ export function ElderCrestSvg(props: ArtProps) {
   return (
     <Art title="Elder Seals" size={48} {...props}>
       <circle r="31" fill="url(#es-brass)" stroke="#1b1206" strokeWidth="1.500" /><circle r="26" fill="#0d2028" stroke="#1b1206" />
-      <g className="a-spin"><RuneRing r={21.500} count={12} color="#d9b563" /></g>
+      <g><RuneRing r={21.500} count={12} color="#d9b563" /></g>
       <path d={star(17, 7.500)} fill="url(#es-seal)" stroke="#ffe39a" strokeWidth="1.500" /><ellipse rx="5.500" ry="3.400" fill="#fff0bd" stroke="#1b1206" /><circle r="1.700" fill="#a12b3d" />
     </Art>
   );
@@ -583,7 +587,7 @@ export function SanityOrbSvg({ filled, ...props }: ArtProps & { filled: boolean 
 export function ActionLanternSvg({ lit, ...props }: ArtProps & { lit: boolean }) {
   return (
     <Art size={24} {...props}>
-      {lit && <circle cy="4" r="34" fill="url(#es-ember)" opacity=".6" className="a-flicker" />}
+      {lit && <circle cy="4" r="34" fill="url(#es-ember)" opacity=".6" />}
       <path d="M-9-17Q0-34 9-17" fill="none" stroke={lit ? '#d9b563' : '#5a5140'} strokeWidth="4" />
       <path d="M-14-17H14L10-9H-10zM-15 24H15L11 16H-11z" fill={lit ? 'url(#es-brass)' : '#453d2d'} stroke="#1b1206" strokeWidth="2" /><path d="M-10-9H10L13 16H-13z" fill={lit ? '#ffe6a0' : '#1d1912'} stroke={lit ? '#7c5e28' : '#453d2d'} strokeWidth="2.500" />
       {lit && <path d="M0-6Q7 4 3 10 0 13-3 10-7 4 0-6z" fill="#f0862b" />}
