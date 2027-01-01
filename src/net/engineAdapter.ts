@@ -9,18 +9,28 @@ import {
   createGame as engineCreateGame,
   getBlockedReasons as engineGetBlockedReasons,
   getLegalActions as engineGetLegalActions,
+  pickWinnableSeed as enginePickWinnableSeed,
   validateAction as engineValidateAction,
 } from '../engine';
 import type {
   BlockedActionReason,
   BoardVisualSnapshot,
+  Difficulty,
   EngineStepResult,
   GameAction,
   GameState,
   InvestigatorId,
   LegalAction,
+  PlayerCount,
   SetupConfig,
 } from '../engine/types';
+
+export interface WinnableSeedParams {
+  readonly difficulty: Difficulty;
+  readonly playerCount: PlayerCount;
+  readonly investigators: readonly InvestigatorId[];
+  readonly baseSeed: number;
+}
 
 export interface EngineAdapter {
   createGame(config: SetupConfig): EngineStepResult;
@@ -28,6 +38,8 @@ export interface EngineAdapter {
   getBlockedReasons(state: GameState, playerId?: InvestigatorId): readonly BlockedActionReason[];
   validateAction?(state: GameState, action: GameAction): string | null;
   applyAction(state: GameState, action: GameAction): EngineStepResult;
+  /** Optional winnable/fair starting seed selector used when `winnableDealsOnly` is enabled. */
+  pickWinnableSeed?(params: WinnableSeedParams): number;
 }
 
 /**
@@ -39,6 +51,7 @@ export const liveEngineAdapter: EngineAdapter = {
   getBlockedReasons: engineGetBlockedReasons,
   validateAction: engineValidateAction,
   applyAction: engineApplyAction,
+  pickWinnableSeed: (params) => enginePickWinnableSeed(params).seed,
 };
 
 /**

@@ -1,4 +1,25 @@
 export {
+  BOT_THINK_DELAY_MS,
+  COACH_ENABLED_STORAGE_KEY,
+  describeActionReason,
+  getBotLegalActions,
+  getNextBotActor,
+  heuristicCoachScorer,
+  loadCoachEnabled,
+  loadDefaultCoachScorer,
+  MAX_COACH_SUGGESTIONS,
+  pickBotAction,
+  resetCachedCoachScorer,
+  saveCoachEnabled,
+  scoreLegalActionsHeuristic,
+  type CoachEvaluation,
+  type CoachModelSource,
+  type CoachRankedAction,
+  type CoachScorer,
+  type CoachSuggestion,
+} from './aiCoach';
+
+export {
   arePlaybackInputsLocked,
   compactEventHistoryForMemory,
   createPlaybackState,
@@ -65,6 +86,7 @@ export {
   shouldConfirmBeforeUnload,
   syncTelemetryRecorderFromResync,
   useGameController,
+  type CoachViewModel,
   type GameControllerViewModel,
   type GameNotice,
   type GameNoticeKind,

@@ -130,6 +130,7 @@ export interface PeerHostTransportOptions {
   readonly difficulty?: Difficulty;
   readonly targetPlayerCount?: PlayerCount;
   readonly allowUndo?: boolean;
+  readonly winnableDealsOnly?: boolean;
   readonly expectedGmHash?: string;
   readonly peerConfig?: PeerJsConfigOptions;
   readonly baseUrl?: string;
@@ -200,6 +201,7 @@ export class PeerJsHostTransport implements GameTransport {
       difficulty: options.difficulty,
       targetPlayerCount: options.targetPlayerCount,
       allowUndo: options.allowUndo,
+      winnableDealsOnly: options.winnableDealsOnly,
       expectedGmHash: options.expectedGmHash,
       now: this.now,
     });
@@ -741,6 +743,7 @@ export class PeerJsHostTransport implements GameTransport {
     readonly targetPlayerCount?: PlayerCount;
     readonly seed?: number | null;
     readonly allowUndo?: boolean;
+    readonly winnableDealsOnly?: boolean;
   }): void {
     if (this.disposed) return;
     const msg = this.authority.updateSettings(this.localPlayerId, patch);
@@ -748,6 +751,57 @@ export class PeerJsHostTransport implements GameTransport {
       this.broadcast(msg);
       this.emitter.emit('lobbyChanged', msg.lobby);
     }
+  }
+
+  addBotSeat(investigatorId?: InvestigatorId | null): void {
+    if (this.disposed) return;
+    const res = this.authority.addBotSeat(this.localPlayerId, investigatorId);
+    if (!res.ok) {
+      this.emitter.emit('error', { code: res.error.code, message: res.error.message });
+      return;
+    }
+    this.broadcast(res.broadcastLobby);
+    this.emitter.emit('lobbyChanged', res.broadcastLobby.lobby);
+  }
+
+  removeBotSeat(playerId: string): void {
+    if (this.disposed) return;
+    const res = this.authority.removeBotSeat(this.localPlayerId, playerId);
+    if (!res.ok) {
+      this.emitter.emit('error', { code: res.error.code, message: res.error.message });
+      return;
+    }
+    this.broadcast(res.broadcastLobby);
+    this.emitter.emit('lobbyChanged', res.broadcastLobby.lobby);
+  }
+
+  setSeatBot(seatIndexOrPlayerId: number | string, isBot: boolean): void {
+    if (this.disposed) return;
+    const res = this.authority.setSeatBot(this.localPlayerId, seatIndexOrPlayerId, isBot);
+    if (!res.ok) {
+      this.emitter.emit('error', { code: res.error.code, message: res.error.message });
+      return;
+    }
+    this.broadcast(res.broadcastLobby);
+    this.emitter.emit('lobbyChanged', res.broadcastLobby.lobby);
+  }
+
+  assignBotToSeat(investigatorId: InvestigatorId, enable: boolean): void {
+    if (this.disposed) return;
+    const res = this.authority.handleHostSeatControl({
+      protocolVersion: PROTOCOL_VERSION,
+      type: 'HOST_SEAT_CONTROL_REQUEST',
+      playerId: this.localPlayerId,
+      investigatorId,
+      mode: enable ? 'assign_bot' : 'release_bot',
+    });
+    if (!res.ok) {
+      this.emitter.emit('error', { code: res.error.code, message: res.error.message });
+      return;
+    }
+    this.broadcast(res.broadcastLobby);
+    this.emitConnectionChanged();
+    this.emitter.emit('lobbyChanged', res.broadcastLobby.lobby);
   }
 
   setLocalRole(role: ParticipantRole): void {
@@ -1648,6 +1702,7 @@ export class PeerJsGuestTransport implements GameTransport {
     readonly targetPlayerCount?: PlayerCount;
     readonly seed?: number | null;
     readonly allowUndo?: boolean;
+    readonly winnableDealsOnly?: boolean;
   }): void {
     // Only the host may mutate lobby settings; guests ignore cleanly.
   }
@@ -1699,6 +1754,16 @@ export class PeerJsGuestTransport implements GameTransport {
       playerId: this.localPlayerId,
       investigatorId,
       mode: 'release_seat',
+    });
+  }
+
+  assignBotToSeat(investigatorId: InvestigatorId, enable: boolean): void {
+    this.send({
+      protocolVersion: PROTOCOL_VERSION,
+      type: 'HOST_SEAT_CONTROL_REQUEST',
+      playerId: this.localPlayerId,
+      investigatorId,
+      mode: enable ? 'assign_bot' : 'release_bot',
     });
   }
 

@@ -83,6 +83,8 @@ export interface LobbyPlayer {
   readonly connectionStatus: PeerQuality;
   readonly lastSeenAt: number;
   readonly latencyMs: number | null;
+  /** True when this investigator seat is played autonomously by an AI Bot. */
+  readonly isBot?: boolean;
   /** Optional playerId currently proxying/playing for this seat while the owner is away. */
   readonly proxyByPlayerId?: string | null;
   /** True when this seat was released or stepped away from and is open to claim mid-game. */
@@ -108,6 +110,8 @@ export interface LobbyState {
   readonly gameId?: string | null;
   /** Whether rule-safe Undo (before RNG or card reveal) is enabled in this room. Defaults to true. */
   readonly allowUndo?: boolean;
+  /** Whether new games screen starting deals for winnable configurations. Defaults to true. */
+  readonly winnableDealsOnly?: boolean;
   readonly players: readonly LobbyPlayer[];
   /** Unlimited connected spectators watching this room (both lobby & mid-game late-joiners). */
   readonly spectators?: readonly SpectatorPeer[];
@@ -163,7 +167,7 @@ export interface HostSeatControlRequestMessage {
   readonly type: 'HOST_SEAT_CONTROL_REQUEST';
   readonly playerId: string;
   readonly investigatorId: InvestigatorId;
-  readonly mode: 'toggle_proxy' | 'release_seat';
+  readonly mode: 'toggle_proxy' | 'release_seat' | 'assign_bot' | 'release_bot';
 }
 
 export type GmCommand =
@@ -185,6 +189,11 @@ export type GmCommand =
       readonly kind: 'set_seat_proxy';
       readonly investigatorId: InvestigatorId;
       readonly proxyPlayerId: string | null;
+    }
+  | {
+      readonly kind: 'set_seat_bot';
+      readonly investigatorId: InvestigatorId;
+      readonly isBot: boolean;
     }
   | {
       readonly kind: 'set_gm_control_all';
@@ -560,6 +569,8 @@ export function isValidGmCommand(raw: unknown): raw is GmCommand {
         (raw.proxyPlayerId === null ||
           (typeof raw.proxyPlayerId === 'string' && raw.proxyPlayerId.length > 0))
       );
+    case 'set_seat_bot':
+      return isValidInvestigatorId(raw.investigatorId) && typeof raw.isBot === 'boolean';
     case 'set_gm_control_all':
       return typeof raw.enabled === 'boolean';
     case 'set_allow_undo':
@@ -602,7 +613,10 @@ export function isNetMessage(raw: unknown): raw is NetMessage {
       return (
         typeof raw.playerId === 'string' &&
         isValidInvestigatorId(raw.investigatorId) &&
-        (raw.mode === 'toggle_proxy' || raw.mode === 'release_seat')
+        (raw.mode === 'toggle_proxy' ||
+          raw.mode === 'release_seat' ||
+          raw.mode === 'assign_bot' ||
+          raw.mode === 'release_bot')
       );
     case 'GM_COMMAND_REQUEST':
       return (

@@ -119,6 +119,7 @@ export interface MockHostOptions {
   readonly difficulty?: Difficulty;
   readonly targetPlayerCount?: PlayerCount;
   readonly allowUndo?: boolean;
+  readonly winnableDealsOnly?: boolean;
   readonly expectedGmHash?: string;
   readonly storage?: StorageLike | null;
   readonly now?: () => number;
@@ -159,6 +160,7 @@ export class MockHostTransport implements GameTransport {
       difficulty: options.difficulty,
       targetPlayerCount: options.targetPlayerCount,
       allowUndo: options.allowUndo,
+      winnableDealsOnly: options.winnableDealsOnly,
       expectedGmHash: options.expectedGmHash,
       now: this.now,
     });
@@ -463,12 +465,60 @@ export class MockHostTransport implements GameTransport {
     readonly targetPlayerCount?: PlayerCount;
     readonly seed?: number | null;
     readonly allowUndo?: boolean;
+    readonly winnableDealsOnly?: boolean;
   }): void {
     const msg = this.authority.updateSettings(this.localPlayerId, patch);
     if (msg) {
       this.broadcast(msg);
       this.emitter.emit('lobbyChanged', msg.lobby);
     }
+  }
+
+  addBotSeat(investigatorId?: InvestigatorId | null): void {
+    const res = this.authority.addBotSeat(this.localPlayerId, investigatorId);
+    if (!res.ok) {
+      this.emitter.emit('error', { code: res.error.code, message: res.error.message });
+      return;
+    }
+    this.broadcast(res.broadcastLobby);
+    this.emitter.emit('lobbyChanged', res.broadcastLobby.lobby);
+  }
+
+  removeBotSeat(playerId: string): void {
+    const res = this.authority.removeBotSeat(this.localPlayerId, playerId);
+    if (!res.ok) {
+      this.emitter.emit('error', { code: res.error.code, message: res.error.message });
+      return;
+    }
+    this.broadcast(res.broadcastLobby);
+    this.emitter.emit('lobbyChanged', res.broadcastLobby.lobby);
+  }
+
+  setSeatBot(seatIndexOrPlayerId: number | string, isBot: boolean): void {
+    const res = this.authority.setSeatBot(this.localPlayerId, seatIndexOrPlayerId, isBot);
+    if (!res.ok) {
+      this.emitter.emit('error', { code: res.error.code, message: res.error.message });
+      return;
+    }
+    this.broadcast(res.broadcastLobby);
+    this.emitter.emit('lobbyChanged', res.broadcastLobby.lobby);
+  }
+
+  assignBotToSeat(investigatorId: InvestigatorId, enable: boolean): void {
+    const res = this.authority.handleHostSeatControl({
+      protocolVersion: PROTOCOL_VERSION,
+      type: 'HOST_SEAT_CONTROL_REQUEST',
+      playerId: this.localPlayerId,
+      investigatorId,
+      mode: enable ? 'assign_bot' : 'release_bot',
+    });
+    if (!res.ok) {
+      this.emitter.emit('error', { code: res.error.code, message: res.error.message });
+      return;
+    }
+    this.broadcast(res.broadcastLobby);
+    this.emitter.emit('connectionChanged', this.getConnectionInfo());
+    this.emitter.emit('lobbyChanged', res.broadcastLobby.lobby);
   }
 
   setLocalRole(role: ParticipantRole): void {
@@ -1124,6 +1174,16 @@ export class MockGuestTransport implements GameTransport {
       playerId: this.localPlayerId,
       investigatorId,
       mode: 'release_seat',
+    });
+  }
+
+  assignBotToSeat(investigatorId: InvestigatorId, enable: boolean): void {
+    this.bus.sendToHost(this.roomCode, this.peerId, {
+      protocolVersion: PROTOCOL_VERSION,
+      type: 'HOST_SEAT_CONTROL_REQUEST',
+      playerId: this.localPlayerId,
+      investigatorId,
+      mode: enable ? 'assign_bot' : 'release_bot',
     });
   }
 

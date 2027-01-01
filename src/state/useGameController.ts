@@ -23,6 +23,7 @@ import {
   type WardStatus,
   type WardUnlockResult,
 } from '../auth/wardGate';
+import { loadProvenWinnableSeeds } from '../engine';
 import { INVESTIGATOR_IDS, INVESTIGATORS } from '../engine/catalog';
 import type {
   BlockedActionReason,
@@ -99,6 +100,18 @@ import {
   type UndoStatus,
 } from '../net';
 import {
+  BOT_THINK_DELAY_MS,
+  getNextBotActor,
+  loadCoachEnabled,
+  loadDefaultCoachScorer,
+  pickBotAction,
+  saveCoachEnabled,
+  type CoachEvaluation,
+  type CoachModelSource,
+  type CoachScorer,
+  type CoachSuggestion,
+} from './aiCoach';
+import {
   arePlaybackInputsLocked,
   getActiveEventDurationMs,
   isPlaybackPlayingSequence,
@@ -150,6 +163,7 @@ export interface SeatControlsViewModel {
   readonly stepAwayToSpectate: () => void;
   readonly toggleProxySeat: (investigatorId: InvestigatorId, enable?: boolean) => void;
   readonly releaseAfkSeat: (investigatorId: InvestigatorId) => void;
+  readonly assignBotToSeat: (investigatorId: InvestigatorId, enable: boolean) => void;
   readonly canClaimAnySeat: boolean;
   readonly claimableInvestigators: readonly InvestigatorId[];
   readonly proxiedByMeInvestigators: readonly InvestigatorId[];
@@ -167,9 +181,21 @@ export interface GmViewModel {
   ) => void;
   readonly moveSeatToSpectator: (investigatorId: InvestigatorId) => void;
   readonly setSeatProxy: (investigatorId: InvestigatorId, proxyPlayerId: string | null) => void;
+  readonly setSeatBot: (investigatorId: InvestigatorId, isBot: boolean) => void;
   readonly setControlAllSeats: (enabled: boolean) => void;
   readonly setAllowUndo: (allowUndo: boolean) => void;
   readonly becomeHost: () => Promise<TakeOverHostResult>;
+}
+
+export interface CoachViewModel {
+  readonly enabled: boolean;
+  readonly loading: boolean;
+  readonly ready: boolean;
+  readonly modelSource: CoachModelSource;
+  readonly winProb: number | null;
+  readonly suggestions: readonly CoachSuggestion[];
+  readonly toggleEnabled: () => void;
+  readonly applyBestSuggestion: () => Promise<SendActionResult>;
 }
 
 export type TelemetrySubmitResult =
@@ -239,6 +265,8 @@ export interface UseGameControllerOptions {
   readonly initialInviteSearch?: string;
   readonly autoJoinInvite?: boolean;
   readonly defaultPlaybackSpeed?: PlaybackSpeed;
+  readonly coachScorerLoader?: () => Promise<CoachScorer | null>;
+  readonly botThinkDelayMs?: number;
   readonly createTransportOverride?: (params: {
     readonly kind: 'solo' | 'local' | 'online_host' | 'online_guest';
     readonly playerId: string;
@@ -249,6 +277,7 @@ export interface UseGameControllerOptions {
     readonly difficulty?: Difficulty;
     readonly targetPlayerCount?: PlayerCount;
     readonly allowUndo?: boolean;
+    readonly winnableDealsOnly?: boolean;
   }) => GameTransport;
 }
 
@@ -295,24 +324,48 @@ export interface GameControllerViewModel {
   readonly blockedReasons: readonly BlockedActionReason[];
   readonly dispatchAction: (action: GameAction) => Promise<SendActionResult>;
 
-  // Rule-Safe Undo & Collaborative Map Pings
+  // Rule-Safe Undo, Winnable Deals & Collaborative Map Pings
   readonly allowUndo: boolean;
+  readonly winnableDealsOnly: boolean;
   readonly canUndo: boolean;
   readonly undoBlockedReason: string | null;
   readonly undoLastAction: () => Promise<SendActionResult>;
   readonly activePings: readonly BoardPing[];
   readonly sendBoardPing: (locationId: LocationId) => void;
 
+  // Bot Investigators, All-Bot Spectate & AI Strategy Coach
+  readonly hasBotSeats: boolean;
+  readonly activeBotInvestigatorId: InvestigatorId | 'any' | null;
+  readonly addBotSeat: (investigatorId?: InvestigatorId | null) => void;
+  readonly removeBotSeat: (playerId: string) => void;
+  readonly setSeatBot: (seatIndexOrPlayerId: number | string, isBot: boolean) => void;
+  readonly assignBotToSeat: (investigatorId: InvestigatorId, enable: boolean) => void;
+  readonly startBotSpectateLobby: (
+    countOrOptions?:
+      | PlayerCount
+      | {
+          readonly targetPlayerCount?: PlayerCount;
+          readonly difficulty?: Difficulty;
+          readonly allowUndo?: boolean;
+          readonly winnableDealsOnly?: boolean;
+          readonly autoStart?: boolean;
+          readonly seed?: number;
+        },
+  ) => { readonly ok: true } | { readonly ok: false; readonly reason: string };
+  readonly coach: CoachViewModel;
+
   // Lobby & Session Controls
   readonly openSoloLobby: (options?: {
     readonly difficulty?: Difficulty;
     readonly targetPlayerCount?: PlayerCount;
     readonly allowUndo?: boolean;
+    readonly winnableDealsOnly?: boolean;
   }) => void;
   readonly startQuickSoloGame: (options?: {
     readonly difficulty?: Difficulty;
     readonly targetPlayerCount?: PlayerCount;
     readonly allowUndo?: boolean;
+    readonly winnableDealsOnly?: boolean;
     readonly seats?: readonly LocalSeatDraft[];
     readonly seed?: number;
   }) => { readonly ok: true } | { readonly ok: false; readonly reason: string };
@@ -320,12 +373,14 @@ export interface GameControllerViewModel {
     readonly difficulty?: Difficulty;
     readonly targetPlayerCount?: PlayerCount;
     readonly allowUndo?: boolean;
+    readonly winnableDealsOnly?: boolean;
   }) => void;
   readonly hostOnlineRoom: (options?: {
     readonly playerName?: string;
     readonly difficulty?: Difficulty;
     readonly roomCode?: string;
     readonly allowUndo?: boolean;
+    readonly winnableDealsOnly?: boolean;
   }) => void;
   readonly joinOnlineRoom: (
     roomCode: string,
@@ -345,6 +400,7 @@ export interface GameControllerViewModel {
     readonly targetPlayerCount?: PlayerCount;
     readonly seed?: number | null;
     readonly allowUndo?: boolean;
+    readonly winnableDealsOnly?: boolean;
   }) => void;
   readonly setLocalSeats: (seats: readonly LocalSeatDraft[]) => void;
   readonly setSoloPartyCount: (count: PlayerCount) => void;
@@ -468,9 +524,10 @@ export function syncTelemetryRecorderFromResync(params: {
   readonly gameId: string | undefined;
   readonly state: GameState;
   readonly allowUndo: boolean;
+  readonly winnableDealsOnly?: boolean;
   readonly actionLog?: readonly ActionLogEntry[];
 }): void {
-  const { recorder, engine, mode, gameId, state, allowUndo, actionLog } = params;
+  const { recorder, engine, mode, gameId, state, allowUndo, winnableDealsOnly, actionLog } = params;
   if (actionLog && actionLog.length > 0 && actionLog.length > recorder.getActionCount()) {
     try {
       const setup = deriveSetupFromState(state);
@@ -481,6 +538,7 @@ export function syncTelemetryRecorderFromResync(params: {
         initialState: cursor,
         setup,
         allowUndo,
+        winnableDealsOnly,
         startedAtMs: actionLog[0]?.timestampMs,
       });
       for (const entry of actionLog) {
@@ -504,6 +562,7 @@ export function syncTelemetryRecorderFromResync(params: {
       mode,
       initialState: state,
       allowUndo,
+      winnableDealsOnly,
     });
   }
 }
@@ -726,6 +785,8 @@ export function useGameController(
     initialInviteSearch,
     autoJoinInvite = true,
     defaultPlaybackSpeed = 'normal',
+    coachScorerLoader,
+    botThinkDelayMs = BOT_THINK_DELAY_MS,
     createTransportOverride,
   } = options;
 
@@ -776,6 +837,16 @@ export function useGameController(
   const isActionInFlightRef = useRef<boolean>(false);
   const inFlightTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const prevIsMyTurnRef = useRef<boolean>(false);
+
+  // Lazy AI Coach & Authoritative Bot Loop state
+  const [coachEnabled, setCoachEnabledState] = useState<boolean>(() =>
+    loadCoachEnabled(storage.local, false),
+  );
+  const [coachScorer, setCoachScorer] = useState<CoachScorer | null>(null);
+  const [coachLoading, setCoachLoading] = useState<boolean>(false);
+  const coachLoadRequestedRef = useRef<boolean>(false);
+  const botTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const botDispatchingRef = useRef<boolean>(false);
 
   // Telemetry state & recorder
   const telemetryRecorderRef = useRef<GameTelemetryRecorder | null>(null);
@@ -917,6 +988,11 @@ export function useGameController(
   }, []);
 
   const detachTransport = useCallback(() => {
+    if (botTimerRef.current !== null) {
+      clearTimeout(botTimerRef.current);
+      botTimerRef.current = null;
+    }
+    botDispatchingRef.current = false;
     for (const unsub of unsubsRef.current) {
       unsub();
     }
@@ -982,6 +1058,7 @@ export function useGameController(
         const authoritativeGameId =
           payload.gameId ?? transport.getLobby()?.gameId ?? undefined;
         const currentAllowUndo = transport.getLobby()?.allowUndo ?? true;
+        const currentWinnableDealsOnly = transport.getLobby()?.winnableDealsOnly ?? true;
 
         if (payload.undoApplied) {
           const snapshot = recorder.buildRecord();
@@ -1007,6 +1084,7 @@ export function useGameController(
             mode: transport.mode,
             initialState: payload.state,
             allowUndo: currentAllowUndo,
+            winnableDealsOnly: currentWinnableDealsOnly,
           });
           finalizedGameIdRef.current = null;
           setUploadStatus('idle');
@@ -1019,6 +1097,7 @@ export function useGameController(
               mode: transport.mode,
               initialState: prevState,
               allowUndo: currentAllowUndo,
+              winnableDealsOnly: currentWinnableDealsOnly,
             });
           }
           if (prevState) {
@@ -1036,6 +1115,7 @@ export function useGameController(
             gameId: authoritativeGameId,
             state: payload.state,
             allowUndo: currentAllowUndo,
+            winnableDealsOnly: currentWinnableDealsOnly,
             actionLog: payload.actionLog,
           });
         }
@@ -1171,6 +1251,13 @@ export function useGameController(
     return attachMobileWakeRecovery(() => transportRef.current);
   }, []);
 
+  // Quietly hydrate Layer-1 proven-winnable seed bank once Ward Gate unlocks
+  useEffect(() => {
+    if (wardStatus.unlocked) {
+      void loadProvenWinnableSeeds().catch(() => {});
+    }
+  }, [wardStatus.unlocked]);
+
   // Keep phone screen awake during active Solo, Local, or Online gameplay
   useEffect(() => {
     const isOngoing = liveState !== null && liveState.outcome.status === 'ongoing';
@@ -1255,6 +1342,7 @@ export function useGameController(
       readonly difficulty?: Difficulty;
       readonly targetPlayerCount?: PlayerCount;
       readonly allowUndo?: boolean;
+      readonly winnableDealsOnly?: boolean;
     }) => {
       playbackRunnerRef.current?.reset();
       setLiveState(null);
@@ -1267,6 +1355,7 @@ export function useGameController(
             difficulty: opts?.difficulty,
             targetPlayerCount: opts?.targetPlayerCount,
             allowUndo: opts?.allowUndo,
+            winnableDealsOnly: opts?.winnableDealsOnly,
           })
         : new LocalGameTransport({
             mode: 'solo',
@@ -1276,6 +1365,7 @@ export function useGameController(
             difficulty: opts?.difficulty,
             targetPlayerCount: opts?.targetPlayerCount,
             allowUndo: opts?.allowUndo,
+            winnableDealsOnly: opts?.winnableDealsOnly,
             storage: storage.local,
           });
       attachTransport(transport);
@@ -1288,6 +1378,7 @@ export function useGameController(
       readonly difficulty?: Difficulty;
       readonly targetPlayerCount?: PlayerCount;
       readonly allowUndo?: boolean;
+      readonly winnableDealsOnly?: boolean;
       readonly seats?: readonly LocalSeatDraft[];
       readonly seed?: number;
     }): { readonly ok: true } | { readonly ok: false; readonly reason: string } => {
@@ -1302,6 +1393,7 @@ export function useGameController(
             difficulty: opts?.difficulty,
             targetPlayerCount: opts?.targetPlayerCount,
             allowUndo: opts?.allowUndo,
+            winnableDealsOnly: opts?.winnableDealsOnly,
           })
         : new LocalGameTransport({
             mode: 'solo',
@@ -1311,6 +1403,7 @@ export function useGameController(
             difficulty: opts?.difficulty,
             targetPlayerCount: opts?.targetPlayerCount,
             allowUndo: opts?.allowUndo,
+            winnableDealsOnly: opts?.winnableDealsOnly,
             storage: storage.local,
           });
       attachTransport(transport);
@@ -1326,11 +1419,77 @@ export function useGameController(
     [attachTransport, createTransportOverride, engine, profile.name, profile.playerId, storage.local],
   );
 
+  const startBotSpectateLobby = useCallback(
+    (
+      countOrOptions?:
+        | PlayerCount
+        | {
+            readonly targetPlayerCount?: PlayerCount;
+            readonly difficulty?: Difficulty;
+            readonly allowUndo?: boolean;
+            readonly winnableDealsOnly?: boolean;
+            readonly autoStart?: boolean;
+            readonly seed?: number;
+          },
+    ): { readonly ok: true } | { readonly ok: false; readonly reason: string } => {
+      const opts =
+        typeof countOrOptions === 'number'
+          ? { targetPlayerCount: countOrOptions }
+          : (countOrOptions ?? {});
+      const count: PlayerCount = opts.targetPlayerCount ?? 4;
+      const autoStart = opts.autoStart ?? true;
+      playbackRunnerRef.current?.reset();
+      setLiveState(null);
+      setStateSeq(0);
+      const transport = createTransportOverride
+        ? createTransportOverride({
+            kind: 'solo',
+            playerId: profile.playerId,
+            playerName: profile.name,
+            difficulty: opts.difficulty,
+            targetPlayerCount: count,
+            allowUndo: opts.allowUndo,
+            winnableDealsOnly: opts.winnableDealsOnly,
+          })
+        : new LocalGameTransport({
+            mode: 'solo',
+            playerId: profile.playerId,
+            playerName: profile.name,
+            engine,
+            difficulty: opts.difficulty,
+            targetPlayerCount: count,
+            allowUndo: opts.allowUndo,
+            winnableDealsOnly: opts.winnableDealsOnly,
+            storage: storage.local,
+          });
+      attachTransport(transport);
+      const botSeats: LocalSeatDraft[] = Array.from({ length: count }, (_, idx) => ({
+        name: `AI Bot #${idx + 1}`,
+        investigatorId: null,
+        isBot: true,
+      }));
+      transport.setLocalSeats?.(botSeats);
+      if (transport.getLocalSeats) {
+        setLocalSeatsState([...transport.getLocalSeats()]);
+      }
+      if (!autoStart) {
+        return { ok: true };
+      }
+      const res = transport.startGame({ seed: opts.seed });
+      if (!res.ok) {
+        setLastError(res.reason);
+      }
+      return res;
+    },
+    [attachTransport, createTransportOverride, engine, profile.name, profile.playerId, storage.local],
+  );
+
   const openLocalLobby = useCallback(
     (opts?: {
       readonly difficulty?: Difficulty;
       readonly targetPlayerCount?: PlayerCount;
       readonly allowUndo?: boolean;
+      readonly winnableDealsOnly?: boolean;
     }) => {
       playbackRunnerRef.current?.reset();
       setLiveState(null);
@@ -1343,6 +1502,7 @@ export function useGameController(
             difficulty: opts?.difficulty,
             targetPlayerCount: opts?.targetPlayerCount,
             allowUndo: opts?.allowUndo,
+            winnableDealsOnly: opts?.winnableDealsOnly,
           })
         : new LocalGameTransport({
             mode: 'local',
@@ -1352,6 +1512,7 @@ export function useGameController(
             difficulty: opts?.difficulty,
             targetPlayerCount: opts?.targetPlayerCount,
             allowUndo: opts?.allowUndo,
+            winnableDealsOnly: opts?.winnableDealsOnly,
             storage: storage.local,
           });
       attachTransport(transport);
@@ -1365,6 +1526,7 @@ export function useGameController(
       readonly difficulty?: Difficulty;
       readonly roomCode?: string;
       readonly allowUndo?: boolean;
+      readonly winnableDealsOnly?: boolean;
     }) => {
       const effectiveName = opts?.playerName?.trim() || profile.name.trim() || 'Investigator';
       if (effectiveName !== profile.name) {
@@ -1387,6 +1549,7 @@ export function useGameController(
             preferredRoomCode,
             difficulty: opts?.difficulty,
             allowUndo: opts?.allowUndo,
+            winnableDealsOnly: opts?.winnableDealsOnly,
           })
         : new PeerJsHostTransport({
             playerId: profile.playerId,
@@ -1396,6 +1559,7 @@ export function useGameController(
             preferredRoomCode,
             difficulty: opts?.difficulty,
             allowUndo: opts?.allowUndo,
+            winnableDealsOnly: opts?.winnableDealsOnly,
             peerConfig,
             storage: storage.local,
           });
@@ -1531,6 +1695,7 @@ export function useGameController(
       readonly targetPlayerCount?: PlayerCount;
       readonly seed?: number | null;
       readonly allowUndo?: boolean;
+      readonly winnableDealsOnly?: boolean;
     }) => {
       transportRef.current?.updateLobbySettings(patch);
     },
@@ -1555,6 +1720,28 @@ export function useGameController(
 
   const releaseAfkSeat = useCallback((investigatorId: InvestigatorId) => {
     transportRef.current?.releaseAfkSeat?.(investigatorId);
+  }, []);
+
+  const addBotSeat = useCallback((investigatorId?: InvestigatorId | null) => {
+    transportRef.current?.addBotSeat?.(investigatorId);
+    if (transportRef.current?.getLocalSeats) {
+      setLocalSeatsState([...transportRef.current.getLocalSeats()]);
+    }
+  }, []);
+
+  const removeBotSeat = useCallback((playerId: string) => {
+    transportRef.current?.removeBotSeat?.(playerId);
+  }, []);
+
+  const setSeatBot = useCallback((seatIndexOrPlayerId: number | string, isBot: boolean) => {
+    transportRef.current?.setSeatBot?.(seatIndexOrPlayerId, isBot);
+    if (transportRef.current?.getLocalSeats) {
+      setLocalSeatsState([...transportRef.current.getLocalSeats()]);
+    }
+  }, []);
+
+  const assignBotToSeat = useCallback((investigatorId: InvestigatorId, enable: boolean) => {
+    transportRef.current?.assignBotToSeat?.(investigatorId, enable);
   }, []);
 
   const setLocalSeats = useCallback((seats: readonly LocalSeatDraft[]) => {
@@ -1780,11 +1967,11 @@ export function useGameController(
   );
 
   const isSpectator = useMemo<boolean>(() => {
-    if (mode === 'solo' || mode === 'local') {
-      return false;
-    }
     if (spectators.some((s) => s.playerId === profile.playerId)) {
       return true;
+    }
+    if (mode === 'solo' || mode === 'local') {
+      return false;
     }
     if (lobby?.players.some((p) => p.playerId === profile.playerId)) {
       return false;
@@ -1852,6 +2039,7 @@ export function useGameController(
       stepAwayToSpectate,
       toggleProxySeat,
       releaseAfkSeat,
+      assignBotToSeat,
       canClaimAnySeat: claimableInvestigators.length > 0,
       claimableInvestigators,
       proxiedByMeInvestigators,
@@ -1861,6 +2049,7 @@ export function useGameController(
       stepAwayToSpectate,
       toggleProxySeat,
       releaseAfkSeat,
+      assignBotToSeat,
       claimableInvestigators,
       proxiedByMeInvestigators,
     ],
@@ -1954,6 +2143,18 @@ export function useGameController(
     [gmHashProof],
   );
 
+  const gmSetSeatBot = useCallback(
+    (investigatorId: InvestigatorId, isBot: boolean) => {
+      if (!gmHashProof) return;
+      transportRef.current?.sendGmCommand?.(gmHashProof, {
+        kind: 'set_seat_bot',
+        investigatorId,
+        isBot,
+      });
+    },
+    [gmHashProof],
+  );
+
   const gmSetControlAllSeats = useCallback(
     (enabled: boolean) => {
       if (!gmHashProof) return;
@@ -2021,6 +2222,7 @@ export function useGameController(
       assignSpectatorToSeat: gmAssignSpectatorToSeat,
       moveSeatToSpectator: gmMoveSeatToSpectator,
       setSeatProxy: gmSetSeatProxy,
+      setSeatBot: gmSetSeatBot,
       setControlAllSeats: gmSetControlAllSeats,
       setAllowUndo: gmSetAllowUndo,
       becomeHost: gmBecomeHost,
@@ -2034,6 +2236,7 @@ export function useGameController(
       gmAssignSpectatorToSeat,
       gmMoveSeatToSpectator,
       gmSetSeatProxy,
+      gmSetSeatBot,
       gmSetControlAllSeats,
       gmSetAllowUndo,
       gmBecomeHost,
@@ -2045,10 +2248,10 @@ export function useGameController(
 
   const localInvestigatorIds = useMemo<readonly InvestigatorId[]>(() => {
     if (!liveState) return [];
-    if (!lobby || lobby.mode === 'solo' || lobby.mode === 'local') {
+    if (!canControlAnySeat) return [];
+    if (!lobby) {
       return liveState.investigators.map((inv) => inv.id);
     }
-    if (!canControlAnySeat) return [];
     const controlled: InvestigatorId[] = [];
     for (const inv of liveState.investigators) {
       if (canPlayerControlInvestigator(lobby, profile.playerId, inv.id)) {
@@ -2067,11 +2270,14 @@ export function useGameController(
     if (!canControlAnySeat || !liveState || liveState.outcome.status !== 'ongoing') {
       return false;
     }
-    if (!lobby || lobby.mode === 'solo' || lobby.mode === 'local') {
+    if (!lobby) {
       return true;
     }
     const promptOwner = getPendingPromptOwner(liveState);
     if (promptOwner === 'any') {
+      if (lobby.mode === 'solo' || lobby.mode === 'local') {
+        return !isSpectator;
+      }
       return (
         lobby.players.some((p) => p.playerId === profile.playerId && p.openForClaim !== true) ||
         proxiedByMeInvestigators.length > 0 ||
@@ -2083,6 +2289,7 @@ export function useGameController(
     return canPlayerControlInvestigator(lobby, profile.playerId, targetId);
   }, [
     canControlAnySeat,
+    isSpectator,
     liveState,
     lobby,
     profile.playerId,
@@ -2190,6 +2397,183 @@ export function useGameController(
   }, [isMyTurn, canControlAnySeat, mode, liveState]);
 
   const allowUndo = lobby?.allowUndo ?? true;
+  const winnableDealsOnly = lobby?.winnableDealsOnly ?? true;
+
+  const hasBotSeats = useMemo<boolean>(
+    () =>
+      Boolean(
+        lobby?.players.some((p) => p.isBot === true) ||
+          localSeats.some((s) => s.isBot === true),
+      ),
+    [lobby, localSeats],
+  );
+
+  const activeBotInvestigatorId = useMemo<InvestigatorId | 'any' | null>(
+    () => getNextBotActor(liveState, lobby),
+    [liveState, lobby],
+  );
+
+  // Lazy-load AI Coach scorer ONLY when Coach is turned ON or any Bot seat is present (0 KB otherwise)
+  useEffect(() => {
+    if (!coachEnabled && !hasBotSeats) {
+      return;
+    }
+    if (coachScorer !== null || coachLoadRequestedRef.current) {
+      return;
+    }
+    coachLoadRequestedRef.current = true;
+    setCoachLoading(true);
+    let cancelled = false;
+    void loadDefaultCoachScorer(coachScorerLoader).then((loaded) => {
+      if (cancelled) return;
+      setCoachScorer(loaded);
+      setCoachLoading(false);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [coachEnabled, hasBotSeats, coachScorer, coachScorerLoader]);
+
+  // Authoritative Bot Turn Loop (runs ONLY on Solo/Local or Online Host — never Guests/Spectators)
+  useEffect(() => {
+    if (botTimerRef.current !== null) {
+      clearTimeout(botTimerRef.current);
+      botTimerRef.current = null;
+    }
+    const isAuthoritativeOwner =
+      mode === 'solo' || mode === 'local' || mode === 'online_host';
+    if (
+      !isAuthoritativeOwner ||
+      !liveState ||
+      liveState.outcome.status !== 'ongoing' ||
+      !lobby ||
+      lobby.phase !== 'in_game' ||
+      inputsLocked ||
+      playbackState.isPaused ||
+      isActionInFlight ||
+      !activeBotInvestigatorId ||
+      !coachScorer ||
+      botDispatchingRef.current
+    ) {
+      return undefined;
+    }
+
+    const timer = setTimeout(() => {
+      botTimerRef.current = null;
+      const transport = transportRef.current;
+      if (
+        !transport ||
+        botDispatchingRef.current ||
+        playbackRunnerRef.current?.getState().isPaused ||
+        arePlaybackInputsLocked(playbackRunnerRef.current!.getState())
+      ) {
+        return;
+      }
+      const picked = pickBotAction({
+        state: liveState,
+        lobby,
+        eventHistory: playbackRunnerRef.current?.getState().eventHistory ?? [],
+        engine,
+        scorer: coachScorer,
+      });
+      if (!picked) {
+        return;
+      }
+      botDispatchingRef.current = true;
+      void transport.sendAction(picked.action).finally(() => {
+        botDispatchingRef.current = false;
+      });
+    }, Math.max(0, botThinkDelayMs));
+
+    botTimerRef.current = timer;
+    return () => {
+      if (botTimerRef.current === timer) {
+        clearTimeout(timer);
+        botTimerRef.current = null;
+      }
+    };
+  }, [
+    mode,
+    liveState,
+    lobby,
+    inputsLocked,
+    playbackState.isPaused,
+    isActionInFlight,
+    activeBotInvestigatorId,
+    coachScorer,
+    engine,
+    botThinkDelayMs,
+  ]);
+
+  // Live AI Strategy Coach evaluation (0 recompute while Event Theater is animating!)
+  const coachEvaluation = useMemo<CoachEvaluation | null>(() => {
+    if (
+      !coachEnabled ||
+      !coachScorer ||
+      !liveState ||
+      liveState.outcome.status !== 'ongoing' ||
+      inputsLocked
+    ) {
+      return null;
+    }
+    const targetLegal =
+      !isSpectator && legalActions.length > 0
+        ? legalActions
+        : engine.getLegalActions(liveState, activeInvestigatorId ?? undefined);
+    return coachScorer.score(liveState, playbackState.eventHistory, targetLegal);
+  }, [
+    coachEnabled,
+    coachScorer,
+    liveState,
+    inputsLocked,
+    isSpectator,
+    legalActions,
+    engine,
+    activeInvestigatorId,
+    playbackState.eventHistory,
+  ]);
+
+  const toggleCoachEnabled = useCallback(() => {
+    setCoachEnabledState((prev) => {
+      const next = !prev;
+      saveCoachEnabled(next, storage.local);
+      return next;
+    });
+  }, [storage.local]);
+
+  const applyBestSuggestion = useCallback(async (): Promise<SendActionResult> => {
+    const best = coachEvaluation?.suggestions[0];
+    if (!best) {
+      return {
+        ok: false,
+        requestId: 'coach_empty',
+        code: 'illegal_action',
+        reason: 'No AI Coach suggestion is currently available.',
+      };
+    }
+    return dispatchAction(best.action);
+  }, [coachEvaluation, dispatchAction]);
+
+  const coach = useMemo<CoachViewModel>(
+    () => ({
+      enabled: coachEnabled,
+      loading: coachLoading,
+      ready: coachScorer !== null,
+      modelSource: coachEvaluation?.modelSource ?? coachScorer?.source ?? 'none',
+      winProb: coachEvaluation ? coachEvaluation.winProb : null,
+      suggestions: coachEvaluation ? coachEvaluation.suggestions : [],
+      toggleEnabled: toggleCoachEnabled,
+      applyBestSuggestion,
+    }),
+    [
+      coachEnabled,
+      coachLoading,
+      coachScorer,
+      coachEvaluation,
+      toggleCoachEnabled,
+      applyBestSuggestion,
+    ],
+  );
 
   const isOnlineNonActive =
     (mode === 'online_host' || mode === 'online_guest') && !isMyTurn;
@@ -2572,11 +2956,20 @@ export function useGameController(
     blockedReasons,
     dispatchAction,
     allowUndo,
+    winnableDealsOnly,
     canUndo,
     undoBlockedReason,
     undoLastAction,
     activePings,
     sendBoardPing,
+    hasBotSeats,
+    activeBotInvestigatorId,
+    addBotSeat,
+    removeBotSeat,
+    setSeatBot,
+    assignBotToSeat,
+    startBotSpectateLobby,
+    coach,
     openSoloLobby,
     startQuickSoloGame,
     openLocalLobby,

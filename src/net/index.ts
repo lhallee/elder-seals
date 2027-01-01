@@ -8,11 +8,13 @@ export {
   liveEngineAdapter,
   type ActionActorRequirement,
   type EngineAdapter,
+  type WinnableSeedParams,
 } from './engineAdapter';
 
 export {
   canPlayerControlInvestigator,
   HostAuthority,
+  isInvestigatorBotControlled,
   isSeatOpenForClaim,
   MAX_SEATED_PLAYERS,
   RECENT_REQUEST_ID_RING_SIZE,

@@ -6,7 +6,7 @@
  */
 
 import { verifyGmHashProof } from '../auth/wardGate';
-import { INVESTIGATOR_IDS } from '../engine/catalog';
+import { INVESTIGATOR_IDS, INVESTIGATORS } from '../engine/catalog';
 import type {
   Difficulty,
   GameAction,
@@ -126,6 +126,7 @@ export interface HostAuthorityOptions {
   readonly difficulty?: Difficulty;
   readonly targetPlayerCount?: PlayerCount;
   readonly allowUndo?: boolean;
+  readonly winnableDealsOnly?: boolean;
   readonly expectedGmHash?: string;
   readonly now?: () => number;
 }
@@ -133,6 +134,7 @@ export interface HostAuthorityOptions {
 export interface LocalSeatDraft {
   readonly name: string;
   readonly investigatorId: InvestigatorId | null;
+  readonly isBot?: boolean;
 }
 
 export type JoinHandlingResult =
@@ -182,27 +184,43 @@ export function isSeatOpenForClaim(seat: LobbyPlayer): boolean {
   return seat.connectionStatus !== 'connected' || seat.openForClaim === true;
 }
 
+export function isInvestigatorBotControlled(
+  lobby: LobbyState | null,
+  investigatorId: InvestigatorId | null | undefined,
+): boolean {
+  if (!lobby || !investigatorId) {
+    return false;
+  }
+  const seat = lobby.players.find((p) => p.assignedInvestigatorIds.includes(investigatorId));
+  return Boolean(seat?.isBot);
+}
+
 /**
- * Unified authorization check for whether `playerId` may control `investigatorId`
- * in an online room:
- * 1. Active seat owner (when connected and not stepped away/released)
- * 2. Explicit proxy (`seat.proxyByPlayerId === playerId`)
- * 3. Host fallback auto-proxy on any offline/open seat without an explicit proxy
+ * Unified authorization check for whether a human `playerId` may control `investigatorId`:
+ * 1. Keeper/GM with `controlAllSeats` enabled
+ * 2. Bot seats return `false` for normal human UI turns (Bots act via the authoritative Host Bot loop)
+ * 3. Solo/Local non-bot seats return `true`
+ * 4. Active seat owner (when connected and not stepped away/released)
+ * 5. Explicit proxy (`seat.proxyByPlayerId === playerId`)
+ * 6. Seated Host fallback auto-proxy on any offline/open non-bot seat without an explicit proxy
  */
 export function canPlayerControlInvestigator(
   lobby: LobbyState,
   playerId: string,
   investigatorId: InvestigatorId,
 ): boolean {
+  const seat = lobby.players.find((p) => p.assignedInvestigatorIds.includes(investigatorId));
+  if (lobby.gmControlAllPlayerIds?.includes(playerId)) {
+    return Boolean(seat);
+  }
+  if (seat?.isBot) {
+    return false;
+  }
   if (lobby.mode === 'solo' || lobby.mode === 'local') {
     return true;
   }
-  const seat = lobby.players.find((p) => p.assignedInvestigatorIds.includes(investigatorId));
   if (!seat) {
     return false;
-  }
-  if (lobby.gmControlAllPlayerIds?.includes(playerId)) {
-    return true;
   }
   if (seat.playerId === playerId && seat.openForClaim !== true && seat.connectionStatus !== 'offline') {
     return true;
@@ -349,6 +367,7 @@ export class HostAuthority {
       seed: null,
       gameId: null,
       allowUndo: options.allowUndo ?? true,
+      winnableDealsOnly: options.winnableDealsOnly ?? true,
       players: [hostPlayer],
       spectators: [],
       updatedAt: timestamp,
@@ -489,6 +508,7 @@ export class HostAuthority {
         ...existing,
         peerId,
         name: sanitizedName,
+        isBot: false,
         connectionStatus: 'connected',
         openForClaim: false,
         proxyByPlayerId: null,
@@ -594,6 +614,7 @@ export class HostAuthority {
             peerId,
             name: sanitizedName,
             isHost: msg.playerId === this.lobby.hostPlayerId,
+            isBot: false,
             connectionStatus: 'connected',
             openForClaim: false,
             proxyByPlayerId: null,
@@ -911,6 +932,7 @@ export class HostAuthority {
       peerId: claimerPeerId,
       name: claimerName,
       isHost: claimerIsHost,
+      isBot: false,
       connectionStatus: 'connected',
       openForClaim: false,
       proxyByPlayerId: null,
@@ -1142,6 +1164,10 @@ export class HostAuthority {
         investigatorId: msg.investigatorId,
         enable,
       });
+    }
+
+    if (msg.mode === 'assign_bot' || msg.mode === 'release_bot') {
+      return this.assignBotToSeatInGame(msg.investigatorId, msg.mode === 'assign_bot');
     }
 
     // mode === 'release_seat'
@@ -1627,6 +1653,10 @@ export class HostAuthority {
         return { ok: true, broadcastLobby: this.buildLobbyMessage() };
       }
 
+      case 'set_seat_bot': {
+        return this.assignBotToSeatInGame(command.investigatorId, command.isBot);
+      }
+
       case 'set_gm_control_all': {
         const existing = this.lobby.gmControlAllPlayerIds ?? [];
         const nextIds = command.enabled
@@ -1662,6 +1692,359 @@ export class HostAuthority {
         };
       }
     }
+  }
+
+  /**
+   * Mid-game AI Bot seat takeover (`enable=true`) or release (`enable=false`).
+   * Keeps `openForClaim: true` and preserves `lastOwnerPlayerId` so a returning
+   * friend automatically reclaims their seat on rejoin (or via 1-tap Claim Seat).
+   */
+  private assignBotToSeatInGame(
+    investigatorId: InvestigatorId,
+    enable: boolean,
+  ): SeatMutationResult {
+    if (this.lobby.phase !== 'in_game' || this.state === null) {
+      return {
+        ok: false,
+        error: {
+          protocolVersion: PROTOCOL_VERSION,
+          type: 'ERROR_NOTICE',
+          code: 'not_in_game',
+          message: 'Mid-game bot assignment requires an active expedition.',
+        },
+      };
+    }
+    const seatIdx = this.lobby.players.findIndex((p) =>
+      p.assignedInvestigatorIds.includes(investigatorId),
+    );
+    if (seatIdx < 0) {
+      return {
+        ok: false,
+        error: {
+          protocolVersion: PROTOCOL_VERSION,
+          type: 'ERROR_NOTICE',
+          code: 'seat_not_found',
+          message: `No investigator seat found for ${investigatorId}.`,
+        },
+      };
+    }
+    const timestamp = this.now();
+    const seat = this.lobby.players[seatIdx]!;
+    const primaryInv = seat.assignedInvestigatorIds[0] ?? investigatorId;
+    const invName = INVESTIGATORS[primaryInv]?.name ?? primaryInv;
+    const oldPlayerId = seat.playerId;
+    const wasRealHuman =
+      !seat.isBot && !oldPlayerId.startsWith('vacant_') && !oldPlayerId.startsWith('bot_');
+
+    let nextSpecs = [...this.getSpectators()];
+    if (enable && wasRealHuman && seat.connectionStatus !== 'offline') {
+      nextSpecs = [
+        ...nextSpecs.filter((s) => s.playerId !== oldPlayerId),
+        {
+          playerId: oldPlayerId,
+          peerId: seat.peerId,
+          name: seat.name,
+          isHost: seat.isHost || oldPlayerId === this.lobby.hostPlayerId,
+          connected: seat.connectionStatus === 'connected',
+          connectedAt: timestamp,
+          lastSeenAt: seat.lastSeenAt,
+          latencyMs: seat.latencyMs,
+        },
+      ];
+    }
+
+    const nextPlayers = this.lobby.players.map((p, idx) => {
+      if (idx === seatIdx) {
+        if (enable) {
+          return {
+            ...p,
+            playerId: `bot_${primaryInv}_${timestamp}`,
+            peerId: null,
+            name: `Bot · ${invName}`,
+            isHost: false,
+            isBot: true,
+            ready: true,
+            connectionStatus: 'connected' as const,
+            openForClaim: true,
+            proxyByPlayerId: null,
+            lastOwnerPlayerId: wasRealHuman ? oldPlayerId : (p.lastOwnerPlayerId ?? null),
+            lastSeenAt: timestamp,
+            latencyMs: 0,
+          };
+        }
+        return {
+          ...p,
+          playerId: `vacant_${primaryInv}_${timestamp}`,
+          peerId: null,
+          name: invName,
+          isHost: false,
+          isBot: false,
+          connectionStatus: 'offline' as const,
+          openForClaim: true,
+          proxyByPlayerId: null,
+          lastOwnerPlayerId: wasRealHuman ? oldPlayerId : (p.lastOwnerPlayerId ?? null),
+          latencyMs: null,
+        };
+      }
+      if (enable && wasRealHuman && p.proxyByPlayerId === oldPlayerId) {
+        return { ...p, proxyByPlayerId: null };
+      }
+      return p;
+    });
+
+    this.touchLobby({ players: nextPlayers, spectators: nextSpecs });
+    return { ok: true, broadcastLobby: this.buildLobbyMessage() };
+  }
+
+  /**
+   * Lobby helper: adds an AI Bot teammate seat (online rooms, up to 4 total seats).
+   */
+  addBotSeat(
+    actorPlayerId: string,
+    investigatorId?: InvestigatorId | null,
+  ): SeatMutationResult {
+    if (actorPlayerId !== this.lobby.hostPlayerId) {
+      return {
+        ok: false,
+        error: {
+          protocolVersion: PROTOCOL_VERSION,
+          type: 'ERROR_NOTICE',
+          code: 'host_only',
+          message: 'Only the host can add Bot investigators.',
+        },
+      };
+    }
+    if (this.lobby.phase !== 'lobby') {
+      return {
+        ok: false,
+        error: {
+          protocolVersion: PROTOCOL_VERSION,
+          type: 'ERROR_NOTICE',
+          code: 'not_in_lobby',
+          message: 'Add bots in the lobby, or use Assign Bot mid-game.',
+        },
+      };
+    }
+    if (this.lobby.mode === 'solo' || this.lobby.mode === 'local') {
+      if (this.localSeats.length >= MAX_SEATED_PLAYERS) {
+        return {
+          ok: false,
+          error: {
+            protocolVersion: PROTOCOL_VERSION,
+            type: 'ERROR_NOTICE',
+            code: 'seats_full',
+            message: 'Maximum of 4 investigators reached.',
+          },
+        };
+      }
+      const nextSeats: LocalSeatDraft[] = [
+        ...this.localSeats,
+        {
+          name: investigatorId ? `Bot · ${INVESTIGATORS[investigatorId]?.name ?? investigatorId}` : `AI Bot #${this.localSeats.length + 1}`,
+          investigatorId: investigatorId ?? null,
+          isBot: true,
+        },
+      ];
+      const msg = this.setLocalSeats(nextSeats);
+      return { ok: true, broadcastLobby: msg ?? this.buildLobbyMessage() };
+    }
+    if (this.lobby.players.length >= MAX_SEATED_PLAYERS) {
+      return {
+        ok: false,
+        error: {
+          protocolVersion: PROTOCOL_VERSION,
+          type: 'ERROR_NOTICE',
+          code: 'seats_full',
+          message: 'All 4 investigator seats are already filled.',
+        },
+      };
+    }
+    const timestamp = this.now();
+    const taken = new Set(
+      this.lobby.players
+        .map((p) => p.selectedInvestigatorId)
+        .filter((id): id is InvestigatorId => id !== null),
+    );
+    const chosenRole =
+      investigatorId && !taken.has(investigatorId)
+        ? investigatorId
+        : (INVESTIGATOR_IDS.find((id) => !taken.has(id)) ?? null);
+    const botIndex = this.lobby.players.filter((p) => p.isBot).length + 1;
+    const botPlayer: LobbyPlayer = {
+      playerId: `bot_lobby_${botIndex}_${timestamp}`,
+      peerId: null,
+      name: chosenRole ? `Bot · ${INVESTIGATORS[chosenRole].name}` : `AI Bot #${botIndex}`,
+      isHost: false,
+      isBot: true,
+      ready: true,
+      selectedInvestigatorId: chosenRole,
+      assignedInvestigatorIds: [],
+      connectionStatus: 'connected',
+      lastSeenAt: timestamp,
+      latencyMs: 0,
+    };
+    const nextPlayers = [...this.lobby.players, botPlayer];
+    this.touchLobby({
+      players: nextPlayers,
+      targetPlayerCount: clampPlayerCount(Math.max(this.lobby.targetPlayerCount, nextPlayers.length)),
+    });
+    return { ok: true, broadcastLobby: this.buildLobbyMessage() };
+  }
+
+  /**
+   * Lobby helper: removes a Bot seat cleanly by playerId.
+   */
+  removeBotSeat(actorPlayerId: string, botPlayerId: string): SeatMutationResult {
+    if (actorPlayerId !== this.lobby.hostPlayerId) {
+      return {
+        ok: false,
+        error: {
+          protocolVersion: PROTOCOL_VERSION,
+          type: 'ERROR_NOTICE',
+          code: 'host_only',
+          message: 'Only the host can remove Bot investigators.',
+        },
+      };
+    }
+    if (this.lobby.phase !== 'lobby') {
+      return {
+        ok: false,
+        error: {
+          protocolVersion: PROTOCOL_VERSION,
+          type: 'ERROR_NOTICE',
+          code: 'not_in_lobby',
+          message: 'Bot seats can only be removed in the lobby.',
+        },
+      };
+    }
+    const target = this.lobby.players.find((p) => p.playerId === botPlayerId && p.isBot);
+    if (!target) {
+      return {
+        ok: false,
+        error: {
+          protocolVersion: PROTOCOL_VERSION,
+          type: 'ERROR_NOTICE',
+          code: 'seat_not_found',
+          message: 'Bot seat not found.',
+        },
+      };
+    }
+    const nextPlayers = this.lobby.players.filter((p) => p.playerId !== botPlayerId);
+    this.touchLobby({
+      players: nextPlayers,
+      targetPlayerCount: clampPlayerCount(Math.max(2, nextPlayers.length)),
+    });
+    return { ok: true, broadcastLobby: this.buildLobbyMessage() };
+  }
+
+  /**
+   * Lobby helper: toggles `isBot` on a Local/Solo seat index or Online `playerId`.
+   */
+  setSeatBot(
+    actorPlayerId: string,
+    seatIndexOrPlayerId: number | string,
+    isBot: boolean,
+  ): SeatMutationResult {
+    if (actorPlayerId !== this.lobby.hostPlayerId) {
+      return {
+        ok: false,
+        error: {
+          protocolVersion: PROTOCOL_VERSION,
+          type: 'ERROR_NOTICE',
+          code: 'host_only',
+          message: 'Only the host can configure Bot seats.',
+        },
+      };
+    }
+    if (this.lobby.phase !== 'lobby') {
+      return {
+        ok: false,
+        error: {
+          protocolVersion: PROTOCOL_VERSION,
+          type: 'ERROR_NOTICE',
+          code: 'not_in_lobby',
+          message: 'Use Assign Bot mid-game to toggle bots after launch.',
+        },
+      };
+    }
+    if (typeof seatIndexOrPlayerId === 'number') {
+      if (this.lobby.mode !== 'solo' && this.lobby.mode !== 'local') {
+        const target = this.lobby.players[seatIndexOrPlayerId];
+        if (!target) {
+          return {
+            ok: false,
+            error: {
+              protocolVersion: PROTOCOL_VERSION,
+              type: 'ERROR_NOTICE',
+              code: 'seat_not_found',
+              message: 'Seat index out of bounds.',
+            },
+          };
+        }
+        return this.setSeatBot(actorPlayerId, target.playerId, isBot);
+      }
+      if (seatIndexOrPlayerId < 0 || seatIndexOrPlayerId >= this.localSeats.length) {
+        return {
+          ok: false,
+          error: {
+            protocolVersion: PROTOCOL_VERSION,
+            type: 'ERROR_NOTICE',
+            code: 'seat_not_found',
+            message: 'Seat index out of bounds.',
+          },
+        };
+      }
+      const nextSeats = this.localSeats.map((s, idx) =>
+        idx === seatIndexOrPlayerId
+          ? {
+              ...s,
+              isBot,
+              name: isBot
+                ? s.name.startsWith('Bot')
+                  ? s.name
+                  : `Bot · ${s.investigatorId ? INVESTIGATORS[s.investigatorId].name : `Seat ${idx + 1}`}`
+                : s.name.startsWith('Bot')
+                  ? `Investigator ${idx + 1}`
+                  : s.name,
+            }
+          : s,
+      );
+      const msg = this.setLocalSeats(nextSeats);
+      return { ok: true, broadcastLobby: msg ?? this.buildLobbyMessage() };
+    }
+
+    const idx = this.lobby.players.findIndex((p) => p.playerId === seatIndexOrPlayerId);
+    if (idx < 0) {
+      return {
+        ok: false,
+        error: {
+          protocolVersion: PROTOCOL_VERSION,
+          type: 'ERROR_NOTICE',
+          code: 'seat_not_found',
+          message: 'Seat not found.',
+        },
+      };
+    }
+    const current = this.lobby.players[idx]!;
+    if (current.isHost && isBot) {
+      return {
+        ok: false,
+        error: {
+          protocolVersion: PROTOCOL_VERSION,
+          type: 'ERROR_NOTICE',
+          code: 'cannot_bot_host',
+          message: 'Switch Host to Spectator and add Bot seats for an all-bot match.',
+        },
+      };
+    }
+    const nextPlayers = [...this.lobby.players];
+    nextPlayers[idx] = {
+      ...current,
+      isBot,
+      ready: isBot ? true : current.ready,
+    };
+    this.touchLobby({ players: nextPlayers });
+    return { ok: true, broadcastLobby: this.buildLobbyMessage() };
   }
 
   handleLobbyUpdate(msg: LobbyUpdateRequestMessage): LobbyStateMessage | null {
@@ -1722,6 +2105,7 @@ export class HostAuthority {
       readonly targetPlayerCount?: PlayerCount;
       readonly seed?: number | null;
       readonly allowUndo?: boolean;
+      readonly winnableDealsOnly?: boolean;
     },
   ): LobbyStateMessage | null {
     if (actorPlayerId !== this.lobby.hostPlayerId || this.lobby.phase !== 'lobby') {
@@ -1741,6 +2125,10 @@ export class HostAuthority {
       targetPlayerCount: nextCount,
       seed: patch.seed !== undefined ? patch.seed : this.lobby.seed,
       allowUndo: patch.allowUndo !== undefined ? patch.allowUndo : (this.lobby.allowUndo ?? true),
+      winnableDealsOnly:
+        patch.winnableDealsOnly !== undefined
+          ? patch.winnableDealsOnly
+          : (this.lobby.winnableDealsOnly ?? true),
     });
     return this.buildLobbyMessage();
   }
@@ -1764,6 +2152,7 @@ export class HostAuthority {
       trimmed.push({
         name: sanitizePlayerName(seat?.name ?? `Investigator ${i + 1}`, `Investigator ${i + 1}`),
         investigatorId: inv,
+        isBot: seat?.isBot,
       });
     }
     this.localSeats = trimmed;
@@ -1799,45 +2188,107 @@ export class HostAuthority {
       return { ok: false, reason: 'A game is already underway in this room.' };
     }
 
-    const seed =
-      options.seed ??
-      this.lobby.seed ??
+    const explicitSeed = options.seed ?? this.lobby.seed;
+    const rawSeed =
+      explicitSeed ??
       ((this.now() ^ Math.floor(Math.random() * 0xffffffff)) >>> 0 || 1926);
 
     let setupPlayers: SetupPlayerConfig[];
     let nextLobbyPlayers: LobbyPlayer[];
+    let nextSpectators: readonly SpectatorPeer[] = this.getSpectators();
+    let chosenIds: readonly InvestigatorId[];
 
     if (this.lobby.mode === 'solo' || this.lobby.mode === 'local') {
       const count = this.lobby.targetPlayerCount;
       if (this.localSeats.length !== count) {
         this.resizeLocalSeats(count);
       }
-      const chosenIds = pickDistinctInvestigators(
+      chosenIds = pickDistinctInvestigators(
         this.localSeats.map((s) => s.investigatorId),
-        seed,
+        rawSeed,
       );
-      setupPlayers = chosenIds.map((investigatorId, idx) => ({
-        investigatorId,
-        displayName: this.localSeats[idx]?.name ?? `Investigator ${idx + 1}`,
-      }));
+      const anyBots = this.localSeats.some((s) => s.isBot === true);
+      setupPlayers = chosenIds.map((investigatorId, idx) => {
+        const draft = this.localSeats[idx];
+        const fallbackName = draft?.isBot
+          ? `Bot · ${INVESTIGATORS[investigatorId].name}`
+          : `Investigator ${idx + 1}`;
+        return {
+          investigatorId,
+          displayName: draft?.name ?? fallbackName,
+        };
+      });
       const host = this.lobby.players[0]!;
-      nextLobbyPlayers = [
-        {
-          ...host,
-          ready: true,
-          assignedInvestigatorIds: chosenIds,
-        },
-      ];
+      if (!anyBots) {
+        nextLobbyPlayers = [
+          {
+            ...host,
+            ready: true,
+            assignedInvestigatorIds: chosenIds,
+          },
+        ];
+      } else {
+        const timestamp = this.now();
+        const humanIds: InvestigatorId[] = [];
+        const botPlayers: LobbyPlayer[] = [];
+        chosenIds.forEach((invId, idx) => {
+          const draft = this.localSeats[idx];
+          if (draft?.isBot) {
+            botPlayers.push({
+              playerId: `bot_${idx}_${invId}`,
+              peerId: null,
+              name: draft.name || `Bot · ${INVESTIGATORS[invId].name}`,
+              isHost: false,
+              isBot: true,
+              ready: true,
+              selectedInvestigatorId: invId,
+              assignedInvestigatorIds: [invId],
+              connectionStatus: 'connected',
+              lastSeenAt: timestamp,
+              latencyMs: 0,
+            });
+          } else {
+            humanIds.push(invId);
+          }
+        });
+        if (humanIds.length > 0) {
+          nextLobbyPlayers = [
+            {
+              ...host,
+              ready: true,
+              isBot: false,
+              assignedInvestigatorIds: humanIds,
+            },
+            ...botPlayers,
+          ];
+        } else {
+          // All-Bot Spectate Match: local user watches live as Host Spectator while Bots play all seats!
+          nextLobbyPlayers = botPlayers;
+          nextSpectators = [
+            ...nextSpectators.filter((s) => s.playerId !== host.playerId),
+            {
+              playerId: host.playerId,
+              peerId: null,
+              name: host.name,
+              isHost: true,
+              connected: true,
+              connectedAt: timestamp,
+              lastSeenAt: timestamp,
+              latencyMs: 0,
+            },
+          ];
+        }
+      }
     } else {
       const connectedPlayers = this.lobby.players.filter((p) => p.connectionStatus !== 'offline');
       if (connectedPlayers.length < 2) {
         return {
           ok: false,
-          reason: 'At least 2 connected players are required for an online room (or choose Solo mode).',
+          reason: 'At least 2 connected players (or Bot teammates) are required for an online room (or choose Solo mode).',
         };
       }
       if (!options.force) {
-        const unready = connectedPlayers.filter((p) => !p.isHost && !p.ready);
+        const unready = connectedPlayers.filter((p) => !p.isHost && !p.isBot && !p.ready);
         if (unready.length > 0) {
           return {
             ok: false,
@@ -1854,7 +2305,7 @@ export class HostAuthority {
         const owner = connectedPlayers[i];
         desiredSlots.push(owner ? owner.selectedInvestigatorId : null);
       }
-      const chosenIds = pickDistinctInvestigators(desiredSlots, seed);
+      chosenIds = pickDistinctInvestigators(desiredSlots, rawSeed);
       const assignmentsByPlayer = new Map<string, InvestigatorId[]>();
       for (const p of connectedPlayers) {
         assignmentsByPlayer.set(p.playerId, []);
@@ -1876,6 +2327,18 @@ export class HostAuthority {
         assignedInvestigatorIds: assignmentsByPlayer.get(p.playerId) ?? [],
       }));
     }
+
+    const seed =
+      explicitSeed !== null
+        ? explicitSeed
+        : this.lobby.winnableDealsOnly !== false && this.engine.pickWinnableSeed
+          ? this.engine.pickWinnableSeed({
+              difficulty: this.lobby.difficulty,
+              playerCount: clampPlayerCount(chosenIds.length),
+              investigators: chosenIds,
+              baseSeed: rawSeed,
+            })
+          : rawSeed;
 
     const setupConfig: SetupConfig = {
       seed,
@@ -1899,6 +2362,7 @@ export class HostAuthority {
       seed,
       gameId: this.gameId,
       players: nextLobbyPlayers,
+      spectators: nextSpectators,
     });
 
     return {
@@ -1969,21 +2433,32 @@ export class HostAuthority {
 
     if (this.lobby.mode === 'online_host') {
       if (actorReq.allowAnyAssignedPlayer) {
-        // Collective team allocations (Shudde M'ell, Tsathoggua): any seated player, explicit proxy, or GM control-all
+        // Collective team allocations (Shudde M'ell, Tsathoggua): any seated player, explicit proxy, GM control-all, or Host driving Bot seats
         const hasExplicitProxy = this.lobby.players.some((p) => p.proxyByPlayerId === msg.playerId);
-        if (!senderPlayer && !hasExplicitProxy && !isGmControlAll) {
+        const hostDrivingBot = isHostSender && this.lobby.players.some((p) => p.isBot === true);
+        if (!senderPlayer && !hasExplicitProxy && !isGmControlAll && !hostDrivingBot) {
           return reject('unauthorized_player', SPECTATOR_ACTION_DENIED);
         }
       } else {
         const requiredId = actorReq.requiredInvestigatorId;
-        if (requiredId && !canPlayerControlInvestigator(this.lobby, msg.playerId, requiredId)) {
-          if (isSpectatorSender && !senderPlayer) {
-            return reject('unauthorized_player', SPECTATOR_ACTION_DENIED);
+        const botControlled = isInvestigatorBotControlled(this.lobby, requiredId);
+        if (requiredId) {
+          if (botControlled) {
+            if (!isHostSender && !isGmControlAll) {
+              return reject(
+                'unauthorized_player',
+                `${requiredId} is currently controlled by an AI Bot.`,
+              );
+            }
+          } else if (!canPlayerControlInvestigator(this.lobby, msg.playerId, requiredId)) {
+            if (isSpectatorSender && !senderPlayer) {
+              return reject('unauthorized_player', SPECTATOR_ACTION_DENIED);
+            }
+            return reject(
+              'unauthorized_player',
+              `Action belongs to ${requiredId}, which is controlled by another investigator.`,
+            );
           }
-          return reject(
-            'unauthorized_player',
-            `Action belongs to ${requiredId}, which is controlled by another investigator.`,
-          );
         }
       }
     }
@@ -2301,7 +2776,7 @@ export class HostAuthority {
     const now = this.now();
     let changed = false;
     const nextPlayers = this.lobby.players.map((p) => {
-      if (p.isHost) {
+      if (p.isHost || p.isBot) {
         return p;
       }
       const age = now - p.lastSeenAt;
@@ -2510,6 +2985,7 @@ export class HostAuthority {
       seed: bundle.state.seed,
       gameId: this.gameId,
       allowUndo: bundle.lobby.allowUndo ?? true,
+      winnableDealsOnly: bundle.lobby.winnableDealsOnly ?? true,
       players: nextPlayers,
       spectators: [],
       updatedAt: timestamp,

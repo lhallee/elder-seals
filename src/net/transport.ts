@@ -114,15 +114,20 @@ export interface GameTransport {
     readonly targetPlayerCount?: PlayerCount;
     readonly seed?: number | null;
     readonly allowUndo?: boolean;
+    readonly winnableDealsOnly?: boolean;
   }): void;
 
   setLocalRole?(role: ParticipantRole): void;
 
-  /** Mid-game seat handoff, step-away, proxy, and AFK release controls (online rooms). */
+  /** Mid-game seat handoff, step-away, proxy, AFK release, and Bot seat controls. */
   claimSeat?(investigatorId: InvestigatorId): void;
   stepAwayToSpectate?(): void;
   toggleProxySeat?(investigatorId: InvestigatorId, enable?: boolean): void;
   releaseAfkSeat?(investigatorId: InvestigatorId): void;
+  addBotSeat?(investigatorId?: InvestigatorId | null): void;
+  removeBotSeat?(playerId: string): void;
+  setSeatBot?(seatIndexOrPlayerId: number | string, isBot: boolean): void;
+  assignBotToSeat?(investigatorId: InvestigatorId, enable: boolean): void;
 
   /** Authenticated Keeper/GM global override command dispatch. */
   sendGmCommand?(gmHashProof: string, command: GmCommand): void;
@@ -208,6 +213,7 @@ export interface LocalTransportOptions {
   readonly difficulty?: Difficulty;
   readonly targetPlayerCount?: PlayerCount;
   readonly allowUndo?: boolean;
+  readonly winnableDealsOnly?: boolean;
   readonly expectedGmHash?: string;
   readonly storage?: StorageLike | null;
   readonly now?: () => number;
@@ -242,6 +248,7 @@ export class LocalGameTransport implements GameTransport {
       difficulty: options.difficulty,
       targetPlayerCount: options.targetPlayerCount,
       allowUndo: options.allowUndo,
+      winnableDealsOnly: options.winnableDealsOnly,
       expectedGmHash: options.expectedGmHash,
       now: this.now,
     });
@@ -317,12 +324,49 @@ export class LocalGameTransport implements GameTransport {
     readonly targetPlayerCount?: PlayerCount;
     readonly seed?: number | null;
     readonly allowUndo?: boolean;
+    readonly winnableDealsOnly?: boolean;
   }): void {
     if (this.disposed) return;
     const msg = this.authority.updateSettings(this.localPlayerId, patch);
     if (msg) {
       this.emitter.emit('lobbyChanged', msg.lobby);
     }
+  }
+
+  addBotSeat(investigatorId?: InvestigatorId | null): void {
+    if (this.disposed) return;
+    const res = this.authority.addBotSeat(this.localPlayerId, investigatorId);
+    if (!res.ok) {
+      this.emitter.emit('error', { code: res.error.code, message: res.error.message });
+      return;
+    }
+    this.emitter.emit('lobbyChanged', res.broadcastLobby.lobby);
+  }
+
+  setSeatBot(seatIndexOrPlayerId: number | string, isBot: boolean): void {
+    if (this.disposed) return;
+    const res = this.authority.setSeatBot(this.localPlayerId, seatIndexOrPlayerId, isBot);
+    if (!res.ok) {
+      this.emitter.emit('error', { code: res.error.code, message: res.error.message });
+      return;
+    }
+    this.emitter.emit('lobbyChanged', res.broadcastLobby.lobby);
+  }
+
+  assignBotToSeat(investigatorId: InvestigatorId, enable: boolean): void {
+    if (this.disposed) return;
+    const res = this.authority.handleHostSeatControl({
+      protocolVersion: PROTOCOL_VERSION,
+      type: 'HOST_SEAT_CONTROL_REQUEST',
+      playerId: this.localPlayerId,
+      investigatorId,
+      mode: enable ? 'assign_bot' : 'release_bot',
+    });
+    if (!res.ok) {
+      this.emitter.emit('error', { code: res.error.code, message: res.error.message });
+      return;
+    }
+    this.emitter.emit('lobbyChanged', res.broadcastLobby.lobby);
   }
 
   setLocalSeats(seats: readonly LocalSeatDraft[]): void {

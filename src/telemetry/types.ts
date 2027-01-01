@@ -66,6 +66,8 @@ export interface GameTelemetryRecord {
   readonly seed: number;
   /** Whether rule-safe Undo was enabled in room settings for this run. */
   readonly allowUndo?: boolean;
+  /** Whether Winnable Deals Only seed screening was enabled for this run. */
+  readonly winnableDealsOnly?: boolean;
   /** Exact SetupConfig passed to `createGame(setup)` for deterministic CI replay. */
   readonly setup: SetupConfig;
   readonly investigators: readonly InvestigatorId[];
