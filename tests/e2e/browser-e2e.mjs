@@ -361,6 +361,10 @@ async function main() {
     spectatorPingVerified: false,
     seatHandoffAndProxyVerified: false,
     keeperGmConsoleVerified: false,
+    splitBundleVerified: false,
+    pass9PreferencesAndCalloutsVerified: false,
+    pass9PresenceToastsVerified: false,
+    pass9ErrorBoundaryVerified: false,
     perfRegressionGatePassed: true,
     viewportsChecked: [],
     mapRects: {},
@@ -369,7 +373,37 @@ async function main() {
   };
 
   summary.securityFilesScanned = auditRepoAndDistSecurity();
-  console.log(`[1/6] Security scan passed: 0 leaks across ${summary.securityFilesScanned} files.`);
+  console.log(`[1/7] Security scan passed: 0 leaks across ${summary.securityFilesScanned} files.`);
+
+  // Pass 9 Cold-Load Split Bundle Check
+  const assetFiles = readdirSync(join(REPO_ROOT, 'dist', 'assets'));
+  const jsChunks = assetFiles
+    .filter((f) => f.endsWith('.js'))
+    .map((f) => ({ name: f, bytes: readFileSync(join(REPO_ROOT, 'dist', 'assets', f)).byteLength }));
+  const entryChunk = jsChunks.find((c) => /^index-.*\.js$/i.test(c.name));
+  const reactChunk = jsChunks.find((c) => /^vendor-react-.*\.js$/i.test(c.name));
+  const peerChunk = jsChunks.find((c) => /^vendor-peerjs-.*\.js$/i.test(c.name));
+  const iconsChunk = jsChunks.find((c) => /^vendor-icons-.*\.js$/i.test(c.name));
+  assert.ok(entryChunk, 'Missing main entry index-*.js chunk in dist/assets/');
+  assert.ok(reactChunk, 'Missing split vendor-react-*.js chunk in dist/assets/');
+  assert.ok(peerChunk, 'Missing split vendor-peerjs-*.js chunk in dist/assets/');
+  assert.ok(iconsChunk, 'Missing split vendor-icons-*.js chunk in dist/assets/');
+  assert.ok(jsChunks.length >= 8, `Expected >= 8 split JS chunks, found ${jsChunks.length}`);
+  assert.ok(
+    entryChunk.bytes < 500 * 1024,
+    `Main entry chunk exceeds 500 kB budget: ${(entryChunk.bytes / 1024).toFixed(1)} kB`,
+  );
+  summary.splitBundleVerified = true;
+  summary.metrics.bundle = {
+    jsChunkCount: jsChunks.length,
+    entryKb: Number((entryChunk.bytes / 1024).toFixed(1)),
+    vendorReactKb: Number((reactChunk.bytes / 1024).toFixed(1)),
+    vendorPeerjsKb: Number((peerChunk.bytes / 1024).toFixed(1)),
+    vendorIconsKb: Number((iconsChunk.bytes / 1024).toFixed(1)),
+  };
+  console.log(
+    `[2/7] Split bundle verified: ${jsChunks.length} JS chunks (entry=${summary.metrics.bundle.entryKb} kB, react=${summary.metrics.bundle.vendorReactKb} kB, peerjs=${summary.metrics.bundle.vendorPeerjsKb} kB, icons=${summary.metrics.bundle.vendorIconsKb} kB).`,
+  );
 
   const server = await startPreviewServer();
   const browser = await launchBrowser();
@@ -425,7 +459,7 @@ async function main() {
       await assertZeroErrors(wardPage, 'Ward Gate security flow');
       summary.wardGateVerified = true;
       summary.viewportsChecked.push('WardGate@1440x900', 'Lobby@1440x900');
-      console.log('[2/6] Ward Gate security & bypass hardening verified (Desktop + Phone, 0 errors).');
+      console.log('[3/7] Ward Gate security & bypass hardening verified (Desktop + Phone, 0 errors).');
     } finally {
       await wardPage.close();
     }
@@ -514,6 +548,45 @@ async function main() {
       summary.mapRects['desktop_1280x720'] = rect1280Actions;
       await assertZeroOverflow(soloPage, 'Solo 4P Tabletop 1280x720');
       summary.viewportsChecked.push('Solo4PTabletop@1280x720');
+
+      // Pass 9: Desktop SessionMenu Table Preferences (Fun Animations, Wake Lock, Haptics, Volume)
+      await soloPage.clickSelector('[data-session]');
+      await soloPage.waitFor(() => Boolean(document.querySelector('[data-table-preferences]')), {
+        label: 'Desktop Table Preferences section in SessionMenu',
+      });
+      await sleep(220);
+      assert.equal(
+        await soloPage.eval(() => document.querySelector('[data-fun-animations]')?.getAttribute('aria-checked')),
+        'true',
+        'Fun Animations should default ON',
+      );
+      assert.ok(
+        await soloPage.eval(
+          () =>
+            Boolean(document.querySelector('[data-wake-lock]')) &&
+            Boolean(document.querySelector('[data-haptics-toggle]')) &&
+            Boolean(document.querySelector('[data-sound-volume]')),
+        ),
+        'Missing Wake Lock, Haptics, or Sound Volume control in Desktop Table Preferences',
+      );
+      await soloPage.clickSelector('[data-fun-animations]');
+      assert.equal(
+        await soloPage.eval(() => window.localStorage.getItem('elder_seals.fun_callouts.v1')),
+        'false',
+        'Fun Animations OFF not persisted to localStorage',
+      );
+      await soloPage.clickSelector('[data-fun-animations]');
+      assert.equal(
+        await soloPage.eval(() => window.localStorage.getItem('elder_seals.fun_callouts.v1')),
+        'true',
+        'Fun Animations ON not persisted to localStorage',
+      );
+      await assertZeroOverflow(soloPage, 'Desktop SessionMenu Table Preferences 1280x720');
+      await soloPage.clickSelector('[data-session]');
+      await soloPage.waitFor(() => !document.querySelector('[data-table-preferences]'), {
+        label: 'Desktop SessionMenu closed',
+      });
+      assertZeroMapShift(rect1280Actions, await getBoardMapRect(soloPage), 'Desktop 1280x720 SessionMenu Toggle');
 
       assert.equal(await soloPage.eval(() => document.querySelectorAll('[data-seal]').length), 4);
 
@@ -677,7 +750,7 @@ async function main() {
       summary.metrics.solo4pTurns = archiveInfo[0].turnsPlayed;
       summary.metrics.solo4pActions = archiveInfo[0].totalActions;
       console.log(
-        `[3/6] Desktop Solo 4P + 0px-Shift Map + Team Inventory + Safe Undo + Archive JSONL verified (${archiveInfo[0].outcome}, ${archiveInfo[0].turnsPlayed}T, 0 errors).`,
+        `[4/7] Desktop Solo 4P + 0px-Shift Map + Team Inventory + Safe Undo + Table Preferences + Archive JSONL verified (${archiveInfo[0].outcome}, ${archiveInfo[0].turnsPlayed}T, 0 errors).`,
       );
     } finally {
       await soloPage.close();
@@ -811,6 +884,28 @@ async function main() {
       await phonePage.waitFor(() => !document.querySelector('[data-sheet="team"]'), {
         label: 'Phone Team sheet dismissed',
       });
+
+      // Pass 9: Phone MenuSheet Table Preferences (Fun Animations, Wake Lock, Haptics, Volume)
+      await phonePage.clickSelector('[data-open-menu]');
+      await phonePage.waitFor(() => Boolean(document.querySelector('[data-sheet="menu"] [data-table-preferences]')), {
+        label: 'Phone MenuSheet Table Preferences',
+      });
+      await sleep(260);
+      assert.ok(
+        await phonePage.eval(
+          () =>
+            Boolean(document.querySelector('[data-sheet="menu"] [data-fun-animations]')) &&
+            Boolean(document.querySelector('[data-sheet="menu"] [data-wake-lock]')) &&
+            Boolean(document.querySelector('[data-sheet="menu"] [data-haptics-toggle]')) &&
+            Boolean(document.querySelector('[data-sheet="menu"] [data-sound-volume]')),
+        ),
+        'Phone MenuSheet missing Pass 9 Table Preferences controls',
+      );
+      await assertZeroHorizontalOverflow(phonePage, 'Phone MenuSheet Table Preferences 390x844');
+      await phonePage.clickSelector('[data-sheet="menu"] button[aria-label="Close"]');
+      await phonePage.waitFor(() => !document.querySelector('[data-sheet="menu"]'), {
+        label: 'Phone MenuSheet dismissed',
+      });
       summary.phonePortraitVerified = true;
 
       // Rotate to 844x390 Landscape Phone and verify 0px horizontal overflow + right-hand 3x3 thumb dock
@@ -827,10 +922,137 @@ async function main() {
 
       await assertZeroErrors(phonePage, 'Phone 390x844 & 844x390 suite');
       console.log(
-        `[4/6] Automatic Phone UI verified (390x844 0px shift ${phoneRectGuide.top}/${phoneRectGuide.height}, zoom/fit, Hand/Team sheets, 844x390 landscape, 0 errors).`,
+        `[5/7] Automatic Phone UI verified (390x844 0px shift ${phoneRectGuide.top}/${phoneRectGuide.height}, zoom/fit, Hand/Team/Menu Preferences sheets, 844x390 landscape, 0 errors).`,
       );
     } finally {
       await phonePage.close();
+    }
+
+    // -----------------------------------------------------------------------
+    // TEST 3.5: Pass 9 Low-Poly Combat VFX, Callout Suppression, Auto-Unmount,
+    //           Unhandled Rejection Toast & ErrorBoundary Recovery
+    // -----------------------------------------------------------------------
+    const pass9Page = await browser.newPage({ width: 1280, height: 720 });
+    try {
+      await pass9Page.goto(server.url);
+      await unlockWardOnPage(pass9Page, WARD_PASS);
+
+      // 1) Frozen low-poly Shoggoth Down slash + stamp at 1280x720 with 0px map shift
+      await pass9Page.goto(`${server.url}/?view=tabletop&fixture=midgame_crisis&callout=shoggoth_down&freeze=1&clean=1`);
+      await pass9Page.waitFor(
+        () =>
+          Boolean(document.querySelector('[data-fun-vfx="shoggoth_down"]')) &&
+          Boolean(document.querySelector('[data-fun-callout="shoggoth_down"]')),
+        { timeoutMs: 8000, label: 'Pass 9 frozen SHOGGOTH DOWN VFX & callout stamp' },
+      );
+      await sleep(220);
+      const vfxRect1280 = await getBoardMapRect(pass9Page);
+      assertZeroMapShift(summary.mapRects['desktop_1280x720'], vfxRect1280, 'Desktop 1280x720 SHOGGOTH DOWN VFX');
+      await assertZeroOverflow(pass9Page, 'Desktop 1280x720 SHOGGOTH DOWN VFX');
+      const vfxDeskShot = await maybeCapture(pass9Page, 'e2e_pass9_shoggoth_vfx_1280.png');
+      if (vfxDeskShot) summary.screenshots.pass9ShoggothVfx1280 = vfxDeskShot;
+
+      // 2) Toggling Fun Animations OFF suppresses active VFX & callout immediately with 0px map shift
+      await pass9Page.clickSelector('[data-session]');
+      await pass9Page.waitFor(() => Boolean(document.querySelector('[data-fun-animations]')), {
+        label: 'Fun Animations toggle in SessionMenu',
+      });
+      await pass9Page.clickSelector('[data-fun-animations]');
+      await pass9Page.waitFor(
+        () => !document.querySelector('[data-fun-vfx]') && !document.querySelector('[data-fun-callout]'),
+        { timeoutMs: 3000, label: 'VFX & callout suppressed when Fun Animations toggled OFF' },
+      );
+      assertZeroMapShift(summary.mapRects['desktop_1280x720'], await getBoardMapRect(pass9Page), 'Desktop 1280x720 VFX suppressed');
+      // Toggle back ON for auto-unmount & Phone callout checks
+      await pass9Page.clickSelector('[data-fun-animations]');
+      await pass9Page.clickSelector('[data-session]');
+
+      // 3) Unfrozen low-poly Cultist slash mounts and cleanly auto-unmounts leaving 0 idle VFX
+      await pass9Page.goto(`${server.url}/?view=tabletop&fixture=midgame_crisis&callout=cultist&clean=1`);
+      await pass9Page.waitFor(() => Boolean(document.querySelector('[data-fun-vfx="cultist"]')), {
+        timeoutMs: 5000,
+        label: 'Unfrozen Cultist slash burst mount',
+      });
+      await pass9Page.waitFor(() => !document.querySelector('[data-fun-vfx]'), {
+        timeoutMs: 4000,
+        label: 'Cultist slash burst auto-unmount (0 idle animations)',
+      });
+
+      // 4) Unhandled rejection toast renders and dismisses cleanly with 0 console/page errors
+      await pass9Page.eval(() => {
+        window.dispatchEvent(
+          new PromiseRejectionEvent('unhandledrejection', {
+            promise: Promise.resolve(),
+            reason: new Error('Background sync retry notice'),
+          }),
+        );
+      });
+      await pass9Page.waitFor(() => Boolean(document.querySelector('[data-rejection-toast]')), {
+        timeoutMs: 4000,
+        label: 'Global unhandledrejection toast',
+      });
+      await pass9Page.clickSelector('[data-rejection-toast] button');
+      await pass9Page.waitFor(() => !document.querySelector('[data-rejection-toast]'), {
+        timeoutMs: 3000,
+        label: 'Global unhandledrejection toast dismissed',
+      });
+
+      // 5) Phone 390x844 OH @#$%! Eldritch Eye burst + Presence/Sync Toasts with 0px shift & 0px overflow
+      await pass9Page.setViewport(390, 844);
+      await pass9Page.goto(
+        `${server.url}/?view=tabletop&fixture=midgame_crisis&callout=old_one&freeze=1&notice=1&clean=1`,
+      );
+      await pass9Page.waitFor(
+        () =>
+          Boolean(document.querySelector('[data-fun-vfx="old_one"]')) &&
+          Boolean(document.querySelector('[data-fun-callout="old_one"]')) &&
+          document.querySelectorAll('[data-notice]').length >= 1,
+        { timeoutMs: 8000, label: 'Phone 390x844 OH @#$%! VFX & Presence Toasts' },
+      );
+      await sleep(240);
+      assertZeroMapShift(summary.mapRects['phone_390x844'], await getBoardMapRect(pass9Page), 'Phone 390x844 Old One VFX + Notices');
+      await assertZeroOverflow(pass9Page, 'Phone 390x844 Old One VFX + Notices');
+      const vfxPhoneShot = await maybeCapture(pass9Page, 'e2e_pass9_phone_vfx_notices_390.png');
+      if (vfxPhoneShot) summary.screenshots.pass9PhoneVfxNotices390 = vfxPhoneShot;
+
+      await assertZeroErrors(pass9Page, 'Pass 9 VFX, Toggle Suppression, Auto-Unmount & Rejection Toast');
+      summary.pass9PreferencesAndCalloutsVerified = true;
+    } finally {
+      await pass9Page.close();
+    }
+
+    // ErrorBoundary ("The Chart Has Torn") verified in an isolated tab (expects the intentional ?crash=1 throw)
+    const crashPage = await browser.newPage({ width: 1280, height: 720 });
+    try {
+      await crashPage.goto(server.url);
+      await unlockWardOnPage(crashPage, WARD_PASS);
+      await crashPage.goto(`${server.url}/?view=tabletop&crash=1&clean=1`);
+      await crashPage.waitFor(() => Boolean(document.querySelector('[data-error-boundary]')), {
+        timeoutMs: 8000,
+        label: 'ErrorBoundary fallback (The Chart Has Torn)',
+      });
+      const errText = await crashPage.eval(() => ({
+        title: document.querySelector('#torn-title')?.textContent ?? '',
+        message: document.querySelector('[data-error-message]')?.textContent ?? '',
+        hasReload: Boolean(document.querySelector('[data-reload-table]')),
+        hasExport: Boolean(document.querySelector('[data-export-last-save]')),
+        hasCopy: Boolean(document.querySelector('[data-copy-error]')),
+      }));
+      assert.match(errText.title, /The Chart Has Torn/i);
+      assert.match(errText.message, /\?crash=1/i);
+      assert.equal(errText.hasReload && errText.hasExport && errText.hasCopy, true);
+      await assertZeroOverflow(crashPage, 'ErrorBoundary Desktop 1280x720');
+      const ebShot = await maybeCapture(crashPage, 'e2e_pass9_error_boundary_1280.png');
+      if (ebShot) summary.screenshots.pass9ErrorBoundary1280 = ebShot;
+      await crashPage.setViewport(390, 844);
+      await sleep(150);
+      await assertZeroHorizontalOverflow(crashPage, 'ErrorBoundary Phone 390x844');
+      summary.pass9ErrorBoundaryVerified = true;
+      console.log(
+        '[5.5/7] Pass 9 Low-Poly VFX (ON/OFF suppression + auto-unmount), Rejection Toast & ErrorBoundary verified (0px map shift, 0 errors).',
+      );
+    } finally {
+      await crashPage.close();
     }
 
     // -----------------------------------------------------------------------
@@ -1085,6 +1307,21 @@ async function main() {
           () => document.querySelector('[data-watchers]')?.getAttribute('data-watchers') === '2',
           { timeoutMs: 10000, label: 'Host shows 2 watching' },
         );
+        // Pass 9: Verify live WebRTC Presence Toast renders on Host when mid-game spectator joins, with 0px map shift!
+        const hostBaseRectBeforeNotice = await getBoardMapRect(hostPage);
+        await hostPage.waitFor(
+          () =>
+            [...document.querySelectorAll('[data-notice]')].some((el) =>
+              /watching|joined|stepped away|claimed/i.test(el.textContent ?? ''),
+            ),
+          { timeoutMs: 8000, label: 'Host displays live WebRTC Presence Toast on spectator join' },
+        );
+        assertZeroMapShift(
+          hostBaseRectBeforeNotice,
+          await getBoardMapRect(hostPage),
+          'Host Desktop 1440x900 Live WebRTC Presence Toast',
+        );
+        summary.pass9PresenceToastsVerified = true;
         await latePhoneSpectator.waitFor(
           () => document.querySelector('[data-watchers]')?.getAttribute('data-watchers') === '2',
           { timeoutMs: 10000, label: 'Phone Late Spectator shows 2 watching' },
@@ -1331,7 +1568,7 @@ async function main() {
         summary.metrics.guestSawTheaterOnMove = guestSawSync.theater;
         summary.metrics.guestTurn2Title = guestTitle;
         console.log(
-          `[5/6] Live 4-Tab WebRTC (Host Sarah + Phone Logan + Lobby Spectator + Mid-Game Phone Spectator) verified (room=${roomCode}, connect=${webrtcConnectMs}ms, launch=${launchSyncMs}ms, ping=${pingSyncMs}ms, specPing=${spectatorPingSyncMs}ms, lateJoin=${lateJoinSyncMs}ms, H->G=${hostToGuestSyncMs}ms, G->H=${guestToHostSyncMs}ms, 0 errors).`,
+          `[6/7] Live 4-Tab WebRTC (Host Sarah + Phone Logan + Lobby Spectator + Mid-Game Phone Spectator + Presence Toasts + Seat Handoff + Keeper Console) verified (room=${roomCode}, connect=${webrtcConnectMs}ms, launch=${launchSyncMs}ms, ping=${pingSyncMs}ms, specPing=${spectatorPingSyncMs}ms, lateJoin=${lateJoinSyncMs}ms, H->G=${hostToGuestSyncMs}ms, G->H=${guestToHostSyncMs}ms, 0 errors).`,
         );
       } finally {
         await hostPage.close();
@@ -1341,7 +1578,7 @@ async function main() {
       }
     }
 
-    console.log('[6/6] E2E Summary:', JSON.stringify(summary, null, 2));
+    console.log('[7/7] E2E Summary:', JSON.stringify(summary, null, 2));
   } finally {
     await browser.close();
     await server.stop();

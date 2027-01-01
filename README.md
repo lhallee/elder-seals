@@ -26,7 +26,9 @@ No game server, account, or token is required. Anyone who unlocks the Ward Gate 
 ### 4. Automatic Phone & Tablet UI
 On narrow viewports (below `900px` width, portrait or landscape), Elder Seals automatically switches to a thumb-friendly mobile layout with zero manual toggles: a compact top status bar, a fixed-height top Game Stage (zero map shift across phases), GPU-composited touch pan and pinch-to-zoom map controls (`+`, `-`, `Fit`, `Me`), long-press WebRTC map pings, and expandable bottom drawers for **Hand**, **Team & Seals**, and **Tools**. When a phone browser sleeps or switches apps during an online game, waking it back up automatically checks peer health and resyncs state from the host.
 
-**Persistent Room Codes, Reload & Seat Handoff:** Each online game keeps its Maine room code in the URL (`?room=CODE`) and in saved bundles, so refreshing a browser or resuming a saved game preserves the same room code and automatically rebinds returning players to their exact investigator seat. If a host drops, any player can open the **Session Menu** and click **Claim Host & Resume** (or export/import a `.json` save file) to continue from the exact interrupted state.
+**Persistent Room Codes, Mid-Game Seat Handoff & Keeper Console:** Each online game keeps its Maine room code in the URL (`?room=CODE`) and in saved bundles, so refreshing a browser or resuming a saved game preserves the same room code and automatically rebinds returning players to their exact investigator seat. Any player can open the **Session Menu** to **Step Away (Spectate)**, toggle **Play for Teammate** (proxy control for an away seat), let a spectator **Claim Seat** mid-game, or click **Claim Host & Resume** if the host disconnects. Hosts and designated Keepers can also unlock the **Keeper Console** (session-only SHA-256 passphrase override) to swap seats, promote spectators, demote AFK seats, or temporarily control all seats without breaking rules validation.
+
+**Table Preferences:** Open the Session Menu (or Phone **Menu**) at any time to toggle low-poly **Fun Animations** (combat slashes and event callouts, persisted per device), **Keep Screen Awake** (Screen Wake Lock API), **Haptics**, and **Sound Volume**.
 
 ---
 
@@ -68,7 +70,7 @@ To rotate the passphrase without changing source code:
    ```bash
    node -e "const c=require('crypto'); process.stdout.write(c.createHash('sha256').update(process.argv[1].trim().toLowerCase()).digest('hex') + '\n')" "your-new-passphrase"
    ```
-2. In GitHub repository settings (**Settings -> Secrets and variables -> Actions -> Variables**), set repository variable `VITE_WARD_PASSPHRASE_HASH` to that 64-character hex digest.
+2. In GitHub repository settings (**Settings -> Secrets and variables -> Actions -> Variables**), set repository variable `VITE_WARD_PASSPHRASE_HASH` (or `VITE_GM_PASSPHRASE_HASH` for the Keeper Console override) to that 64-character hex digest.
 3. Re-run the **Deploy Elder Seals to GitHub Pages** workflow (`workflow_dispatch`) or push a commit to `main`. Existing browser sessions unlock-tokens are automatically invalidated whenever the configured hash changes.
 
 ---
