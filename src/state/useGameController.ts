@@ -1364,12 +1364,17 @@ export function useGameController(
   );
 
   const resumeMirroredSnapshot = useCallback(
-    (targetMode: 'solo' | 'local' | 'online_host' = 'solo'): ImportSaveResult => {
+    (targetMode?: 'solo' | 'local' | 'online_host'): ImportSaveResult => {
       const bundle = mirroredSnapshot ?? loadMirroredSnapshot(undefined, storage.local);
       if (!bundle) {
         return { ok: false, error: 'No saved snapshot found on this browser.' };
       }
-      return restoreBundleIntoTransport(bundle, targetMode);
+      const resolvedMode =
+        targetMode ??
+        (bundle.lobby.mode === 'online_host' || bundle.lobby.mode === 'online_guest'
+          ? 'online_host'
+          : bundle.lobby.mode);
+      return restoreBundleIntoTransport(bundle, resolvedMode);
     },
     [mirroredSnapshot, restoreBundleIntoTransport, storage.local],
   );

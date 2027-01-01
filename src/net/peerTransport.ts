@@ -252,12 +252,11 @@ export class PeerJsHostTransport implements GameTransport {
 
     conn.on('close', () => {
       this.connectionsByPeerId.delete(conn.peer);
-      const playerId = this.peerIdToPlayerId.get(conn.peer);
       this.peerIdToPlayerId.delete(conn.peer);
-      if (!this.disposed && playerId) {
-        const lobbyMsg = this.authority.isSpectator(playerId)
-          ? this.authority.handleLeave(playerId)
-          : this.authority.markPlayerConnectionStatus(playerId, 'reconnecting');
+      if (!this.disposed) {
+        // Match strictly by conn.peer so a late-closing old socket after a browser
+        // reload can NEVER clobber the player's newly rebound peerId connection.
+        const lobbyMsg = this.authority.markPeerDisconnected(conn.peer);
         if (lobbyMsg) {
           this.broadcast(lobbyMsg);
           this.emitter.emit('lobbyChanged', lobbyMsg.lobby);
@@ -282,6 +281,19 @@ export class PeerJsHostTransport implements GameTransport {
         if (!result.ok) {
           this.sendTo(conn, result.error);
           return;
+        }
+        // Evict any stale peerId previously mapped to this reloaded playerId
+        for (const [oldPeerId, mappedPlayerId] of [...this.peerIdToPlayerId]) {
+          if (mappedPlayerId === result.welcome.assignedPlayerId && oldPeerId !== conn.peer) {
+            this.peerIdToPlayerId.delete(oldPeerId);
+            const oldConn = this.connectionsByPeerId.get(oldPeerId);
+            this.connectionsByPeerId.delete(oldPeerId);
+            try {
+              oldConn?.close();
+            } catch {
+              // Ignore teardown error on stale socket.
+            }
+          }
         }
         this.peerIdToPlayerId.set(conn.peer, result.welcome.assignedPlayerId);
         this.sendTo(conn, result.welcome);

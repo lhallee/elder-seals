@@ -437,17 +437,29 @@ export class HostAuthority {
       };
     }
 
-    // If a game is already in progress (e.g. after Host Takeover), first allow a returning
-    // player to rebind into an offline non-host seat unless they explicitly asked to spectate.
-    // Otherwise seamlessly admit them as an unlimited late-join Spectator!
+    // If a game is already in progress (e.g. after Host Takeover, browser reload, or
+    // importing a JSON save next day), allow non-spectator joiners to reclaim an
+    // unclaimed/disconnected non-host seat before falling back to Spectator:
+    //   1. Exact playerId match (already handled at top of handleJoin)
+    //   2. Case-insensitive name match on any disconnected/reconnecting non-host seat
+    //   3. First remaining disconnected/reconnecting non-host seat
+    //   4. Once all player seats are actively connected (or asSpectator=true), admit as Spectator
     if (this.lobby.phase === 'in_game') {
       if (msg.asSpectator !== true) {
         const lowerName = sanitizedName.toLowerCase();
-        const offlineIdx = this.lobby.players.findIndex(
-          (p) => !p.isHost && p.connectionStatus === 'offline' && p.name.toLowerCase() === lowerName,
+        let reclaimIdx = this.lobby.players.findIndex(
+          (p) =>
+            !p.isHost &&
+            p.connectionStatus !== 'connected' &&
+            p.name.toLowerCase() === lowerName,
         );
-        if (offlineIdx >= 0) {
-          const seat = this.lobby.players[offlineIdx]!;
+        if (reclaimIdx < 0) {
+          reclaimIdx = this.lobby.players.findIndex(
+            (p) => !p.isHost && p.connectionStatus !== 'connected',
+          );
+        }
+        if (reclaimIdx >= 0) {
+          const seat = this.lobby.players[reclaimIdx]!;
           const rebound: LobbyPlayer = {
             ...seat,
             playerId: msg.playerId,
@@ -457,7 +469,7 @@ export class HostAuthority {
             lastSeenAt: timestamp,
           };
           const nextPlayers = [...this.lobby.players];
-          nextPlayers[offlineIdx] = rebound;
+          nextPlayers[reclaimIdx] = rebound;
           this.touchLobby({ players: nextPlayers });
           return {
             ok: true,
@@ -1347,7 +1359,40 @@ export class HostAuthority {
       const existingIdx = bundle.lobby.players.findIndex(
         (p) => p.playerId === options.newHostPlayerId,
       );
-      if (existingIdx >= 0) {
+      if (
+        bundle.lobby.players.length <= 1 &&
+        bundle.state.investigators.length > 1
+      ) {
+        // Promoting a Solo/Local save into an Online room: split investigators into
+        // individual seats so friends joining the room can each claim one!
+        nextPlayers = bundle.state.investigators.map((inv, idx) =>
+          idx === 0
+            ? {
+                playerId: options.newHostPlayerId,
+                peerId: null,
+                name: hostName,
+                isHost: true,
+                ready: true,
+                selectedInvestigatorId: inv.id,
+                assignedInvestigatorIds: [inv.id],
+                connectionStatus: 'connected' as const,
+                lastSeenAt: timestamp,
+                latencyMs: 0,
+              }
+            : {
+                playerId: `seat_${idx}_${inv.id}`,
+                peerId: null,
+                name: inv.displayName || `Investigator ${idx + 1}`,
+                isHost: false,
+                ready: true,
+                selectedInvestigatorId: inv.id,
+                assignedInvestigatorIds: [inv.id],
+                connectionStatus: 'offline' as const,
+                lastSeenAt: timestamp,
+                latencyMs: null,
+              },
+        );
+      } else if (existingIdx >= 0) {
         nextPlayers = bundle.lobby.players.map((p, idx) =>
           idx === existingIdx
             ? {
