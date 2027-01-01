@@ -1,9 +1,11 @@
-import { Anchor, Check, Copy, Download, Eye, LibraryBig, LockKeyhole, LogOut, RefreshCw, Share2, TriangleAlert, X } from 'lucide-react';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { buildWatchInviteUrl, type RoomConnectionInfo } from '../net';
+import { Anchor, Check, Copy, Download, Eye, KeyRound, LibraryBig, LockKeyhole, LogOut, RefreshCw, Share2, TriangleAlert, X } from 'lucide-react';
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { InvestigatorPawnSvg } from '../assets/svgArtwork';
+import { INVESTIGATORS } from '../engine/catalog';
+import { buildWatchInviteUrl, isSeatOpenForClaim, type LobbyPlayer, type LobbyState, type RoomConnectionInfo } from '../net';
 import type { GameControllerViewModel } from '../state/useGameController';
 import { useEscape } from './RulesModal';
-import { WatcherNote } from './Spectators';
+import { WatcherNote, shortName } from './Spectators';
 import { downloadText } from './telemetryUi';
 
 export const CONNECTION: Readonly<Record<RoomConnectionInfo['status'], { label: string; ink: string }>> = {
@@ -72,45 +74,159 @@ export function useInvite(roomCode: string | null, url: string | null): Invite {
   return { outcome, copy: () => void copy(), share: () => void share() };
 }
 
+export const isOnline = (c: Pick<GameControllerViewModel, 'mode'>): boolean => c.mode === 'online_host' || c.mode === 'online_guest';
+
+/** The room's code, which never changes while the expedition lasts, with both of its links beside it. */
+export function RoomCard({ controller: c }: { controller: GameControllerViewModel }) {
+  const { roomCode, inviteUrl, status, latencyMs } = c.roomStatus;
+  const watchUrl = watchUrlOf(c);
+  const invite = useInvite(roomCode, inviteUrl);
+  const watch = useInvite(roomCode, watchUrl);
+  const link = (icon: ReactNode, label: string, by: Invite, kind: 'invite' | 'watch') => (
+    <button type="button" {...{ [`data-copy-${kind}`]: '' }} onClick={by.copy} className="flex h-[34px] items-center justify-center gap-1.5 whitespace-nowrap rounded-[3px] border border-[#241b13]/60 bg-white/35 px-1.5 text-[13.5px] font-semibold hover:bg-white/70 phone:h-11">{by.outcome === 'copied' ? <Check size={15} /> : icon}{by.outcome === 'copied' ? 'Link Copied' : label}</button>
+  );
+  const byHand = invite.outcome === 'failed' ? inviteUrl : watch.outcome === 'failed' ? watchUrl : null;
+  return (
+    <section aria-label="Room" className="parchment rounded-[3px] px-3 py-2">
+      <div className="flex items-baseline justify-between gap-2">
+        <span className="num text-[21px] font-semibold leading-[25px] tracking-wide" data-persistent-room-code>{roomCode}</span>
+        <span className="flex flex-none items-center gap-1.5 text-[13.5px] font-semibold"><i className="h-[8px] w-[8px] rounded-full" style={{ background: status === 'connected' ? '#3f9a79' : '#c07a1e', boxShadow: '0 0 0 1px #241b13' }} />{CONNECTION[status].label}{c.mode === 'online_guest' && status === 'connected' && latencyMs !== null && <span className="num text-[12.5px] font-normal">{Math.round(latencyMs)} ms</span>}</span>
+      </div>
+      <p className="text-[13.5px] italic leading-[17px] text-[#55432f]">Same code persists across reloads and saves</p>
+      {inviteUrl && <div className="mt-1.5 grid grid-cols-2 gap-1.5">{link(<Copy size={15} />, 'Copy Invite Link', invite, 'invite')}{link(<Eye size={15} />, 'Copy Watch Link', watch, 'watch')}</div>}
+      {byHand && <p className="mt-1.5 break-all text-[13.5px] leading-[16px]">Copy this link by hand: <span className="num select-text font-semibold">{byHand}</span></p>}
+    </section>
+  );
+}
+
+/* -------------------------------------- Seats -------------------------------------- */
+
+/** Whoever goes by this id in the room, seated or looking on. */
+export function nameIn(lobby: LobbyState, playerId: string): string {
+  return lobby.players.find((p) => p.playerId === playerId)?.name ?? lobby.spectators?.find((s) => s.playerId === playerId)?.name ?? 'someone away';
+}
+
+const tag = 'flex h-[20px] max-w-full items-center gap-1.5 whitespace-nowrap rounded-full px-2 text-[12.5px] font-semibold leading-none';
+const AWAY: CSSProperties = { background: '#3d2a0e', color: '#ffc96b', boxShadow: 'inset 0 0 0 1px #a8741f' };
+const HERE: CSSProperties = { background: '#12301f', color: '#a8ecc9', boxShadow: 'inset 0 0 0 1px #2f7d58' };
+const PROXIED: CSSProperties = { background: 'linear-gradient(180deg,#e9cf8c,#b38a3d)', color: '#221706' };
+
+/** Whether a seat is held, and by whom if someone else plays it for now. */
+export function SeatStatus({ seat, lobby, localPlayerId }: { seat: LobbyPlayer | undefined; lobby: LobbyState; localPlayerId: string }) {
+  const open = !seat || isSeatOpenForClaim(seat);
+  return (
+    <>
+      <span className={tag} style={open ? AWAY : HERE} data-seat-status={open ? 'open' : 'connected'}><i className="h-[7px] w-[7px] flex-none rounded-full" style={{ background: open ? '#f0a83a' : '#43c98f' }} />{open ? 'Away / Open' : 'Connected'}</span>
+      {seat?.proxyByPlayerId && <span className={tag} style={PROXIED} data-seat-proxied={seat.proxyByPlayerId}><span className="truncate">Proxied by {seat.proxyByPlayerId === localPlayerId ? 'You' : nameIn(lobby, seat.proxyByPlayerId)}</span></span>}
+    </>
+  );
+}
+
+/** What one is playing beyond one's own seat, or null. */
+export function authorityLabel(c: Pick<GameControllerViewModel, 'gm' | 'seatControls' | 'liveState'>): string | null {
+  if (c.gm.controlAllSeats) return 'Keeper · All Seats';
+  const party = c.liveState?.investigators ?? [];
+  const played = party.filter((i) => c.seatControls.proxiedByMeInvestigators.includes(i.id));
+  return played.length > 0 ? `Proxying ${played.map((i) => shortName(i, party)).join(', ')}` : null;
+}
+
+/** Every seat at an online table, and what this player may do about each. */
+export function SeatsPanel({ controller: c }: { controller: GameControllerViewModel }) {
+  const { lobby, liveState, seatControls, localPlayerId, isSpectator } = c;
+  if (!isOnline(c) || !lobby || !liveState) return null;
+  const party = liveState.investigators;
+  const isHost = c.mode === 'online_host';
+  // A lost line carries no request, so nothing is offered until it returns.
+  const cut = c.roomStatus.status !== 'connected';
+  // The room lets a seated player or the host play for an empty seat. A watcher claims it instead, unless they are the Keeper.
+  const mayProxy = !isSpectator || isHost || c.gm.unlocked;
+  const authority = authorityLabel(c);
+  const b = 'h-[32px] min-w-0 flex-1 truncate px-2 text-[13.5px] font-semibold disabled:opacity-55 phone:h-11 phone:text-[14.5px]';
+  return (
+    <section data-seats-panel aria-label="Seats and handoff" className="my-2.5">
+      <h3 className="mb-1.5 font-display text-[14px] font-bold text-[#f3dda0]">Seats &amp; Handoff</h3>
+      {authority && <p role="status" data-seat-authority className="mb-1.5 rounded-[3px] px-2.5 py-1 text-[13.5px] font-semibold leading-[17px] text-[#221706]" style={{ background: 'linear-gradient(180deg,#f0d793,#bf9546)' }}>{c.gm.controlAllSeats ? 'As Keeper, you are playing every seat.' : `You are playing for ${authority.replace('Proxying ', '')} while they are away.`}</p>}
+      <ul className="grid gap-1.5 lying:grid-cols-2">
+        {party.map((inv) => {
+          const seat = lobby.players.find((p) => p.assignedInvestigatorIds.includes(inv.id));
+          const open = seat !== undefined && isSeatOpenForClaim(seat);
+          const mine = seat?.playerId === localPlayerId;
+          const byMe = seat?.proxyByPlayerId === localPlayerId;
+          const proxy = () => (isSpectator && !isHost ? c.gm.setSeatProxy(inv.id, byMe ? null : localPlayerId) : seatControls.toggleProxySeat(inv.id));
+          return (
+            <li key={inv.id} data-seat-row={inv.id} className="min-w-0 rounded-[4px] p-2" style={{ background: 'linear-gradient(180deg,#2d2920,#1b1813)', boxShadow: `inset 0 0 0 1.5px ${open ? '#a8741f' : mine ? '#e2c176' : '#5d4b26'}` }}>
+              <div className="flex items-center gap-2">
+                <InvestigatorPawnSvg id={inv.id} isInsane={inv.isInsane} size={38} className="flex-none" />
+                <div className="min-w-0 flex-1">
+                  <div className="truncate font-display text-[13px] font-bold leading-[16px] text-[#f8e9c4]">{INVESTIGATORS[inv.id].name}</div>
+                  <div className="flex items-center gap-1.5 text-[14px] italic leading-[17px] text-[#dcc899]"><span className="truncate">{seat?.name ?? inv.displayName}</span>{mine && <span className="rounded-[2px] bg-[#d9b563] px-1 text-[11.5px] font-bold not-italic leading-[15px] text-[#221706]">You</span>}</div>
+                  <div className="mt-1 flex flex-wrap gap-1"><SeatStatus seat={seat} lobby={lobby} localPlayerId={localPlayerId} /></div>
+                </div>
+              </div>
+              {mine && !open && <div className="mt-1.5 flex"><button type="button" data-step-away disabled={cut} onClick={seatControls.stepAwayToSpectate} className={`brass-btn ${b}`}>Step Away (Spectate)</button></div>}
+              {!mine && open && (
+                <div className="mt-1.5 flex gap-1.5">
+                  {mayProxy && <button type="button" data-proxy-seat={inv.id} aria-pressed={byMe} disabled={cut} onClick={proxy} className={`brass-btn ${b}`}>{byMe ? 'Stop Proxying' : `Play for ${shortName(inv, party)}`}</button>}
+                  <button type="button" data-claim-seat={inv.id} disabled={cut} onClick={() => seatControls.claimSeat(inv.id)} title={isSpectator ? undefined : 'Your present seat is left open'} className={`gilt-btn ${b}`}>{isSpectator ? 'Claim Seat' : 'Switch Here'}</button>
+                </div>
+              )}
+              {isHost && seat && !mine && !open && <div className="mt-1.5 flex"><button type="button" data-release-seat={inv.id} disabled={cut} onClick={() => seatControls.releaseAfkSeat(inv.id)} title="Frees the seat and moves its player to the gallery" className={`brass-btn ${b}`}>Open Seat (AFK)</button></div>}
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
+
+/** A lamp beside the word Keeper: lit once the override is unlocked, and brighter while every seat is the Keeper's. */
+export function KeeperLamp({ gm }: { gm: GameControllerViewModel['gm'] }) {
+  if (!gm.unlocked) return null;
+  return <span role="img" data-keeper-lamp={gm.controlAllSeats ? 'all' : 'unlocked'} aria-label={gm.controlAllSeats ? 'Playing every seat' : 'Unlocked'} className="h-[10px] w-[10px] flex-none rounded-full" style={{ background: 'radial-gradient(circle at 35% 30%,#fff6d0,#ffc845 55%,#a8741f)', boxShadow: gm.controlAllSeats ? '0 0 0 1.5px #241b13, 0 0 0 3px #ffe08a, 0 0 12px 3px rgb(255 214 110 / .8)' : '0 0 0 1.5px #241b13' }} />;
+}
+
 /** Everything to do with this table as a session, for the desktop menu and the phone's sheet alike. */
-export function SessionItems({ controller: c, onOpenArchive, onClose }: { controller: GameControllerViewModel; onOpenArchive: () => void; onClose: () => void }) {
+export function SessionItems({ controller: c, onOpenArchive, onOpenKeeper, onClose }: { controller: GameControllerViewModel; onOpenArchive: () => void; onOpenKeeper: () => void; onClose: () => void }) {
   const { roomCode, inviteUrl } = c.roomStatus;
   const invite = useInvite(roomCode, inviteUrl);
-  const watch = useInvite(roomCode, watchUrlOf(c));
-  const online = c.mode === 'online_host' || c.mode === 'online_guest';
+  const online = isOnline(c);
+  const { gm } = c;
   const item = (icon: ReactNode, label: string, note: string, onClick: () => void) => (
     <button key={label} type="button" onClick={onClick} className="brass-btn flex w-full items-center gap-2.5 px-3 py-1.5 text-left"><span className="flex-none text-[#f3dda0]">{icon}</span><span className="leading-tight"><span className="block text-[15px] font-semibold">{label}</span><span className="block text-[13px] opacity-80">{note}</span></span></button>
   );
   return (
     <>
-      {online && inviteUrl && item(invite.outcome === 'copied' ? <Check size={17} /> : <Copy size={17} />, invite.outcome === 'copied' ? 'Copied' : 'Copy Invite Link', 'Send it to a teammate', invite.copy)}
-      {online && inviteUrl && item(watch.outcome === 'copied' ? <Check size={17} /> : <Eye size={17} />, watch.outcome === 'copied' ? 'Watch Link Copied' : 'Copy Watch Link', 'For anyone who only wants to look on', watch.copy)}
-      {online && inviteUrl && item(<Share2 size={17} />, 'Share Invite', 'Message, mail, or any app', invite.share)}
+      <button type="button" data-open-keeper onClick={onOpenKeeper} className={`brass-btn ${gm.controlAllSeats ? 'is-on' : ''} flex w-full items-center gap-2.5 px-3 py-1.5 text-left`}>
+        <KeyRound size={17} className={`flex-none ${gm.controlAllSeats ? '' : 'text-[#f3dda0]'}`} /><span className="min-w-0 flex-1 leading-tight"><span className="block text-[15px] font-semibold">Keeper Console</span><span className="block text-[13px] opacity-80">{gm.controlAllSeats ? 'You are playing every seat' : gm.unlocked ? 'Unlocked in this tab' : 'Seat and host overrides, by passphrase'}</span></span><KeeperLamp gm={gm} />
+      </button>
+      {online && inviteUrl && item(<Share2 size={17} />, invite.outcome === 'copied' ? 'Invite Link Copied' : 'Share Invite', 'Message, mail, or any app', invite.share)}
       {item(<Download size={17} />, 'Export JSON Save', 'Keep this turn as a file', () => { const json = c.exportSave(); if (json) downloadText(`elder-seals-turn-${c.liveState?.turnNumber ?? 0}.json`, json); })}
       {item(<LibraryBig size={17} />, 'Study Archive', `${c.telemetry.archive.length} recorded, ${c.telemetry.currentActionCount} actions logged this run`, onOpenArchive)}
       {c.mode === 'online_guest' && item(<RefreshCw size={17} />, 'Request Resync', 'Fetch the host’s latest board', c.requestResync)}
-      {c.mode === 'online_guest' && !c.isSpectator && item(<Anchor size={17} />, 'Claim Host & Resume', 'Carry the game on in a new room', () => { onClose(); void c.takeOverHost(); })}
+      {c.mode === 'online_guest' && !c.isSpectator && item(<Anchor size={17} />, 'Claim Host & Resume', 'Carry the game on with this room code', () => { onClose(); void c.takeOverHost(); })}
       {item(<LogOut size={17} />, 'Return to Lobby', 'The last board stays saved here', c.leaveRoom)}
       {item(<LockKeyhole size={17} />, 'Lock Ward', 'Ask for the passphrase again', c.lockWard)}
     </>
   );
 }
 
-export function SessionMenu({ controller: c, onOpenArchive, onClose }: { controller: GameControllerViewModel; onOpenArchive: () => void; onClose: () => void }) {
+export function SessionMenu({ controller: c, onOpenArchive, onOpenKeeper, onClose }: { controller: GameControllerViewModel; onOpenArchive: () => void; onOpenKeeper: () => void; onClose: () => void }) {
   useEscape(onClose);
-  const online = c.mode === 'online_host' || c.mode === 'online_guest';
-  const status = CONNECTION[c.roomStatus.status];
+  const online = isOnline(c) && c.roomStatus.roomCode !== null;
   return (
     <>
       <div className="absolute inset-0 z-[55]" onClick={onClose} />
-      <section role="dialog" aria-label="Session and recovery" className="iron scroll-brass a-rise absolute right-3 top-[86px] z-[56] max-h-[calc(100%-96px)] w-[304px] overflow-y-auto rounded-[4px] p-3.5 short:p-3" style={{ boxShadow: 'inset 0 0 0 1.5px #b89347, 0 18px 44px rgb(0 0 0 / .8)' }}>
-        <h2 className="font-display text-[15.5px] font-bold text-[#f3dda0]">Session and Recovery</h2>
-        <div className="parchment my-2.5 rounded-[3px] px-3 py-2">
-          <div className="num text-[18px] font-semibold">{c.roomStatus.roomCode ?? (c.mode === 'local' ? 'Pass-and-Play' : 'Solo')}</div>
-          <div className="text-[14px]">{online ? status.label : 'Playing on this device'}{c.mode === 'online_guest' && c.roomStatus.status === 'connected' && c.roomStatus.latencyMs !== null && <span className="num ml-1.5 text-[13px]">{Math.round(c.roomStatus.latencyMs)} ms</span>}</div>
-        </div>
+      <section role="dialog" aria-label="Session and recovery" className="iron scroll-brass a-rise absolute right-3 top-[86px] z-[56] max-h-[calc(100%-96px)] w-[348px] overflow-y-auto rounded-[4px] p-3.5 short:p-3" style={{ boxShadow: 'inset 0 0 0 1.5px #b89347, 0 18px 44px rgb(0 0 0 / .8)' }}>
+        <h2 className="mb-2.5 font-display text-[15.5px] font-bold text-[#f3dda0]">Session and Recovery</h2>
+        {online ? <RoomCard controller={c} /> : (
+          <div className="parchment mb-2.5 rounded-[3px] px-3 py-2">
+            <div className="num text-[18px] font-semibold">{c.mode === 'local' ? 'Pass-and-Play' : 'Solo'}</div>
+            <div className="text-[14px]">Playing on this device</div>
+          </div>
+        )}
+        <SeatsPanel controller={c} />
         <WatcherNote spectators={c.spectators} localPlayerId={c.localPlayerId} />
-        <div className="space-y-1.5"><SessionItems controller={c} onOpenArchive={onOpenArchive} onClose={onClose} /></div>
+        <div className="space-y-1.5"><SessionItems controller={c} onOpenArchive={onOpenArchive} onOpenKeeper={onOpenKeeper} onClose={onClose} /></div>
       </section>
     </>
   );

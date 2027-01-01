@@ -1,4 +1,4 @@
-import { Check, Copy, Dices, DoorOpen, Eye, FileUp, History, LibraryBig, LockKeyhole, LogOut, RotateCw, Share2, Shuffle, Undo2, Users, Wifi, WifiOff } from 'lucide-react';
+import { Check, Copy, Dices, DoorOpen, Eye, FileUp, History, KeyRound, LibraryBig, LockKeyhole, LogOut, RotateCw, Share2, Shuffle, Undo2, Users, Wifi, WifiOff } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
 import { ElderCrestSvg, InvestigatorPawnSvg } from '../assets/svgArtwork';
 import { DIFFICULTIES, INVESTIGATOR_IDS, INVESTIGATORS } from '../engine/catalog';
@@ -7,8 +7,9 @@ import type { LobbyPlayer, LocalSeatDraft } from '../net';
 import type { GameControllerViewModel } from '../state/useGameController';
 import { ArchiveModal } from './ArchiveModal';
 import { Filigree } from './Cards';
+import { KeeperModal } from './KeeperModal';
 import { usePhoneLayout } from './mobileViewport';
-import { CONNECTION, ErrorToast, useInvite, watchUrlOf } from './SessionMenu';
+import { CONNECTION, ErrorToast, KeeperLamp, useInvite, watchUrlOf } from './SessionMenu';
 import { RoleToggle, SpectatorRoster, WATCH_NOTE } from './Spectators';
 import { useGithubSubmit } from './telemetryUi';
 
@@ -192,12 +193,13 @@ function SeatRow({ seat, index, selected, onSelect, onChange }: { seat: LocalSea
   );
 }
 
-export function RoomLobby({ controller: c, initialArchive = false }: { controller: GameControllerViewModel; initialArchive?: boolean }) {
+export function RoomLobby({ controller: c, initialArchive = false, initialKeeper = false }: { controller: GameControllerViewModel; initialArchive?: boolean; initialKeeper?: boolean }) {
   const online = c.mode === 'online_host' || c.mode === 'online_guest';
   // A room the player was called to, but has not joined, opens ready to join.
   const [wantsOnline, setWantsOnline] = useState(c.mode === null && c.pendingInviteRoomCode !== null);
   const mode: LobbyMode = online || wantsOnline ? 'online' : c.mode === 'local' ? 'local' : 'solo';
   const [archive, setArchive] = useState(initialArchive);
+  const [keeper, setKeeper] = useState(initialKeeper);
   const github = useGithubSubmit(c.telemetry);
   const [seat, setSeat] = useState(0);
   const [notice, setNotice] = useState<string | null>(null);
@@ -277,6 +279,7 @@ export function RoomLobby({ controller: c, initialArchive = false }: { controlle
     <>
       {c.lastError && c.lastError !== c.roomStatus.errorMessage && <ErrorToast message={c.lastError} onDismiss={c.clearError} bottom={isPhone ? 96 : 28} />}
       {archive && <ArchiveModal telemetry={c.telemetry} github={github} onClose={() => setArchive(false)} />}
+      {keeper && <KeeperModal controller={c} onClose={() => setKeeper(false)} />}
     </>
   );
 
@@ -327,7 +330,7 @@ export function RoomLobby({ controller: c, initialArchive = false }: { controlle
               </div>
             </section>
             <section className={`${panel} lying:col-span-2`} style={edge}>
-              <div className="grid grid-cols-2 gap-2"><button type="button" onClick={() => setArchive(true)} className="brass-btn flex h-11 items-center justify-center gap-2 text-[14.5px] font-semibold"><LibraryBig size={16} />Study Archive</button>{importer}</div>
+              <div className="grid grid-cols-2 gap-2"><button type="button" onClick={() => setArchive(true)} className="brass-btn flex h-11 items-center justify-center gap-2 text-[14.5px] font-semibold"><LibraryBig size={16} />Study Archive</button>{importer}<button type="button" data-open-keeper onClick={() => setKeeper(true)} className={`brass-btn ${c.gm.controlAllSeats ? 'is-on' : ''} col-span-2 flex h-11 items-center justify-center gap-2 text-[14.5px] font-semibold`}><KeyRound size={16} />Keeper Console<KeeperLamp gm={c.gm} /></button></div>
               <p role={importError ? 'alert' : undefined} className="mt-2 text-center text-[14px] italic leading-snug" style={{ color: importError ? '#ffb3a8' : '#dcc899' }}>{importError ?? 'Resume an expedition from a saved file.'}</p>
             </section>
           </div>
@@ -347,10 +350,11 @@ export function RoomLobby({ controller: c, initialArchive = false }: { controlle
     <main className="oak app-shell relative flex w-full flex-col overflow-hidden">
       <header className="iron flex h-[80px] flex-none items-center gap-4 px-6">
         <ElderCrestSvg size={58} />
-        <div><h1 className="brass-text font-display text-[27px] font-bold leading-none tracking-[.03em]">Gather the Expedition</h1><p className="mt-1 text-[15.500px] italic leading-none text-[#cdb98c]">Elder Seals, The Four Thresholds of Maine</p></div>
-        <p className="mx-auto max-w-[400px] text-center text-[15.5px] leading-[19px] text-[#eadfc8]" data-reassurance>{REASSURANCE}</p>
-        <button type="button" onClick={() => setArchive(true)} className="brass-btn flex h-9 items-center gap-2 px-3.5 text-[14.5px] font-semibold"><LibraryBig size={16} />Study Archive{c.telemetry.archive.length > 0 && <span className="num rounded-[2px] bg-[#d9b563] px-1.5 text-[12.5px] font-semibold text-[#221706]" data-archive-count title="Expeditions on file">{c.telemetry.archive.length}</span>}</button>
-        <button type="button" onClick={c.lockWard} className="brass-btn h-9 px-3.5 text-[14.5px] font-semibold">Lock Ward</button>
+        <div className="flex-none whitespace-nowrap"><h1 className="brass-text font-display text-[27px] font-bold leading-none tracking-[.03em]">Gather the Expedition</h1><p className="mt-1 text-[15.500px] italic leading-none text-[#cdb98c]">Elder Seals, The Four Thresholds of Maine</p></div>
+        <p className="mx-auto min-w-0 max-w-[400px] text-center text-[15.5px] leading-[19px] text-[#eadfc8] narrow:text-[14.5px] narrow:leading-[17px]" data-reassurance>{REASSURANCE}</p>
+        <button type="button" onClick={() => setArchive(true)} className="brass-btn flex h-9 flex-none items-center gap-2 whitespace-nowrap px-3.5 text-[14.5px] font-semibold"><LibraryBig size={16} />Study Archive{c.telemetry.archive.length > 0 && <span className="num rounded-[2px] bg-[#d9b563] px-1.5 text-[12.5px] font-semibold text-[#221706]" data-archive-count title="Expeditions on file">{c.telemetry.archive.length}</span>}</button>
+        <button type="button" data-open-keeper onClick={() => setKeeper(true)} className={`brass-btn ${c.gm.controlAllSeats ? 'is-on' : ''} flex h-9 flex-none items-center gap-2 whitespace-nowrap px-3.5 text-[14.5px] font-semibold`}><KeyRound size={16} />Keeper Console<KeeperLamp gm={c.gm} /></button>
+        <button type="button" onClick={c.lockWard} className="brass-btn h-9 flex-none whitespace-nowrap px-3.5 text-[14.5px] font-semibold">Lock Ward</button>
       </header>
       <div className="brass-rail flex-none" />
       {saved}

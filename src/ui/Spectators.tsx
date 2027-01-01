@@ -1,8 +1,9 @@
 /**
  * Watching a table. How players learn that someone is watching, and what a watcher is given in place of
- * commands. Nothing here can act on the game, and with nobody watching none of it is drawn at all.
+ * commands. Nothing here can act on the game, and with nobody watching none of it is drawn at all. The one
+ * way out of the gallery is a seat left open, which a watcher may claim.
  */
-import { Eye, Layers, LocateFixed, Megaphone } from 'lucide-react';
+import { Eye, Layers, LocateFixed, Megaphone, X } from 'lucide-react';
 import { memo, useState, type CSSProperties } from 'react';
 import { InvestigatorPawnSvg } from '../assets/svgArtwork';
 import { INVESTIGATORS } from '../engine/catalog';
@@ -123,33 +124,62 @@ export interface WatchLens {
   /** The investigator being looked in on, or null to follow the turn round the table. */
   readonly watched: InvestigatorId | null;
   readonly onWatch: (id: InvestigatorId | null) => void;
+  /** Set while a seat stands open. The offer then takes the place of the hint about pings, which the stage above repeats. */
+  readonly claims: SeatClaims | null;
+}
+
+/** Seats that wait for a player, and how to take one. */
+export interface SeatClaims {
+  readonly seats: readonly InvestigatorId[];
+  readonly onClaim: (id: InvestigatorId) => void;
+}
+
+/**
+ * The same offer laid over the chart, where there is no room for it among the controls. It lies on the board rather than
+ * above it, and lets every touch beside its buttons through. Put aside, it returns when another seat opens.
+ */
+export function ClaimRibbon({ seats, onClaim }: SeatClaims) {
+  const key = seats.join();
+  const [aside, setAside] = useState<string | null>(null);
+  if (seats.length === 0 || aside === key) return null;
+  return (
+    <section data-claim-ribbon aria-label="Open seats" className="iron a-stage pointer-events-auto flex max-w-full items-center gap-2 rounded-[5px] py-1.5 pl-1.5 pr-1 phone:gap-1 phone:py-1 phone:pl-1" style={{ boxShadow: 'inset 0 0 0 1.5px #d9b563, 0 6px 18px rgb(0 0 0 / .6)' }}>
+      <div className="thumb-row min-w-0 gap-1.5">
+        {seats.map((id) => <button key={id} type="button" data-claim-seat={id} onClick={() => onClaim(id)} className="gilt-btn flex h-[36px] flex-none items-center gap-1.5 whitespace-nowrap pl-1.5 pr-3.5 text-[14.5px] font-semibold phone:h-[46px] phone:text-[15px]"><InvestigatorPawnSvg id={id} size={30} />Claim {INVESTIGATORS[id].name}</button>)}
+      </div>
+      <button type="button" data-claim-aside onClick={() => setAside(key)} aria-label="Keep watching" title="Keep watching" className="flex h-[34px] w-[34px] flex-none items-center justify-center rounded text-[#dcc899] hover:bg-white/15 phone:h-11 phone:w-11"><X size={17} /></button>
+    </section>
+  );
 }
 
 const TurnTag = () => <span className="flex-none rounded-[2px] bg-[#d9b563] px-1 text-[11.5px] font-bold leading-[15px] text-[#221706]">Turn</span>;
 
 /** Fills the desktop's command row, at its height, for someone with no commands to give. */
-export function SpectatorLens({ lens: { party, activeId, watched, onWatch }, onAllHands, onDeckLedger }: { lens: WatchLens; onAllHands: () => void; onDeckLedger: () => void }) {
+export function SpectatorLens({ lens: { party, activeId, watched, onWatch, claims }, onAllHands, onDeckLedger }: { lens: WatchLens; onAllHands: () => void; onDeckLedger: () => void }) {
   const shown = watched ?? activeId;
+  // With most of the table away, a laptop's row gives up its portraits before its names.
+  const crowded = claims !== null && claims.seats.length > 2 ? 'narrow:hidden' : '';
   const tool = 'brass-btn flex h-[34px] flex-none items-center gap-1.5 whitespace-nowrap px-2.5 text-[13.5px] font-semibold narrow:px-2';
   return (
     <div className="flex h-[42px] w-full flex-none items-center gap-2 narrow:gap-1.5" role="toolbar" aria-label="Spectator lens" data-spectator-lens={shown}>
       <div className="flex min-w-0 flex-1 items-center gap-1.5 narrow:gap-1" role="radiogroup" aria-label="Look in on">
         {party.map((inv) => (
           <button key={inv.id} type="button" role="radio" data-watch={inv.id} aria-checked={inv.id === shown} title={`${INVESTIGATORS[inv.id].name}, ${inv.displayName}`} onClick={() => onWatch(inv.id)} className={`brass-btn ${inv.id === shown ? 'is-on' : ''} flex h-[36px] min-w-0 items-center gap-1.5 whitespace-nowrap rounded-full pl-1 pr-3 text-[14px] font-semibold narrow:gap-1 narrow:pr-2 narrow:text-[13.5px]`}>
-            <InvestigatorPawnSvg id={inv.id} isInsane={inv.isInsane} size={28} /><span className="truncate">{shortName(inv, party)}</span>{inv.id === activeId && <TurnTag />}
+            <InvestigatorPawnSvg id={inv.id} isInsane={inv.isInsane} size={28} /><span className="truncate">{shortName(inv, party)}</span>{inv.id === activeId && <span className={`flex flex-none ${crowded}`}><TurnTag /></span>}
           </button>
         ))}
         <button type="button" data-follow-turn aria-pressed={watched === null} onClick={() => onWatch(watched === null ? activeId : null)} title="Always show whoever holds the turn" className={`${tool} ${watched === null ? 'is-on' : ''}`}><LocateFixed size={15} />Follow<span className="narrow:hidden"> Turn</span></button>
       </div>
-      <span className="flex flex-none items-center gap-1.5 whitespace-nowrap text-[13.5px] italic text-[#dcc899]"><Megaphone size={14} />Right-click map to Ping</span>
-      <button type="button" onClick={onAllHands} title="Lay every hand face up (I)" className={tool}>All Hands<kbd className="num rounded-[2px] bg-[#14110b] px-[5px] text-[11px] font-semibold leading-[15px] text-[#ffe08a]">I</kbd></button>
+      {claims ? claims.seats.map((id) => <button key={id} type="button" data-claim-seat={id} onClick={() => claims.onClaim(id)} aria-label={`Claim ${INVESTIGATORS[id].name}`} title={`Take the open seat of the ${INVESTIGATORS[id].name}`} className="gilt-btn flex h-[38px] flex-none items-center gap-1.5 whitespace-nowrap pl-1.5 pr-3 text-[14.5px] font-semibold narrow:pl-2.5 narrow:pr-2.5"><InvestigatorPawnSvg id={id} size={28} className={crowded} />Claim {claims.seats.length === 1 ? INVESTIGATORS[id].name : shortName(party.find((i) => i.id === id)!, party)}</button>)
+        : <span className="flex flex-none items-center gap-1.5 whitespace-nowrap text-[13.5px] italic text-[#dcc899]"><Megaphone size={14} />Right-click map to Ping</span>}
+      <button type="button" onClick={onAllHands} title="Lay every hand face up (I)" className={`${tool} ${claims && claims.seats.length > 1 ? 'narrow:hidden' : ''}`}>All Hands<kbd className="num rounded-[2px] bg-[#14110b] px-[5px] text-[11px] font-semibold leading-[15px] text-[#ffe08a]">I</kbd></button>
       <button type="button" data-open-ledger onClick={onDeckLedger} className={tool}><Layers size={15} />Deck Ledger</button>
     </div>
   );
 }
 
 /** The same for a thumb: whoever holds the turn first, then the rest of the party. */
-export function WatchPills({ lens: { party, activeId, watched, onWatch }, landscape }: { lens: WatchLens; landscape: boolean }) {
+export function WatchPills({ lens: { party, activeId, watched, onWatch, claims }, landscape }: { lens: WatchLens; landscape: boolean }) {
   const active = party.find((i) => i.id === activeId)!;
   const shown = watched ?? activeId;
   const pill = (inv: InvestigatorState, holdsTurn: boolean) => (
@@ -162,7 +192,8 @@ export function WatchPills({ lens: { party, activeId, watched, onWatch }, landsc
   return (
     <div className="flex min-h-0 flex-1 flex-col justify-center gap-2.5" data-spectator-lens={shown}>
       <div className="grid grid-cols-2 gap-1.5" role="radiogroup" aria-label="Look in on">{pills}</div>
-      <p className="flex items-center justify-center gap-1.5 text-[13.5px] italic leading-[16px] text-[#dcc899]"><Megaphone size={14} />Long-press the map to Ping</p>
+      {claims ? <div className="scroll-brass grid min-h-0 gap-1.5 overflow-y-auto">{claims.seats.map((id) => <button key={id} type="button" data-claim-seat={id} onClick={() => claims.onClaim(id)} className="gilt-btn flex h-[46px] items-center justify-center gap-1.5 text-[15px] font-semibold"><InvestigatorPawnSvg id={id} size={30} />Claim {INVESTIGATORS[id].name}</button>)}</div>
+        : <p className="flex items-center justify-center gap-1.5 text-[13.5px] italic leading-[16px] text-[#dcc899]"><Megaphone size={14} />Long-press the map to Ping</p>}
     </div>
   );
 }

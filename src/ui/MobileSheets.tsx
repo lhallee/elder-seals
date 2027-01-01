@@ -11,7 +11,7 @@ import type { LedgerTab } from './DeckLedgerModal';
 import { ChronicleEntries } from './EventTheater';
 import { HandCardView, HandCount, MindPill, RoleSideCard, SanityRow, sideRules } from './InvestigatorSheet';
 import { useEscape, type RuleTab } from './RulesModal';
-import { CONNECTION, SessionItems } from './SessionMenu';
+import { CONNECTION, RoomCard, SeatsPanel, SessionItems, isOnline } from './SessionMenu';
 import { WatcherNote } from './Spectators';
 import { Whereabouts } from './TeamInventoryModal';
 import { DreadPiles } from './TopAltarBar';
@@ -119,8 +119,8 @@ function SealCell({ seal }: { seal: SealReadiness }) {
   );
 }
 
-export function TeamSheet({ table, activeId, legal, playableUids, landscape, onTrade, onPlayRelic, onOpenAll, onClose }: {
-  table: GameState; activeId: InvestigatorId; legal: readonly LegalAction[]; playableUids: ReadonlySet<string>; landscape: boolean;
+export function TeamSheet({ seats, table, activeId, legal, playableUids, landscape, onTrade, onPlayRelic, onOpenAll, onClose }: {
+  /** Who holds which seat, for an online table. */ seats: ReactNode; table: GameState; activeId: InvestigatorId; legal: readonly LegalAction[]; playableUids: ReadonlySet<string>; landscape: boolean;
   onTrade: (mateId: InvestigatorId) => void; onPlayRelic: (actorId: InvestigatorId, uid: string) => void; onOpenAll: () => void; onClose: () => void;
 }) {
   const party = table.investigators;
@@ -156,6 +156,7 @@ export function TeamSheet({ table, activeId, legal, playableUids, landscape, onT
           </li>
         ))}
       </ul>
+      {seats}
     </BottomSheet>
   );
 }
@@ -230,18 +231,20 @@ export function OldOnesSheet({ track, rate, cultists, shoggoths, deckCount, drea
 
 /* -------------------------------------- Menu -------------------------------------- */
 
-export function MenuSheet({ controller: c, landscape, onOpenArchive, onOpenRules, onClose }: { controller: GameControllerViewModel; landscape: boolean; onOpenArchive: () => void; onOpenRules: (tab: RuleTab) => void; onClose: () => void }) {
-  const online = c.mode === 'online_host' || c.mode === 'online_guest';
+export function MenuSheet({ controller: c, landscape, onOpenArchive, onOpenKeeper, onOpenRules, onClose }: { controller: GameControllerViewModel; landscape: boolean; onOpenArchive: () => void; onOpenKeeper: () => void; onOpenRules: (tab: RuleTab) => void; onClose: () => void }) {
+  const room = isOnline(c) && c.roomStatus.roomCode !== null;
   const line = CONNECTION[c.roomStatus.status];
   return (
-    <BottomSheet name="menu" title="Menu" landscape={landscape} reach={78} onClose={onClose} aside={<><span className="num font-semibold text-[#f3e6c6]">{c.roomStatus.roomCode ?? (c.mode === 'local' ? 'Pass-and-Play' : 'Solo')}</span>{online && <span className="truncate font-semibold" style={{ color: line.ink }}>{line.label}</span>}</>}>
+    <BottomSheet name="menu" title="Menu" landscape={landscape} reach={78} onClose={onClose} aside={isOnline(c) ? <span className="truncate font-semibold" style={{ color: line.ink }}>{line.label}</span> : <span className="font-semibold text-[#f3e6c6]">{c.mode === 'local' ? 'Pass-and-Play' : 'Solo'}</span>}>
       <div className="grid grid-cols-3 gap-2 pt-1">
         <button type="button" data-mute aria-pressed={c.sound.muted} onClick={c.sound.toggleMute} className={`brass-btn ${wide} !text-[14px]`}>{c.sound.muted ? <VolumeX size={18} /> : <Volume2 size={18} />}{c.sound.muted ? 'Muted' : 'Sound'}</button>
         <button type="button" data-open-rules onClick={() => onOpenRules('Turn Flow')} className={`brass-btn ${wide} !text-[14px]`}><BookOpen size={18} />Rules</button>
         <button type="button" onClick={() => onOpenRules('Hotkeys')} className={`brass-btn ${wide} !text-[14px]`}><Keyboard size={18} />Hotkeys</button>
       </div>
+      {room && <div className="mt-2.5"><RoomCard controller={c} /></div>}
+      <SeatsPanel controller={c} />
       <WatcherNote spectators={c.spectators} localPlayerId={c.localPlayerId} />
-      <div className="mt-2 grid gap-2 lying:grid-cols-2"><SessionItems controller={c} onOpenArchive={onOpenArchive} onClose={onClose} /></div>
+      <div className="mt-2 grid gap-2 lying:grid-cols-2"><SessionItems controller={c} onOpenArchive={onOpenArchive} onOpenKeeper={onOpenKeeper} onClose={onClose} /></div>
     </BottomSheet>
   );
 }

@@ -13,13 +13,14 @@ import { EndGameModal } from './EndGameModal';
 import { CHRONICLE_WIDTH, ChronicleDrawer } from './EventTheater';
 import { GameStageBar, type StageGuard } from './GameStageBar';
 import { InvestigatorSheet, PartyRosterRail } from './InvestigatorSheet';
+import { KeeperModal } from './KeeperModal';
 import { HandSheet, MenuSheet, OldOnesSheet, TeamSheet, ToolsSheet } from './MobileSheets';
 import { MobileDock, MobileStage, MobileTopBar, type PhoneSheet } from './MobileTabletop';
 import { PROMPT_TITLE, PendingPromptModal, isBannerPrompt, promptBrief } from './PendingPromptModal';
 import { RelicModal } from './RelicModal';
 import { RulesModal, type RuleTab } from './RulesModal';
-import { CONNECTION, ErrorToast, HostLostRibbon, MovedRoomRibbon, SessionMenu, hostIsLost } from './SessionMenu';
-import { SpectatorLens, shortName, type WatchLens } from './Spectators';
+import { CONNECTION, ErrorToast, HostLostRibbon, MovedRoomRibbon, SeatsPanel, SessionMenu, authorityLabel, hostIsLost, isOnline } from './SessionMenu';
+import { ClaimRibbon, SpectatorLens, shortName, type SeatClaims, type WatchLens } from './Spectators';
 import { TargetingTray, type TargetingTrayProps } from './TargetingTray';
 import { TeamInventoryModal } from './TeamInventoryModal';
 import { TopAltarBar } from './TopAltarBar';
@@ -40,6 +41,9 @@ export interface LiveTabletopProps {
   readonly initialLedger?: LedgerTab | null;
   readonly initialArchive?: boolean;
   readonly initialInventory?: boolean;
+  /** Opens with the session menu, or the phone's own, already down. */
+  readonly initialMenu?: boolean;
+  readonly initialKeeper?: boolean;
   readonly pinnedTooltip?: ActionCategory | null;
 }
 
@@ -93,13 +97,13 @@ function landing(action: GameAction): LocationId | null {
   return action.type === 'play_relic' && action.payload.relicId === 'silver_harbor_key' ? action.payload.to : null;
 }
 
-export function LiveTabletop({ controller: c, initialRules = false, initialLedger = null, initialArchive = false, initialInventory = false, pinnedTooltip = null }: LiveTabletopProps) {
+export function LiveTabletop({ controller: c, initialRules = false, initialLedger = null, initialArchive = false, initialInventory = false, initialMenu = false, initialKeeper = false, pinnedTooltip = null }: LiveTabletopProps) {
   const state = c.liveState!;
   const board = c.displaySnapshot!;
   const { playback, activeEvent } = c;
   const { isPhone, isLandscapePhone } = usePhoneLayout();
   /** The phone drawer now open. A desktop has none. */
-  const [sheet, setSheet] = useState<PhoneSheet | null>(null);
+  const [sheet, setSheet] = useState<PhoneSheet | null>(initialMenu && isPhone ? 'menu' : null);
   const [mode, setMode] = useState<Targeting | null>(null);
   const [modal, setModal] = useState<OpenModal | null>(null);
   /** All Hands, when open, and whose hand it was opened for. */
@@ -109,7 +113,8 @@ export function LiveTabletop({ controller: c, initialRules = false, initialLedge
   const [chronicle, setChronicle] = useState(false);
   const [rules, setRules] = useState<RuleTab | null>(initialRules ? 'Turn Flow' : null);
   const [ledgerTab, setLedgerTab] = useState<LedgerTab | null>(initialLedger);
-  const [session, setSession] = useState(false);
+  const [session, setSession] = useState(initialMenu && !isPhone);
+  const [keeper, setKeeper] = useState(initialKeeper);
   const [archive, setArchive] = useState(initialArchive);
   const github = useGithubSubmit(c.telemetry);
   const [peeking, setPeeking] = useState(false);
@@ -118,8 +123,10 @@ export function LiveTabletop({ controller: c, initialRules = false, initialLedge
   const [lensPinned, setLensPinned] = useState(false);
   const [altHeld, setAltHeld] = useState(false);
   const [undoNudged, setUndoNudged] = useState(false);
+  /** A Keeper playing every seat, or anyone playing for a teammate who is away, acts even from the gallery. */
+  const actingAsObserver = c.gm.controlAllSeats || c.seatControls.proxiedByMeInvestigators.length > 0;
   /** Looking on from the gallery: everything can be read, and nothing can be done. */
-  const watching = c.isSpectator;
+  const watching = c.isSpectator && !actingAsObserver;
   /** Whom a watcher is looking in on. Null follows the turn round the table. */
   const [watched, setWatched] = useState<InvestigatorId | null>(null);
 
@@ -144,7 +151,7 @@ export function LiveTabletop({ controller: c, initialRules = false, initialLedge
   }), [state.investigators, board.investigators, locked]);
   const active = investigators.find((i) => i.id === shownActiveId)!;
   // Online, each player keeps their own hand on the ledger through a teammate's turn.
-  const online = c.mode === 'online_host' || c.mode === 'online_guest';
+  const online = isOnline(c);
   // A prompt can fall to someone other than whoever holds the turn, and the table then turns to them.
   const promptOwner = locked ? null : getPendingPromptOwner(state);
   const acting = investigators.find((i) => i.id === promptOwner) ?? active;
@@ -248,7 +255,7 @@ export function LiveTabletop({ controller: c, initialRules = false, initialLedge
   const banner = prompt !== undefined && isBannerPrompt(prompt, c.isMyTurn);
   const epilogue = over && !playback.isPlayingSequence && !reviewing;
   // Anything that already covers the table keeps All Hands closed, and closes it on arrival.
-  const covered = modal !== null || rules !== null || ledgerTab !== null || session || archive || epilogue || (prompt !== undefined && !over && !banner && !peeking);
+  const covered = modal !== null || rules !== null || ledgerTab !== null || session || keeper || archive || epilogue || (prompt !== undefined && !over && !banner && !peeking);
   useEffect(() => { if (covered) { setInventory(null); setSheet(null); } }, [covered]);
   useEffect(() => {
     if (covered) return;
@@ -393,7 +400,8 @@ export function LiveTabletop({ controller: c, initialRules = false, initialLedge
   const steadyRelic = useSteady(openRelic);
   // A watcher who picks a teammate in the rail looks in on them. All Hands still lays out the whole party.
   const openHands = useSteady((focusId: InvestigatorId | null) => { if (watching && focusId) setWatched(focusId); else setInventory({ focusId }); });
-  const lensOf: WatchLens | null = watching ? { party: investigators, activeId: active.id, watched, onWatch: setWatched } : null;
+  const claims: SeatClaims | null = c.isSpectator && c.seatControls.canClaimAnySeat && !over ? { seats: c.seatControls.claimableInvestigators, onClaim: c.seatControls.claimSeat } : null;
+  const lensOf: WatchLens | null = watching ? { party: investigators, activeId: active.id, watched, onWatch: setWatched, claims } : null;
 
   const map = (
     <BoardMap
@@ -404,18 +412,30 @@ export function LiveTabletop({ controller: c, initialRules = false, initialLedge
       touch={touch}
     />
   );
-  // Connection notices lie over the board's top edge. In the flow they would push it down.
+  // Notices lie over the board. In the flow they would push it down. An open seat is offered among the watcher's own controls.
+  // An upright phone has no room there, nor has anyone playing a seat from the gallery, so theirs lies on the chart:
+  // over open sea on the desktop, and on a phone at its foot, under the thumb and clear of the zoom keys, until a place's own card needs the room.
+  const ribboned = claims !== null && (isPhone ? focus === null && !(isLandscapePhone && watching) : !watching);
+  const authority = authorityLabel(c);
+  const seatNotices = (
+    <>
+      {authority && <div role="status" data-authority={c.gm.controlAllSeats ? 'keeper' : 'proxy'} className="a-stage pointer-events-none absolute top-2 z-20 flex h-[24px] max-w-[250px] items-center rounded-full px-3 text-[13px] font-bold leading-none text-[#221706] phone:max-w-[190px]" style={{ left: chronicle && !isPhone ? CHRONICLE_WIDTH + 10 : 10, background: 'linear-gradient(180deg,#f6e0a0,#d0a850 55%,#9a7430)', boxShadow: '0 0 0 1px #3d2c0c, 0 2px 6px rgb(0 0 0 / .55)' }}><span className="truncate">{authority}</span></div>}
+      {ribboned && <div className={`pointer-events-none absolute inset-x-0 z-20 flex px-2 ${isPhone ? 'bottom-2 justify-center' : 'top-2 justify-end'}`}><ClaimRibbon {...claims} /></div>}
+    </>
+  );
   const notices = hostIsLost(c) ? <div className="absolute inset-x-0 top-0 z-40"><HostLostRibbon controller={c} /></div>
-    : c.pendingInviteRoomCode && <div className="absolute inset-x-0 top-0 z-40"><MovedRoomRibbon roomCode={c.pendingInviteRoomCode} onFollow={() => c.joinOnlineRoom(c.pendingInviteRoomCode!, { asSpectator: watching })} /></div>;
+    : c.pendingInviteRoomCode && <div className="absolute inset-x-0 top-0 z-40"><MovedRoomRibbon roomCode={c.pendingInviteRoomCode} onFollow={() => c.joinOnlineRoom(c.pendingInviteRoomCode!, { asSpectator: c.isSpectator })} /></div>;
+  const openKeeper = () => { setSession(false); setSheet(null); setKeeper(true); };
   const windows = (
     <>
-      {prompt && !over && !banner && !peeking && <PendingPromptModal state={state} prompt={prompt} legal={legal} isMine={c.isMyTurn} ownerName={ownerName} watching={watching} onAct={act} onPlayRelic={openRelic} onPeek={() => setPeeking(true)} />}
+      {prompt && !over && !banner && !peeking && !keeper && <PendingPromptModal state={state} prompt={prompt} legal={legal} isMine={c.isMyTurn} ownerName={ownerName} watching={watching} onAct={act} onPlayRelic={openRelic} onPeek={() => setPeeking(true)} />}
       {inventory && !covered && <TeamInventoryModal table={table} activeId={active.id} legal={legal} playableUids={playable} focusId={inventory.focusId} onTrade={(mateId) => { setInventory(null); setModal({ kind: 'share', mateId }); }} onPlayRelic={(actorId, uid) => { setInventory(null); openRelic(actorId, uid); }} onClose={() => setInventory(null)} />}
       {modal?.kind === 'share' && <ShareModal {...modalProps} focusId={modal.mateId} />}
       {modal?.kind === 'seal' && <SealModal {...modalProps} />}
       {modal?.kind === 'recover' && <RecoverClueModal {...modalProps} />}
       {modal?.kind === 'relic' && relicCard && <RelicModal key={relicCard.uid} state={state} legal={legal} actorId={modal.actorId} card={relicCard} readOnly={watching} initialTo={modal.to} onPickOnMap={() => { setMode({ kind: 'key', actorId: modal.actorId, uid: modal.uid }); setModal(null); setPeeking(true); }} onPlay={propose} onClose={() => setModal(null)} />}
-      {session && <SessionMenu controller={c} onOpenArchive={() => { setSession(false); setArchive(true); }} onClose={() => setSession(false)} />}
+      {keeper && <KeeperModal controller={c} onClose={() => setKeeper(false)} />}
+      {session && <SessionMenu controller={c} onOpenKeeper={openKeeper} onOpenArchive={() => { setSession(false); setArchive(true); }} onClose={() => setSession(false)} />}
       {ledgerTab && <DeckLedgerModal tab={ledgerTab} onTab={setLedgerTab} ledger={ledger} rate={board.summoningRate} table={decks} dread={dread} onClose={() => setLedgerTab(null)} />}
       {rules && <RulesModal initialTab={rules} onClose={() => setRules(null)} />}
       {state.outcome.status !== 'ongoing' && epilogue && (
@@ -451,7 +471,7 @@ export function LiveTabletop({ controller: c, initialRules = false, initialLedge
               ...(effects.skipNextSummoningStep ? [{ relicId: 'granite_fetish' as const, label: 'Next Summoning is skipped' }] : []),
             ]}
           />
-          <div className="vignette relative min-h-0 flex-1 overflow-hidden bg-[#0f2330]" data-board-slot>{map}{notices}</div>
+          <div className="vignette relative min-h-0 flex-1 overflow-hidden bg-[#0f2330]" data-board-slot>{map}{seatNotices}{notices}</div>
         </div>
         <MobileDock
           watch={lensOf} landscape={isLandscapePhone} playing={theater && { beat: theater.beat, total: theater.total, isPaused: theater.isPaused, onSkip: theater.onSkipRemaining }} choices={brief?.choices ?? []}
@@ -460,7 +480,7 @@ export function LiveTabletop({ controller: c, initialRules = false, initialLedge
           investigator={seated} actionsRemaining={seated.id === active.id ? board.actionsRemaining : 0} seals={SEAL_STRIP_ORDER.map((t) => sealReadiness(table, t))} toolsLit={lensOn} sheet={sheet} onSheet={(next) => setSheet((now) => (now === next ? null : next))}
         />
         {sheet === 'hand' && <HandSheet watching={watching} investigator={seated} playableUids={playable} fareTowns={new Set(seated.hand.flatMap((x) => (x.kind === 'clue' && fares.has(x.uid) ? [x.town] : [])))} landscape={isLandscapePhone} onCard={(card) => { closeSheet(); clickCard(card); }} onClose={closeSheet} />}
-        {sheet === 'team' && <TeamSheet table={table} activeId={active.id} legal={legal} playableUids={playable} landscape={isLandscapePhone} onTrade={(mateId) => { closeSheet(); setModal({ kind: 'share', mateId }); }} onPlayRelic={(actorId, uid) => { closeSheet(); openRelic(actorId, uid); }} onOpenAll={() => { closeSheet(); setInventory({ focusId: null }); }} onClose={closeSheet} />}
+        {sheet === 'team' && <TeamSheet seats={<SeatsPanel controller={c} />} table={table} activeId={active.id} legal={legal} playableUids={playable} landscape={isLandscapePhone} onTrade={(mateId) => { closeSheet(); setModal({ kind: 'share', mateId }); }} onPlayRelic={(actorId, uid) => { closeSheet(); openRelic(actorId, uid); }} onOpenAll={() => { closeSheet(); setInventory({ focusId: null }); }} onClose={closeSheet} />}
         {sheet === 'tools' && (
           <ToolsSheet
             watching={watching} landscape={isLandscapePhone} canUndo={c.canUndo} undoBlockedReason={c.undoBlockedReason} onUndo={() => { closeSheet(); undo(); }} lensOn={lensOn} onToggleLens={toggleLens} speed={playback.speed} onSpeedChange={playback.setSpeed}
@@ -469,7 +489,7 @@ export function LiveTabletop({ controller: c, initialRules = false, initialLedge
           />
         )}
         {sheet === 'old_ones' && <OldOnesSheet track={track} rate={board.summoningRate} cultists={{ supply: board.cultistSupply, board: onBoard('cultists') }} shoggoths={{ supply: board.shoggothSupply, board: onBoard('shoggoths') }} deckCount={decks.playerDeck.length} dread={dread} landscape={isLandscapePhone} onOpenLedger={(tab) => { closeSheet(); setLedgerTab(tab); }} onClose={closeSheet} />}
-        {sheet === 'menu' && <MenuSheet controller={c} landscape={isLandscapePhone} onOpenArchive={() => { closeSheet(); setArchive(true); }} onOpenRules={(tab) => { closeSheet(); setRules(tab); }} onClose={closeSheet} />}
+        {sheet === 'menu' && <MenuSheet controller={c} onOpenKeeper={openKeeper} landscape={isLandscapePhone} onOpenArchive={() => { closeSheet(); setArchive(true); }} onOpenRules={(tab) => { closeSheet(); setRules(tab); }} onClose={closeSheet} />}
         {windows}
       </div>
     );
@@ -500,6 +520,7 @@ export function LiveTabletop({ controller: c, initialRules = false, initialLedge
           />
           <div className="vignette relative min-h-0 flex-1 overflow-hidden" data-board-slot>
             {map}
+            {seatNotices}
             {notices}
             {chronicle && <ChronicleDrawer history={playback.eventHistory} focusedSeq={playback.focusedEventSeq} onFocusEvent={(seq) => playback.focusHistoryEvent(seq === playback.focusedEventSeq ? null : seq)} onFocusLocation={(seq, id) => { playback.focusHistoryEvent(seq); setFocus(id); }} onClose={toggleChronicle} />}
           </div>

@@ -37,6 +37,10 @@ function LiveGame() {
  *
  * `spectator=1` looks on from the gallery, `watchers=N` fills it, and `ping=<location>` has someone there
  * point at a place. In the lobby, `host=1`, `guest=1` or `spectator=1` opens a sample room of `others=N`.
+ *
+ * At the table, `away=<investigator>` empties a seat and `proxy=<investigator>` has it played for (`1` picks the
+ * second seat). `menu=1` opens the session menu and `keeper=1` the Keeper Console, which stays locked until the
+ * passphrase is given. Each of these, like `host=1` and `guest=1`, seats one in a sample room.
  */
 function InspectedGame({ view, fixture, params }: { view: View; fixture: FixtureId | undefined; params: URLSearchParams }) {
   const step = Number(params.get('step') ?? 0);
@@ -46,13 +50,19 @@ function InspectedGame({ view, fixture, params }: { view: View; fixture: Fixture
   const plays = view === 'theater' || params.get('play') === '1';
   const spectating = params.get('spectator') === '1';
   const roomAs = fixture || view === 'ward' ? null : spectating ? 'spectator' : params.get('host') === '1' ? 'host' : params.get('guest') === '1' ? 'guest' : null;
+  const [away, proxy, menu, keeper] = [params.get('away'), params.get('proxy'), params.get('menu') === '1', params.get('keeper') === '1'];
+  const tableAs = spectating ? 'spectator' : params.get('guest') === '1' ? 'guest' : away || proxy || menu || keeper || params.get('host') === '1' ? 'host' : null;
   const watchers = Math.max(0, Math.min(60, Number(params.get('watchers') ?? (spectating ? 3 : 0)) || 0));
   const staged = useRef<FixtureTransport | null>(null);
   const options = useMemo<UseGameControllerOptions>(() => ({
     storage: memoryStorage(), autoJoinInvite: false, initialInviteSearch: view === 'ward' ? window.location.search : '',
-    ...(fixture ? { createTransportOverride: ({ playerId, playerName }) => (staged.current = new FixtureTransport(fixture, plays, { watchers, self: spectating ? { playerId, name: playerName } : undefined })) } : {}),
+    ...(fixture ? { createTransportOverride: ({ kind, playerId, playerName }) => {
+      // Asked for again as a host, it is the Keeper taking the room over from where they sat.
+      const as = kind === 'online_host' ? 'host' as const : tableAs;
+      return (staged.current = new FixtureTransport(fixture, plays, { watchers, away, proxy, self: as ? { playerId, name: playerName, as } : undefined }));
+    } } : {}),
     ...(roomAs ? { createTransportOverride: ({ playerId, playerName }) => new FixtureLobbyTransport({ playerId, name: playerName, as: roomAs, others: Math.min(4, Number(params.get('others') ?? 2) || 0), watchers }) } : {}),
-  }), [fixture, plays, view, spectating, roomAs, watchers, params]);
+  }), [fixture, plays, view, tableAs, away, proxy, roomAs, watchers, params]);
   const c = useGameController(options);
   const { startQuickSoloGame, openSoloLobby, joinOnlineRoom, hostOnlineRoom, playback } = c;
   useEffect(() => {
@@ -63,7 +73,11 @@ function InspectedGame({ view, fixture, params }: { view: View; fixture: Fixture
       else openSoloLobby();
       return;
     }
-    if (spectating) { joinOnlineRoom(SAMPLE_ROOM, { asSpectator: true }); staged.current!.startGame(); } else startQuickSoloGame();
+    if (tableAs === null) startQuickSoloGame();
+    else {
+      if (tableAs === 'host') hostOnlineRoom({ roomCode: SAMPLE_ROOM }); else joinOnlineRoom(SAMPLE_ROOM, { asSpectator: spectating });
+      staged.current!.startGame();
+    }
     const pinged = LOCATION_IDS.find((id) => id === params.get('ping'));
     if (pinged) staged.current!.pingFromGallery(pinged);
     if (step > 0) playback.setPaused(true);
@@ -72,8 +86,8 @@ function InspectedGame({ view, fixture, params }: { view: View; fixture: Fixture
   }, []);
 
   if (view === 'ward') return <WardGate onSubmit={c.unlockWard} inviteRoomCode={c.pendingInviteRoomCode} inviteAsSpectator={c.pendingInviteAsSpectator} />;
-  if (!fixture) return c.liveState ? <LiveTabletop controller={c} /> : <RoomLobby controller={c} initialArchive={archive} />;
-  return c.liveState && <LiveTabletop controller={c} initialRules={view === 'rules'} initialLedger={ledger} initialArchive={archive} initialInventory={inventory} pinnedTooltip={params.get('pin') as ActionCategory | null} />;
+  if (!fixture) return c.liveState ? <LiveTabletop controller={c} /> : <RoomLobby controller={c} initialArchive={archive} initialKeeper={keeper} />;
+  return c.liveState && <LiveTabletop controller={c} initialRules={view === 'rules'} initialLedger={ledger} initialArchive={archive} initialInventory={inventory} initialMenu={menu} initialKeeper={keeper} pinnedTooltip={params.get('pin') as ActionCategory | null} />;
 }
 
 export function App() {
