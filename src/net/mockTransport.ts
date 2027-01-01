@@ -193,6 +193,7 @@ export class MockHostTransport implements GameTransport {
         this.mirrorSnapshot();
         this.broadcast(result.stateUpdate);
         this.emitter.emit('stateUpdated', {
+          gameId: result.stateUpdate.gameId,
           stateSeq: result.stateUpdate.stateSeq,
           state: result.stateUpdate.state,
           events: result.stateUpdate.events,
@@ -214,6 +215,7 @@ export class MockHostTransport implements GameTransport {
         this.mirrorSnapshot();
         this.broadcast(result.stateUpdate);
         this.emitter.emit('stateUpdated', {
+          gameId: result.stateUpdate.gameId,
           stateSeq: result.stateUpdate.stateSeq,
           state: result.stateUpdate.state,
           events: [],
@@ -361,6 +363,7 @@ export class MockHostTransport implements GameTransport {
     this.broadcast(result.stateUpdate);
     this.emitter.emit('lobbyChanged', result.lobbyMessage.lobby);
     this.emitter.emit('stateUpdated', {
+      gameId: result.stateUpdate.gameId,
       stateSeq: result.stateUpdate.stateSeq,
       state: result.stateUpdate.state,
       events: result.stateUpdate.events,
@@ -402,6 +405,7 @@ export class MockHostTransport implements GameTransport {
     this.mirrorSnapshot();
     this.broadcast(result.stateUpdate);
     this.emitter.emit('stateUpdated', {
+      gameId: result.stateUpdate.gameId,
       stateSeq: result.stateUpdate.stateSeq,
       state: result.stateUpdate.state,
       events: result.stateUpdate.events,
@@ -442,6 +446,7 @@ export class MockHostTransport implements GameTransport {
     this.mirrorSnapshot();
     this.broadcast(result.stateUpdate);
     this.emitter.emit('stateUpdated', {
+      gameId: result.stateUpdate.gameId,
       stateSeq: result.stateUpdate.stateSeq,
       state: result.stateUpdate.state,
       events: [],
@@ -481,6 +486,11 @@ export class MockHostTransport implements GameTransport {
     const lobbyMsg = this.authority.buildLobbyMessage();
     this.broadcast(lobbyMsg);
     this.emitter.emit('lobbyChanged', lobbyMsg.lobby);
+  }
+
+  recoverConnection(): void {
+    if (this.disposed) return;
+    this.broadcast(this.authority.buildLobbyMessage());
   }
 
   restoreFromBundle(bundle: SavedGameBundle):
@@ -627,18 +637,23 @@ export class MockGuestTransport implements GameTransport {
           this.undoStatus = msg.undoStatus;
         }
         if (msg.state !== null) {
+          const alreadyUpToDate = this.state !== null && msg.stateSeq === this.stateSeq;
           this.state = msg.state;
           this.stateSeq = msg.stateSeq;
           this.eventHistory = [...msg.eventHistory];
           this.mirrorSnapshot();
-          this.emitter.emit('stateUpdated', {
-            stateSeq: msg.stateSeq,
-            state: msg.state,
-            events: [],
-            eventHistory: this.eventHistory,
-            isInitialSync: true,
-            undoStatus: this.undoStatus,
-          });
+          if (!alreadyUpToDate) {
+            this.emitter.emit('stateUpdated', {
+              gameId: msg.gameId ?? msg.lobby.gameId,
+              stateSeq: msg.stateSeq,
+              state: msg.state,
+              events: [],
+              eventHistory: this.eventHistory,
+              actionLog: msg.actionLog,
+              isInitialSync: true,
+              undoStatus: this.undoStatus,
+            });
+          }
         }
         break;
       }
@@ -668,6 +683,7 @@ export class MockGuestTransport implements GameTransport {
           }
         }
         this.emitter.emit('stateUpdated', {
+          gameId: msg.gameId ?? this.lobby?.gameId,
           stateSeq: msg.stateSeq,
           state: msg.state,
           events: msg.events,
@@ -887,6 +903,16 @@ export class MockGuestTransport implements GameTransport {
       playerId: this.localPlayerId,
       lastStateSeq: this.stateSeq,
     });
+  }
+
+  recoverConnection(): void {
+    if (this.disposed) return;
+    if (this.status !== 'connected') {
+      this.connect();
+      return;
+    }
+    this.sendPing(this.requestCounter + 1);
+    this.requestResync();
   }
 
   restoreFromBundle(): { readonly ok: false; readonly reason: string } {

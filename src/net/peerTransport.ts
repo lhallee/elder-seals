@@ -47,6 +47,7 @@ import {
 export const DEFAULT_WEBRTC_ICE_SERVERS: RTCIceServer[] = [
   { urls: 'stun:stun.l.google.com:19302' },
   { urls: 'stun:stun1.l.google.com:19302' },
+  { urls: 'stun:stun2.l.google.com:19302' },
   { urls: 'stun:stun.cloudflare.com:3478' },
 ];
 
@@ -102,6 +103,7 @@ export class PeerJsHostTransport implements GameTransport {
   private readonly localPlayerId: string;
   private readonly roomCode: string;
   private readonly inviteUrl: string;
+  private readonly peerConfig?: PeerJsConfigOptions;
   private readonly storage: StorageLike | null | undefined;
   private readonly now: () => number;
 
@@ -123,6 +125,7 @@ export class PeerJsHostTransport implements GameTransport {
       ? normalizeRoomCode(options.roomCode)
       : generateRoomCode();
     this.inviteUrl = buildInviteUrl(this.roomCode, options.baseUrl);
+    this.peerConfig = options.peerConfig;
     this.storage = options.storage;
     this.now = options.now ?? (() => Date.now());
 
@@ -292,6 +295,7 @@ export class PeerJsHostTransport implements GameTransport {
         this.mirrorSnapshot();
         this.broadcast(result.stateUpdate);
         this.emitter.emit('stateUpdated', {
+          gameId: result.stateUpdate.gameId,
           stateSeq: result.stateUpdate.stateSeq,
           state: result.stateUpdate.state,
           events: result.stateUpdate.events,
@@ -313,6 +317,7 @@ export class PeerJsHostTransport implements GameTransport {
         this.mirrorSnapshot();
         this.broadcast(result.stateUpdate);
         this.emitter.emit('stateUpdated', {
+          gameId: result.stateUpdate.gameId,
           stateSeq: result.stateUpdate.stateSeq,
           state: result.stateUpdate.state,
           events: [],
@@ -477,6 +482,7 @@ export class PeerJsHostTransport implements GameTransport {
     this.broadcast(result.stateUpdate);
     this.emitter.emit('lobbyChanged', result.lobbyMessage.lobby);
     this.emitter.emit('stateUpdated', {
+      gameId: result.stateUpdate.gameId,
       stateSeq: result.stateUpdate.stateSeq,
       state: result.stateUpdate.state,
       events: result.stateUpdate.events,
@@ -528,6 +534,7 @@ export class PeerJsHostTransport implements GameTransport {
     this.mirrorSnapshot();
     this.broadcast(handled.stateUpdate);
     this.emitter.emit('stateUpdated', {
+      gameId: handled.stateUpdate.gameId,
       stateSeq: handled.stateUpdate.stateSeq,
       state: handled.stateUpdate.state,
       events: handled.stateUpdate.events,
@@ -576,6 +583,7 @@ export class PeerJsHostTransport implements GameTransport {
     this.mirrorSnapshot();
     this.broadcast(handled.stateUpdate);
     this.emitter.emit('stateUpdated', {
+      gameId: handled.stateUpdate.gameId,
       stateSeq: handled.stateUpdate.stateSeq,
       state: handled.stateUpdate.state,
       events: [],
@@ -619,12 +627,44 @@ export class PeerJsHostTransport implements GameTransport {
     const state = this.authority.getState();
     if (state) {
       this.emitter.emit('stateUpdated', {
+        gameId: this.authority.getGameId(),
         stateSeq: this.authority.getStateSeq(),
         state,
         events: [],
         eventHistory: this.authority.getEventHistory(),
+        actionLog: this.authority.getActionLog(),
         isInitialSync: true,
+        undoStatus: this.authority.getUndoStatus(),
       });
+    }
+  }
+
+  /**
+   * Mobile wake / network recovery: silently restores PeerJS signaling if dropped
+   * during background sleep while keeping active WebRTC DataConnections intact.
+   */
+  recoverConnection(): void {
+    if (this.disposed) return;
+    this.reconnectAttempt = 0;
+    if (this.reconnectTimer !== null) {
+      clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
+    if (!this.peer || this.peer.destroyed) {
+      this.openPeer(this.peerConfig);
+    } else if (this.peer.disconnected) {
+      try {
+        this.peer.reconnect();
+      } catch {
+        this.scheduleSignalingReconnect();
+      }
+    }
+    const lobbyMsg = this.authority.sweepPeerHeartbeats();
+    if (lobbyMsg) {
+      this.broadcast(lobbyMsg);
+      this.emitter.emit('lobbyChanged', lobbyMsg.lobby);
+    } else {
+      this.broadcast(this.authority.buildLobbyMessage());
     }
   }
 
@@ -797,7 +837,7 @@ export class PeerJsGuestTransport implements GameTransport {
       if (this.disposed) return;
       const errType = (err as { type?: string }).type ?? 'peer_error';
       if (errType === 'peer-unavailable') {
-        this.errorMessage = `Host for room ${this.roomCode} could not be reached.`;
+        this.errorMessage = `Room ${this.roomCode} was not found or the host is offline. Check the code or tap Host New Table.`;
       } else {
         this.errorMessage = err.message || 'Connection error with host.';
       }
@@ -945,18 +985,23 @@ export class PeerJsGuestTransport implements GameTransport {
           this.undoStatus = msg.undoStatus;
         }
         if (msg.state !== null) {
+          const alreadyUpToDate = this.state !== null && msg.stateSeq === this.stateSeq;
           this.state = msg.state;
           this.stateSeq = msg.stateSeq;
           this.eventHistory = [...msg.eventHistory];
           this.mirrorSnapshot();
-          this.emitter.emit('stateUpdated', {
-            stateSeq: msg.stateSeq,
-            state: msg.state,
-            events: [],
-            eventHistory: this.eventHistory,
-            isInitialSync: true,
-            undoStatus: this.undoStatus,
-          });
+          if (!alreadyUpToDate) {
+            this.emitter.emit('stateUpdated', {
+              gameId: msg.gameId ?? msg.lobby.gameId,
+              stateSeq: msg.stateSeq,
+              state: msg.state,
+              events: [],
+              eventHistory: this.eventHistory,
+              actionLog: msg.actionLog,
+              isInitialSync: true,
+              undoStatus: this.undoStatus,
+            });
+          }
         }
         break;
       }
@@ -985,6 +1030,7 @@ export class PeerJsGuestTransport implements GameTransport {
           this.resolvePending(msg.lastRequestId, { ok: true, requestId: msg.lastRequestId });
         }
         this.emitter.emit('stateUpdated', {
+          gameId: msg.gameId ?? this.lobby?.gameId,
           stateSeq: msg.stateSeq,
           state: msg.state,
           events: msg.events,
@@ -1269,6 +1315,48 @@ export class PeerJsGuestTransport implements GameTransport {
       playerId: this.localPlayerId,
       lastStateSeq: this.stateSeq,
     });
+  }
+
+  /**
+   * Mobile wake / network recovery: resets reconnect backoff and immediately
+   * verifies host link health or reconnects + resyncs without duplicating events.
+   */
+  recoverConnection(): void {
+    if (this.disposed) return;
+    this.reconnectAttempt = 0;
+    if (this.reconnectTimer !== null) {
+      clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
+    if (!this.peer || this.peer.destroyed) {
+      this.status = 'reconnecting';
+      this.emitConnectionChanged();
+      this.initPeer();
+      return;
+    }
+    if (this.peer.disconnected) {
+      try {
+        this.peer.reconnect();
+      } catch {
+        this.scheduleReconnect();
+      }
+    }
+    if (!this.hostConn || !this.hostConn.open) {
+      this.status = 'reconnecting';
+      this.emitConnectionChanged();
+      this.connectToHost();
+      return;
+    }
+    // Channel appears open after background sleep: probe with PING + RESYNC_REQUEST.
+    this.pingNonce += 1;
+    this.send({
+      protocolVersion: PROTOCOL_VERSION,
+      type: 'PING',
+      playerId: this.localPlayerId,
+      sentAt: this.now(),
+      nonce: this.pingNonce,
+    });
+    this.requestResync();
   }
 
   restoreFromBundle(): { readonly ok: false; readonly reason: string } {

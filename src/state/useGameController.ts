@@ -34,6 +34,7 @@ import {
   buildGithubIssueSubmission,
   clearGithubUploadToken,
   deleteRecordFromArchive,
+  deriveSetupFromState,
   exportArchiveJsonl as serializeArchiveJsonl,
   exportRecordJson as serializeRecordJson,
   GameTelemetryRecorder,
@@ -70,6 +71,7 @@ import {
   serializeSavedGameBundle,
   UNDO_BLOCKED_DISABLED,
   UNDO_BLOCKED_EMPTY,
+  type ActionLogEntry,
   type BoardPing,
   type EngineAdapter,
   type GameMode,
@@ -300,6 +302,129 @@ export interface GameControllerViewModel {
   readonly clearError: () => void;
 }
 
+export interface WakeRecoveryEventTarget {
+  addEventListener(type: string, listener: (ev?: unknown) => void): void;
+  removeEventListener(type: string, listener: (ev?: unknown) => void): void;
+}
+
+export interface WakeRecoveryDocument extends WakeRecoveryEventTarget {
+  readonly visibilityState: string;
+}
+
+/**
+ * Listens for mobile app-switch wake (`visibilitychange` -> `'visible'`),
+ * network restore (`'online'`), and bfcache restore (`'pageshow'`), invoking
+ * `recoverConnection()` on active online transports without duplicating events.
+ */
+export function attachMobileWakeRecovery(
+  getTransport: () => GameTransport | null,
+  targets?: {
+    readonly doc?: WakeRecoveryDocument | null;
+    readonly win?: WakeRecoveryEventTarget | null;
+  },
+): () => void {
+  const doc =
+    targets?.doc !== undefined
+      ? targets.doc
+      : typeof document !== 'undefined'
+        ? (document as unknown as WakeRecoveryDocument)
+        : null;
+  const win =
+    targets?.win !== undefined
+      ? targets.win
+      : typeof window !== 'undefined'
+        ? (window as unknown as WakeRecoveryEventTarget)
+        : null;
+
+  const triggerRecover = () => {
+    const transport = getTransport();
+    if (!transport) return;
+    if (transport.mode === 'online_host' || transport.mode === 'online_guest') {
+      transport.recoverConnection?.();
+    }
+  };
+
+  const onVisibilityChange = () => {
+    if (doc && doc.visibilityState === 'visible') {
+      triggerRecover();
+    }
+  };
+
+  const onOnline = () => {
+    triggerRecover();
+  };
+
+  const onPageShow = (ev?: unknown) => {
+    const persisted =
+      typeof ev === 'object' && ev !== null && (ev as { persisted?: boolean }).persisted === true;
+    if (persisted) {
+      triggerRecover();
+    }
+  };
+
+  doc?.addEventListener('visibilitychange', onVisibilityChange);
+  win?.addEventListener('online', onOnline);
+  win?.addEventListener('pageshow', onPageShow);
+
+  return () => {
+    doc?.removeEventListener('visibilitychange', onVisibilityChange);
+    win?.removeEventListener('online', onOnline);
+    win?.removeEventListener('pageshow', onPageShow);
+  };
+}
+
+/**
+ * Rebuilds a client's telemetry recorder deterministically from the host's
+ * authoritative `actionLog` after a mid-game mobile wake or reconnect resync,
+ * ensuring Guest records stay 100% complete and match Host `gameId` + actions.
+ */
+export function syncTelemetryRecorderFromResync(params: {
+  readonly recorder: GameTelemetryRecorder;
+  readonly engine: EngineAdapter;
+  readonly mode: GameMode;
+  readonly gameId: string | undefined;
+  readonly state: GameState;
+  readonly allowUndo: boolean;
+  readonly actionLog?: readonly ActionLogEntry[];
+}): void {
+  const { recorder, engine, mode, gameId, state, allowUndo, actionLog } = params;
+  if (actionLog && actionLog.length > 0 && actionLog.length > recorder.getActionCount()) {
+    try {
+      const setup = deriveSetupFromState(state);
+      let cursor = engine.createGame(setup).state;
+      recorder.beginGame({
+        gameId,
+        mode,
+        initialState: cursor,
+        setup,
+        allowUndo,
+        startedAtMs: actionLog[0]?.timestampMs,
+      });
+      for (const entry of actionLog) {
+        const next = engine.applyAction(cursor, entry.action).state;
+        recorder.recordAction({
+          preState: cursor,
+          postState: next,
+          action: entry.action,
+          timestampMs: entry.timestampMs,
+        });
+        cursor = next;
+      }
+      return;
+    } catch {
+      // Fall back cleanly if actionLog cannot be replayed against a custom stub.
+    }
+  }
+  if (!recorder.isActive()) {
+    recorder.beginGame({
+      gameId,
+      mode,
+      initialState: state,
+      allowUndo,
+    });
+  }
+}
+
 function makeIdleConnectionInfo(localPlayerId: string): RoomConnectionInfo {
   return {
     mode: 'solo',
@@ -509,6 +634,9 @@ export function useGameController(
       const unsubState = transport.subscribe('stateUpdated', (payload) => {
         const prevState = prevLiveStateRef.current;
         const recorder = telemetryRecorderRef.current!;
+        const authoritativeGameId =
+          payload.gameId ?? transport.getLobby()?.gameId ?? undefined;
+        const currentAllowUndo = transport.getLobby()?.allowUndo ?? true;
 
         if (payload.undoApplied) {
           const snapshot = recorder.buildRecord();
@@ -530,9 +658,10 @@ export function useGameController(
           }
         } else if (payload.stateSeq === 1 && !payload.appliedAction) {
           recorder.beginGame({
+            gameId: authoritativeGameId,
             mode: transport.mode,
             initialState: payload.state,
-            allowUndo: transport.getLobby()?.allowUndo ?? true,
+            allowUndo: currentAllowUndo,
           });
           finalizedGameIdRef.current = null;
           setUploadStatus('idle');
@@ -541,9 +670,10 @@ export function useGameController(
         } else if (payload.appliedAction) {
           if (!recorder.isActive() && prevState) {
             recorder.beginGame({
+              gameId: authoritativeGameId,
               mode: transport.mode,
               initialState: prevState,
-              allowUndo: transport.getLobby()?.allowUndo ?? true,
+              allowUndo: currentAllowUndo,
             });
           }
           if (prevState) {
@@ -553,11 +683,15 @@ export function useGameController(
               action: payload.appliedAction,
             });
           }
-        } else if (payload.isInitialSync && !recorder.isActive()) {
-          recorder.beginGame({
+        } else if (payload.isInitialSync) {
+          syncTelemetryRecorderFromResync({
+            recorder,
+            engine,
             mode: transport.mode,
-            initialState: payload.state,
-            allowUndo: transport.getLobby()?.allowUndo ?? true,
+            gameId: authoritativeGameId,
+            state: payload.state,
+            allowUndo: currentAllowUndo,
+            actionLog: payload.actionLog,
           });
         }
 
@@ -582,10 +716,10 @@ export function useGameController(
             const updatedArchive = saveRecordToArchive(completed, storage.local);
             setTelemetryArchive(updatedArchive);
 
-            // Auto-upload finished game when local PAT is configured (host / solo / local only
-            // to prevent multi-peer duplicate API calls).
+            // Auto-upload finished game when local PAT is configured (works for both
+            // Host and Guest; local receipt tracking + GitHub Actions CI dedupe by shared gameId).
             const token = getGithubUploadToken(storage.local);
-            if (token && transport.mode !== 'online_guest') {
+            if (token) {
               setUploadStatus('uploading');
               setLastUploadError(null);
               void submitRecordToGithubApi(completed, token, { storage: storage.local }).then(
@@ -671,8 +805,13 @@ export function useGameController(
         unsubMigrated,
       ];
     },
-    [detachTransport, storage.local],
+    [detachTransport, engine, storage.local],
   );
+
+  // Mobile app-switch / network-restore wake recovery for active online rooms
+  useEffect(() => {
+    return attachMobileWakeRecovery(() => transportRef.current);
+  }, []);
 
   useEffect(() => {
     return () => {
@@ -845,12 +984,13 @@ export function useGameController(
       readonly roomCode?: string;
       readonly allowUndo?: boolean;
     }) => {
-      const effectiveName = opts?.playerName?.trim() || profile.name;
+      const effectiveName = opts?.playerName?.trim() || profile.name.trim() || 'Investigator';
       if (effectiveName !== profile.name) {
         const nextProfile = { ...profile, name: effectiveName };
         setProfile(nextProfile);
         savePlayerProfile(nextProfile, storage.local);
       }
+      setLastError(null);
       playbackRunnerRef.current?.reset();
       setLiveState(null);
       setStateSeq(0);
@@ -894,16 +1034,17 @@ export function useGameController(
     ): { readonly ok: boolean; readonly reason?: string } => {
       const normalized = normalizeRoomCode(rawRoomCode);
       if (!isValidRoomCode(normalized)) {
-        const reason = 'Room code must follow the Maine coastal format (e.g. CASCO-4821).';
+        const reason = 'Enter a valid Maine room code (e.g. CASCO-4821).';
         setLastError(reason);
         return { ok: false, reason };
       }
-      const effectiveName = opts?.playerName?.trim() || profile.name;
+      const effectiveName = opts?.playerName?.trim() || profile.name.trim() || 'Investigator';
       if (effectiveName !== profile.name) {
         const nextProfile = { ...profile, name: effectiveName };
         setProfile(nextProfile);
         savePlayerProfile(nextProfile, storage.local);
       }
+      setLastError(null);
       playbackRunnerRef.current?.reset();
       setLiveState(null);
       setStateSeq(0);

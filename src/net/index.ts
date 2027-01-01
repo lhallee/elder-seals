@@ -59,6 +59,7 @@ export {
   serializeSavedGameBundle,
   validateGameStateShape,
   validateLobbyStateShape,
+  type ActionLogEntry,
   type ActionRejectedMessage,
   type ActionRejectionCode,
   type ActionRequestMessage,

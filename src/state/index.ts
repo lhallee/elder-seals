@@ -38,7 +38,9 @@ export {
 } from './sound';
 
 export {
+  attachMobileWakeRecovery,
   BOARD_PING_TTL_MS,
+  syncTelemetryRecorderFromResync,
   useGameController,
   type GameControllerViewModel,
   type ImportSaveResult,
@@ -48,4 +50,6 @@ export {
   type TelemetrySubmitResult,
   type TelemetryViewModel,
   type UseGameControllerOptions,
+  type WakeRecoveryDocument,
+  type WakeRecoveryEventTarget,
 } from './useGameController';

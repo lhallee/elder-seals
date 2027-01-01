@@ -18,6 +18,7 @@ import { HostAuthority, type LocalSeatDraft } from './hostAuthority';
 import {
   createSavedGameBundle,
   PROTOCOL_VERSION,
+  type ActionLogEntry,
   type ActionRejectionCode,
   type BoardPing,
   type ConnectionStatus,
@@ -42,10 +43,12 @@ export interface RoomConnectionInfo {
 }
 
 export interface StateUpdatedEvent {
+  readonly gameId?: string | null;
   readonly stateSeq: number;
   readonly state: GameState;
   readonly events: readonly ResolutionEvent[];
   readonly eventHistory?: readonly ResolutionEvent[];
+  readonly actionLog?: readonly ActionLogEntry[];
   readonly isInitialSync: boolean;
   readonly appliedAction?: GameAction;
   readonly undoApplied?: boolean;
@@ -119,6 +122,8 @@ export interface GameTransport {
   sendUndo?(): Promise<SendActionResult>;
   sendBoardPing?(locationId: LocationId, investigatorId: InvestigatorId, senderName: string): void;
   requestResync(): void;
+  /** Invoked on mobile app-switch wake (`visibilitychange`) or network `'online'` events. */
+  recoverConnection?(): void;
   restoreFromBundle(bundle: SavedGameBundle):
     | { readonly ok: true }
     | { readonly ok: false; readonly reason: string };
@@ -314,6 +319,7 @@ export class LocalGameTransport implements GameTransport {
     this.mirrorSnapshot();
     this.emitter.emit('lobbyChanged', result.lobbyMessage.lobby);
     this.emitter.emit('stateUpdated', {
+      gameId: result.stateUpdate.gameId,
       stateSeq: result.stateUpdate.stateSeq,
       state: result.stateUpdate.state,
       events: result.stateUpdate.events,
@@ -364,6 +370,7 @@ export class LocalGameTransport implements GameTransport {
     this.lastSyncedAt = this.now();
     this.mirrorSnapshot();
     this.emitter.emit('stateUpdated', {
+      gameId: handled.stateUpdate.gameId,
       stateSeq: handled.stateUpdate.stateSeq,
       state: handled.stateUpdate.state,
       events: handled.stateUpdate.events,
@@ -411,6 +418,7 @@ export class LocalGameTransport implements GameTransport {
     this.lastSyncedAt = this.now();
     this.mirrorSnapshot();
     this.emitter.emit('stateUpdated', {
+      gameId: handled.stateUpdate.gameId,
       stateSeq: handled.stateUpdate.stateSeq,
       state: handled.stateUpdate.state,
       events: [],
@@ -442,14 +450,20 @@ export class LocalGameTransport implements GameTransport {
     this.emitter.emit('lobbyChanged', this.authority.getLobby());
     if (latest) {
       this.emitter.emit('stateUpdated', {
+        gameId: this.authority.getGameId(),
         stateSeq: latest.stateSeq,
         state: latest.state,
         events: [],
         eventHistory: this.authority.getEventHistory(),
+        actionLog: this.authority.getActionLog(),
         isInitialSync: true,
         undoStatus: this.authority.getUndoStatus(),
       });
     }
+  }
+
+  recoverConnection(): void {
+    // Local sessions stay in-memory and never lose transport connectivity.
   }
 
   restoreFromBundle(bundle: SavedGameBundle):

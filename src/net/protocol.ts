@@ -69,6 +69,11 @@ export interface LobbyPlayer {
   readonly latencyMs: number | null;
 }
 
+export interface ActionLogEntry {
+  readonly action: GameAction;
+  readonly timestampMs: number;
+}
+
 export interface LobbyState {
   readonly roomCode: string;
   readonly hostPlayerId: string;
@@ -77,6 +82,8 @@ export interface LobbyState {
   readonly difficulty: Difficulty;
   readonly targetPlayerCount: PlayerCount;
   readonly seed: number | null;
+  /** Shared authoritative gameId generated on startGame so host & guests dedupe telemetry cleanly. */
+  readonly gameId?: string | null;
   /** Whether rule-safe Undo (before RNG or card reveal) is enabled in this room. Defaults to true. */
   readonly allowUndo?: boolean;
   readonly players: readonly LobbyPlayer[];
@@ -160,9 +167,11 @@ export interface WelcomeMessage {
   readonly hostPlayerId: string;
   readonly assignedPlayerId: string;
   readonly lobby: LobbyState;
+  readonly gameId?: string | null;
   readonly stateSeq: number;
   readonly state: GameState | null;
   readonly eventHistory: readonly ResolutionEvent[];
+  readonly actionLog?: readonly ActionLogEntry[];
   readonly undoStatus?: UndoStatus;
 }
 
@@ -175,6 +184,7 @@ export interface LobbyStateMessage {
 export interface StateUpdateMessage {
   readonly protocolVersion: typeof PROTOCOL_VERSION;
   readonly type: 'STATE_UPDATE';
+  readonly gameId?: string | null;
   readonly stateSeq: number;
   readonly state: GameState;
   readonly events: readonly ResolutionEvent[];

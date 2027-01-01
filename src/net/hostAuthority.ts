@@ -25,6 +25,7 @@ import {
 } from './engineAdapter';
 import {
   PROTOCOL_VERSION,
+  type ActionLogEntry,
   type ActionRejectedMessage,
   type ActionRejectionCode,
   type ActionRequestMessage,
@@ -64,6 +65,23 @@ export const UNDO_BLOCKED_DISABLED = 'Undo disabled in room settings';
 interface UndoCheckpoint {
   readonly state: GameState;
   readonly eventsCount: number;
+  readonly actionLogCount: number;
+}
+
+function generateAuthoritativeGameId(nowMs: number): string {
+  const date = new Date(nowMs);
+  const y = date.getUTCFullYear();
+  const m = String(date.getUTCMonth() + 1).padStart(2, '0');
+  const d = String(date.getUTCDate()).padStart(2, '0');
+  let suffix = '';
+  if (typeof globalThis.crypto?.randomUUID === 'function') {
+    suffix = globalThis.crypto.randomUUID().replace(/-/g, '').slice(0, 8);
+  } else {
+    suffix = Math.floor(Math.random() * 0xffffffff)
+      .toString(16)
+      .padStart(8, '0');
+  }
+  return `es_${y}${m}${d}_${suffix}`;
 }
 
 function triggersHiddenInfoOrRng(
@@ -196,7 +214,9 @@ export class HostAuthority {
   private lobby: LobbyState;
   private stateSeq = 0;
   private state: GameState | null = null;
+  private gameId: string | null = null;
   private eventHistory: ResolutionEvent[] = [];
+  private actionLog: ActionLogEntry[] = [];
   private localSeats: LocalSeatDraft[] = [];
   private undoStack: UndoCheckpoint[] = [];
   private undoLockedReasonForTurn: string | null = null;
@@ -229,6 +249,7 @@ export class HostAuthority {
       difficulty: options.difficulty ?? 'standard',
       targetPlayerCount: targetCount,
       seed: null,
+      gameId: null,
       allowUndo: options.allowUndo ?? true,
       players: [hostPlayer],
       updatedAt: timestamp,
@@ -256,6 +277,14 @@ export class HostAuthority {
 
   getEventHistory(): readonly ResolutionEvent[] {
     return this.eventHistory;
+  }
+
+  getGameId(): string | null {
+    return this.gameId;
+  }
+
+  getActionLog(): readonly ActionLogEntry[] {
+    return this.actionLog;
   }
 
   getLocalSeats(): readonly LocalSeatDraft[] {
@@ -614,13 +643,16 @@ export class HostAuthority {
     const stepResult = this.engine.createGame(setupConfig);
     this.state = stepResult.state;
     this.stateSeq = 1;
+    this.gameId = generateAuthoritativeGameId(this.now());
     this.eventHistory = [...stepResult.events];
+    this.actionLog = [];
     this.undoStack = [];
     this.undoLockedReasonForTurn = null;
 
     this.touchLobby({
       phase: 'in_game',
       seed,
+      gameId: this.gameId,
       players: nextLobbyPlayers,
     });
 
@@ -630,6 +662,7 @@ export class HostAuthority {
       stateUpdate: {
         protocolVersion: PROTOCOL_VERSION,
         type: 'STATE_UPDATE',
+        gameId: this.gameId,
         stateSeq: this.stateSeq,
         state: this.state,
         events: stepResult.events,
@@ -709,6 +742,7 @@ export class HostAuthority {
     try {
       const preState = this.state;
       const preEventsCount = this.eventHistory.length;
+      const preActionLogCount = this.actionLog.length;
       const eligibleToCheckpoint =
         preState.turnPhase === 'actions' &&
         preState.pendingPromptQueue.length === 0 &&
@@ -720,6 +754,7 @@ export class HostAuthority {
       if (result.events.length > 0) {
         this.eventHistory.push(...result.events);
       }
+      this.actionLog.push({ action: msg.action, timestampMs: this.now() });
 
       const revealedOrRolled = triggersHiddenInfoOrRng(msg.action, result.events, result.state);
       const turnChanged =
@@ -744,7 +779,11 @@ export class HostAuthority {
           this.undoLockedReasonForTurn = UNDO_BLOCKED_AFTER_REVEAL;
         }
       } else {
-        this.undoStack.push({ state: preState, eventsCount: preEventsCount });
+        this.undoStack.push({
+          state: preState,
+          eventsCount: preEventsCount,
+          actionLogCount: preActionLogCount,
+        });
       }
 
       return {
@@ -752,6 +791,7 @@ export class HostAuthority {
         stateUpdate: {
           protocolVersion: PROTOCOL_VERSION,
           type: 'STATE_UPDATE',
+          gameId: this.gameId,
           stateSeq: this.stateSeq,
           state: this.state,
           events: result.events,
@@ -828,6 +868,7 @@ export class HostAuthority {
 
     this.state = checkpoint.state;
     this.eventHistory = this.eventHistory.slice(0, checkpoint.eventsCount);
+    this.actionLog = this.actionLog.slice(0, checkpoint.actionLogCount);
     this.stateSeq += 1;
 
     return {
@@ -835,6 +876,7 @@ export class HostAuthority {
       stateUpdate: {
         protocolVersion: PROTOCOL_VERSION,
         type: 'STATE_UPDATE',
+        gameId: this.gameId,
         stateSeq: this.stateSeq,
         state: this.state,
         events: [],
@@ -1055,7 +1097,9 @@ export class HostAuthority {
 
     this.state = bundle.state;
     this.stateSeq = Math.max(1, bundle.stateSeq);
+    this.gameId = bundle.lobby.gameId ?? generateAuthoritativeGameId(timestamp);
     this.eventHistory = [...bundle.eventHistory];
+    this.actionLog = [];
     this.undoStack = [];
     this.undoLockedReasonForTurn = null;
 
@@ -1067,6 +1111,7 @@ export class HostAuthority {
       difficulty: bundle.state.difficulty,
       targetPlayerCount: clampPlayerCount(bundle.state.investigators.length),
       seed: bundle.state.seed,
+      gameId: this.gameId,
       allowUndo: bundle.lobby.allowUndo ?? true,
       players: nextPlayers,
       updatedAt: timestamp,
@@ -1077,6 +1122,7 @@ export class HostAuthority {
       stateUpdate: {
         protocolVersion: PROTOCOL_VERSION,
         type: 'STATE_UPDATE',
+        gameId: this.gameId,
         stateSeq: this.stateSeq,
         state: this.state,
         events: [],
@@ -1094,9 +1140,11 @@ export class HostAuthority {
       hostPlayerId: this.lobby.hostPlayerId,
       assignedPlayerId,
       lobby: this.lobby,
+      gameId: this.gameId,
       stateSeq: this.stateSeq,
       state: this.state,
       eventHistory: this.eventHistory,
+      actionLog: [...this.actionLog],
       undoStatus: this.getUndoStatus(),
     };
   }
