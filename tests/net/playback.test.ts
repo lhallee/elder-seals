@@ -1,19 +1,31 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { BoardVisualSnapshot, LocationId, ResolutionEvent } from '../../src/engine/types';
+import type {
+  BoardVisualSnapshot,
+  LocationId,
+  ResolutionEvent,
+  ResolutionEventKind,
+} from '../../src/engine/types';
 import { createBoardVisualSnapshot } from '../../src/net/engineAdapter';
 import {
   arePlaybackInputsLocked,
   createPlaybackState,
   enqueuePlaybackEvents,
   focusPlaybackHistoryEvent,
+  getActiveEventDurationMs,
+  getEventDurationMs,
+  getEventPacingMultiplier,
   hydratePlaybackState,
   isPlaybackPlayingSequence,
+  loadPlaybackSpeed,
   PLAYBACK_SPEED_MS,
+  PLAYBACK_SPEED_STORAGE_KEY,
+  PLAYBACK_WEIGHT_MULTIPLIERS,
   PlaybackRunner,
+  savePlaybackSpeed,
   skipRemainingPlayback,
   stepPlaybackNext,
 } from '../../src/state/playback';
-import { createStubEngineAdapter } from './testHelpers';
+import { createStubEngineAdapter, MemoryStorage } from './testHelpers';
 
 function makeSnapshot(cultistsAtBog: number, actionsRemaining: number): BoardVisualSnapshot {
   const engine = createStubEngineAdapter();
@@ -43,10 +55,11 @@ function makeEvent(
   before: BoardVisualSnapshot,
   after: BoardVisualSnapshot,
   locations: readonly LocationId[],
+  kind: ResolutionEventKind = 'cultist_placed',
 ): ResolutionEvent {
   return {
     seq,
-    kind: seq === 2 ? 'sanity_die_rolled' : 'cultist_placed',
+    kind,
     severity: 'warning',
     title: `Event #${seq}`,
     narrative: `Resolution step ${seq}.`,
@@ -61,13 +74,81 @@ describe('Paced Event Playback Queue (playback.ts)', () => {
     vi.useRealTimers();
   });
 
-  it('defines exact slow (2400ms), normal (1400ms), and fast (650ms) timings', () => {
-    expect(PLAYBACK_SPEED_MS.slow).toBe(2400);
-    expect(PLAYBACK_SPEED_MS.normal).toBe(1400);
-    expect(PLAYBACK_SPEED_MS.fast).toBe(650);
+  it('defines readable slow (4200ms), normal (2600ms), and fast (1200ms) base timings with weighted event multipliers', () => {
+    expect(PLAYBACK_SPEED_MS.slow).toBe(4200);
+    expect(PLAYBACK_SPEED_MS.normal).toBe(2600);
+    expect(PLAYBACK_SPEED_MS.fast).toBe(1200);
+
+    expect(PLAYBACK_WEIGHT_MULTIPLIERS.dramatic).toBe(1.45);
+    expect(PLAYBACK_WEIGHT_MULTIPLIERS.standard).toBe(1.0);
+    expect(PLAYBACK_WEIGHT_MULTIPLIERS.routine).toBe(0.6);
+
+    // Dramatic beats: ~3.77s at Normal, ~6.09s at Slow, ~1.74s at Fast
+    for (const kind of [
+      'dread_rising_triggered',
+      'old_one_awakened',
+      'rite_of_awakening',
+      'sanity_die_rolled',
+      'investigator_insane',
+      'gate_sealed',
+      'game_won',
+      'game_lost',
+    ] as const) {
+      expect(getEventPacingMultiplier(kind)).toBe(1.45);
+      expect(getEventDurationMs({ kind }, 'normal')).toBe(3770);
+      expect(getEventDurationMs({ kind }, 'slow')).toBe(6090);
+      expect(getEventDurationMs({ kind }, 'fast')).toBe(1740);
+    }
+
+    // Standard game events: 2.6s at Normal, 4.2s at Slow, 1.2s at Fast
+    for (const kind of [
+      'cards_drawn',
+      'summoning_card_revealed',
+      'cultist_placed',
+      'shoggoth_placed',
+      'shoggoth_moved',
+      'relic_played',
+      'summoning_discard_reshuffled',
+    ] as const) {
+      expect(getEventPacingMultiplier(kind)).toBe(1.0);
+      expect(getEventDurationMs({ kind }, 'normal')).toBe(2600);
+      expect(getEventDurationMs({ kind }, 'slow')).toBe(4200);
+      expect(getEventDurationMs({ kind }, 'fast')).toBe(1200);
+    }
+
+    // Routine player actions: ~1.56s at Normal, ~2.52s at Slow, ~0.72s at Fast
+    for (const kind of [
+      'investigator_moved',
+      'cultist_defeated',
+      'shoggoth_defeated',
+      'card_traded',
+      'turn_started',
+    ] as const) {
+      expect(getEventPacingMultiplier(kind)).toBe(0.6);
+      expect(getEventDurationMs({ kind }, 'normal')).toBe(1560);
+      expect(getEventDurationMs({ kind }, 'slow')).toBe(2520);
+      expect(getEventDurationMs({ kind }, 'fast')).toBe(720);
+    }
   });
 
-  it('advances displaySnapshot step-by-step on configured timers and unlocks inputs when done', () => {
+  it('persists playbackSpeed preference in localStorage with safe fallback', () => {
+    const storage = new MemoryStorage();
+    expect(loadPlaybackSpeed(storage)).toBe('normal');
+    expect(loadPlaybackSpeed(storage, 'slow')).toBe('slow');
+
+    savePlaybackSpeed('slow', storage);
+    expect(storage.getItem(PLAYBACK_SPEED_STORAGE_KEY)).toBe('slow');
+    expect(loadPlaybackSpeed(storage)).toBe('slow');
+
+    savePlaybackSpeed('fast', storage);
+    expect(loadPlaybackSpeed(storage)).toBe('fast');
+
+    // Corrupted stored value falls back cleanly
+    storage.setItem(PLAYBACK_SPEED_STORAGE_KEY, 'ludicrous');
+    expect(loadPlaybackSpeed(storage, 'normal')).toBe('normal');
+  });
+
+  it('advances displaySnapshot using per-event weighted durations, exposes activeEventDurationMs, and unlocks inputs when done', () => {
     vi.useFakeTimers();
 
     const s0 = makeSnapshot(0, 4);
@@ -75,9 +156,9 @@ describe('Paced Event Playback Queue (playback.ts)', () => {
     const s2 = makeSnapshot(2, 3);
     const s3 = makeSnapshot(3, 3);
     const events = [
-      makeEvent(1, s0, s1, ['caribou_bog']),
-      makeEvent(2, s1, s2, ['portland_head_light']),
-      makeEvent(3, s2, s3, ['caribou_bog']),
+      makeEvent(1, s0, s1, ['caribou_bog'], 'investigator_moved'), // routine: 1560ms @ normal
+      makeEvent(2, s1, s2, ['portland_head_light'], 'cultist_placed'), // standard: 2600ms @ normal
+      makeEvent(3, s2, s3, ['caribou_bog'], 'old_one_awakened'), // dramatic: 3770ms @ normal, 1740ms @ fast
     ];
 
     const activatedSeqs: number[] = [];
@@ -89,38 +170,47 @@ describe('Paced Event Playback Queue (playback.ts)', () => {
 
     expect(isPlaybackPlayingSequence(runner.getState())).toBe(false);
     expect(arePlaybackInputsLocked(runner.getState())).toBe(false);
+    expect(getActiveEventDurationMs(runner.getState())).toBeNull();
 
     runner.enqueue(events, s3);
 
-    // Immediately spotlights event 1, locks inputs, queues events 2 & 3
+    // Event 1 (routine investigator_moved): 1560ms @ normal
     expect(runner.getState().activeEvent?.seq).toBe(1);
+    expect(getActiveEventDurationMs(runner.getState())).toBe(1560);
     expect(runner.getState().queue.map((e) => e.seq)).toEqual([2, 3]);
     expect(runner.getState().displaySnapshot?.locations.caribou_bog.cultists).toBe(1);
     expect(arePlaybackInputsLocked(runner.getState())).toBe(true);
     expect(activatedSeqs).toEqual([1]);
 
-    // Still on event 1 at 1399ms
-    vi.advanceTimersByTime(1399);
+    vi.advanceTimersByTime(1559);
     expect(runner.getState().activeEvent?.seq).toBe(1);
-
-    // Advances to event 2 at 1400ms
     vi.advanceTimersByTime(1);
+
+    // Event 2 (standard cultist_placed): 2600ms @ normal
     expect(runner.getState().activeEvent?.seq).toBe(2);
+    expect(getActiveEventDurationMs(runner.getState())).toBe(2600);
     expect(runner.getState().displaySnapshot?.locations.caribou_bog.cultists).toBe(2);
     expect(activatedSeqs).toEqual([1, 2]);
 
-    // Change speed mid-sequence to fast (650ms)
-    runner.setSpeed('fast');
-    vi.advanceTimersByTime(649);
+    vi.advanceTimersByTime(2599);
     expect(runner.getState().activeEvent?.seq).toBe(2);
     vi.advanceTimersByTime(1);
+
+    // Event 3 (dramatic old_one_awakened): 3770ms @ normal -> switch speed to fast -> 1740ms
     expect(runner.getState().activeEvent?.seq).toBe(3);
+    expect(getActiveEventDurationMs(runner.getState())).toBe(3770);
     expect(runner.getState().displaySnapshot?.locations.caribou_bog.cultists).toBe(3);
     expect(activatedSeqs).toEqual([1, 2, 3]);
 
-    // Completes sequence after final 650ms and unlocks inputs
-    vi.advanceTimersByTime(650);
+    runner.setSpeed('fast');
+    expect(getActiveEventDurationMs(runner.getState())).toBe(1740);
+    vi.advanceTimersByTime(1739);
+    expect(runner.getState().activeEvent?.seq).toBe(3);
+    vi.advanceTimersByTime(1);
+
+    // Completes sequence and unlocks inputs
     expect(runner.getState().activeEvent).toBeNull();
+    expect(getActiveEventDurationMs(runner.getState())).toBeNull();
     expect(runner.getState().queue).toHaveLength(0);
     expect(arePlaybackInputsLocked(runner.getState())).toBe(false);
     expect(runner.getState().eventHistory.map((e) => e.seq)).toEqual([1, 2, 3]);
@@ -128,7 +218,7 @@ describe('Paced Event Playback Queue (playback.ts)', () => {
     runner.dispose();
   });
 
-  it('supports Pause, Step Next, Resume, and Skip Remaining cleanly', () => {
+  it('supports instant Pause, Step Next, Resume, and Skip Remaining cleanly', () => {
     vi.useFakeTimers();
 
     const s0 = makeSnapshot(0, 4);
@@ -136,30 +226,32 @@ describe('Paced Event Playback Queue (playback.ts)', () => {
     const s2 = makeSnapshot(2, 2);
     const s3 = makeSnapshot(3, 1);
     const events = [
-      makeEvent(10, s0, s1, ['caribou_bog']),
-      makeEvent(11, s1, s2, ['union_station']),
-      makeEvent(12, s2, s3, ['sawmill_ruins']),
+      makeEvent(10, s0, s1, ['caribou_bog'], 'dread_rising_triggered'),
+      makeEvent(11, s1, s2, ['union_station'], 'sanity_die_rolled'),
+      makeEvent(12, s2, s3, ['sawmill_ruins'], 'cultist_placed'),
     ];
 
     const runner = new PlaybackRunner({ speed: 'slow', initialSnapshot: s0 });
     runner.enqueue(events, s3);
+    expect(getActiveEventDurationMs(runner.getState())).toBe(6090);
 
-    // Pause freezes timer
+    // Pause freezes timer indefinitely
     runner.setPaused(true);
-    vi.advanceTimersByTime(10000);
+    vi.advanceTimersByTime(30000);
     expect(runner.getState().activeEvent?.seq).toBe(10);
     expect(arePlaybackInputsLocked(runner.getState())).toBe(true);
 
-    // Step Next advances manually to event 11 while staying paused
+    // Step Next advances instantly even while paused
     runner.stepNext();
     expect(runner.getState().activeEvent?.seq).toBe(11);
     expect(runner.getState().displaySnapshot?.locations.caribou_bog.cultists).toBe(2);
-    vi.advanceTimersByTime(10000);
+    vi.advanceTimersByTime(30000);
     expect(runner.getState().activeEvent?.seq).toBe(11);
 
-    // Skip Remaining drains event 12 immediately into history, snaps to s3, unlocks inputs
+    // Skip Remaining drains event 12 instantly into history, snaps to s3, unlocks inputs
     runner.skipRemaining();
     expect(runner.getState().activeEvent).toBeNull();
+    expect(getActiveEventDurationMs(runner.getState())).toBeNull();
     expect(runner.getState().queue).toHaveLength(0);
     expect(runner.getState().displaySnapshot?.locations.caribou_bog.cultists).toBe(3);
     expect(runner.getState().eventHistory.map((e) => e.seq)).toEqual([10, 11, 12]);
@@ -172,8 +264,8 @@ describe('Paced Event Playback Queue (playback.ts)', () => {
     const s0 = makeSnapshot(0, 4);
     const s1 = makeSnapshot(1, 3);
     const s2 = makeSnapshot(2, 2);
-    const e1 = makeEvent(1, s0, s1, ['caribou_bog']);
-    const e2 = makeEvent(2, s1, s2, ['bass_harbor_light', 'thunder_hole_wharf']);
+    const e1 = makeEvent(1, s0, s1, ['caribou_bog'], 'cultist_placed');
+    const e2 = makeEvent(2, s1, s2, ['bass_harbor_light', 'thunder_hole_wharf'], 'sanity_die_rolled');
 
     let st = createPlaybackState({ initialSnapshot: s0 });
     st = enqueuePlaybackEvents(st, [e1], s1);

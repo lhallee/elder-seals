@@ -7,15 +7,122 @@
  * Skip Remaining, and scrollable history inspection with location focus.
  */
 
-import type { BoardVisualSnapshot, LocationId, ResolutionEvent } from '../engine/types';
+import type { StorageLike } from '../auth/wardGate';
+import type {
+  BoardVisualSnapshot,
+  LocationId,
+  ResolutionEvent,
+  ResolutionEventKind,
+} from '../engine/types';
 
 export type PlaybackSpeed = 'slow' | 'normal' | 'fast';
 
+export const PLAYBACK_SPEED_STORAGE_KEY = 'elder_seals.playback_speed.v1';
+
 export const PLAYBACK_SPEED_MS: Readonly<Record<PlaybackSpeed, number>> = {
-  slow: 2400,
-  normal: 1400,
-  fast: 650,
+  slow: 4200,
+  normal: 2600,
+  fast: 1200,
 };
+
+export const PLAYBACK_WEIGHT_MULTIPLIERS = {
+  dramatic: 1.45,
+  standard: 1.0,
+  routine: 0.6,
+} as const;
+
+export function isPlaybackSpeed(value: unknown): value is PlaybackSpeed {
+  return value === 'slow' || value === 'normal' || value === 'fast';
+}
+
+function getDefaultLocalStorage(): StorageLike | null {
+  try {
+    if (typeof window === 'undefined') return null;
+    return window.localStorage ?? null;
+  } catch {
+    return null;
+  }
+}
+
+export function loadPlaybackSpeed(
+  storage: StorageLike | null = getDefaultLocalStorage(),
+  fallback: PlaybackSpeed = 'normal',
+): PlaybackSpeed {
+  if (!storage) return fallback;
+  try {
+    const raw = storage.getItem(PLAYBACK_SPEED_STORAGE_KEY);
+    return isPlaybackSpeed(raw) ? raw : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+export function savePlaybackSpeed(
+  speed: PlaybackSpeed,
+  storage: StorageLike | null = getDefaultLocalStorage(),
+): void {
+  if (!storage) return;
+  try {
+    storage.setItem(PLAYBACK_SPEED_STORAGE_KEY, speed);
+  } catch {
+    // Ignore storage quota or private-browsing errors.
+  }
+}
+
+/**
+ * Per-event importance weight so dramatic twists stay readable while routine
+ * player actions stay snappy. Exhaustive across every `ResolutionEventKind`.
+ */
+export function getEventPacingMultiplier(kind: ResolutionEventKind): number {
+  switch (kind) {
+    case 'dread_rising_triggered':
+    case 'rite_of_awakening':
+    case 'old_one_awakened':
+    case 'sanity_die_rolled':
+    case 'investigator_insane':
+    case 'gate_sealed':
+    case 'game_won':
+    case 'game_lost':
+      return PLAYBACK_WEIGHT_MULTIPLIERS.dramatic;
+
+    case 'game_setup':
+    case 'turn_started':
+    case 'investigator_moved':
+    case 'cultist_defeated':
+    case 'shoggoth_defeated':
+    case 'card_traded':
+      return PLAYBACK_WEIGHT_MULTIPLIERS.routine;
+
+    case 'cards_drawn':
+    case 'card_discarded':
+    case 'summoning_card_revealed':
+    case 'cultist_placed':
+    case 'cultist_moved':
+    case 'shoggoth_placed':
+    case 'shoggoth_moved':
+    case 'relic_played':
+    case 'relic_gained':
+    case 'summoning_discard_reshuffled':
+    case 'summoning_step_skipped':
+    case 'old_one_canceled':
+    case 'ward_blocked_spawn':
+    case 'sanity_changed':
+    case 'investigator_cured':
+    case 'prompt_opened':
+      return PLAYBACK_WEIGHT_MULTIPLIERS.standard;
+  }
+}
+
+export function getEventDurationMs(
+  event: Pick<ResolutionEvent, 'kind'>,
+  speed: PlaybackSpeed,
+): number {
+  return Math.round(PLAYBACK_SPEED_MS[speed] * getEventPacingMultiplier(event.kind));
+}
+
+export function getActiveEventDurationMs(state: PlaybackState): number | null {
+  return state.activeEvent ? getEventDurationMs(state.activeEvent, state.speed) : null;
+}
 
 export interface PlaybackState {
   readonly displaySnapshot: BoardVisualSnapshot | null;
@@ -57,8 +164,11 @@ export function createPlaybackState(options: CreatePlaybackOptions = {}): Playba
   };
 }
 
-export function getPlaybackDurationMs(speed: PlaybackSpeed): number {
-  return PLAYBACK_SPEED_MS[speed];
+export function getPlaybackDurationMs(
+  speed: PlaybackSpeed,
+  event?: Pick<ResolutionEvent, 'kind'>,
+): number {
+  return event ? getEventDurationMs(event, speed) : PLAYBACK_SPEED_MS[speed];
 }
 
 export function isPlaybackPlayingSequence(state: PlaybackState): boolean {
@@ -384,7 +494,7 @@ export class PlaybackRunner {
     if (this.timer !== null) {
       return;
     }
-    const duration = getPlaybackDurationMs(this.state.speed);
+    const duration = getEventDurationMs(this.state.activeEvent, this.state.speed);
     this.timer = this.setTimeoutFn(() => {
       this.timer = null;
       this.stepNext();

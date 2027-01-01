@@ -80,8 +80,11 @@ import {
 } from '../net';
 import {
   arePlaybackInputsLocked,
+  getActiveEventDurationMs,
   isPlaybackPlayingSequence,
+  loadPlaybackSpeed,
   PlaybackRunner,
+  savePlaybackSpeed,
   type PlaybackSpeed,
   type PlaybackState,
 } from './playback';
@@ -89,6 +92,7 @@ import { SoundEngine, type SoundEffectId } from './sound';
 
 export interface PlaybackViewModel {
   readonly speed: PlaybackSpeed;
+  readonly activeEventDurationMs: number | null;
   readonly isPaused: boolean;
   readonly isPlayingSequence: boolean;
   readonly inputsLocked: boolean;
@@ -389,6 +393,11 @@ export function useGameController(
   const [soundMuted, setSoundMutedState] = useState<boolean>(() => soundRef.current!.isMuted());
   const [soundVolume, setSoundVolumeState] = useState<number>(() => soundRef.current!.getVolume());
 
+  const initialPlaybackSpeed = useRef<PlaybackSpeed | null>(null);
+  if (initialPlaybackSpeed.current === null) {
+    initialPlaybackSpeed.current = loadPlaybackSpeed(storage.local, defaultPlaybackSpeed);
+  }
+
   const [playbackState, setPlaybackState] = useState<PlaybackState>(() => ({
     displaySnapshot: null,
     latestSnapshot: null,
@@ -396,7 +405,7 @@ export function useGameController(
     queue: [],
     eventHistory: [],
     seenEventSeqs: [],
-    speed: defaultPlaybackSpeed,
+    speed: initialPlaybackSpeed.current!,
     isPaused: false,
     focusedEventSeq: null,
     focusedLocations: [],
@@ -405,7 +414,7 @@ export function useGameController(
   const playbackRunnerRef = useRef<PlaybackRunner | null>(null);
   if (!playbackRunnerRef.current) {
     playbackRunnerRef.current = new PlaybackRunner({
-      speed: defaultPlaybackSpeed,
+      speed: initialPlaybackSpeed.current!,
       onChange: (next) => {
         setPlaybackState(next);
       },
@@ -1348,6 +1357,7 @@ export function useGameController(
   const playback = useMemo<PlaybackViewModel>(
     () => ({
       speed: playbackState.speed,
+      activeEventDurationMs: getActiveEventDurationMs(playbackState),
       isPaused: playbackState.isPaused,
       isPlayingSequence: isPlaybackPlayingSequence(playbackState),
       inputsLocked,
@@ -1355,7 +1365,10 @@ export function useGameController(
       eventHistory: playbackState.eventHistory,
       focusedEventSeq: playbackState.focusedEventSeq,
       focusedLocations: playbackState.focusedLocations,
-      setSpeed: (speed) => playbackRunnerRef.current?.setSpeed(speed),
+      setSpeed: (speed) => {
+        savePlaybackSpeed(speed, storage.local);
+        playbackRunnerRef.current?.setSpeed(speed);
+      },
       setPaused: (paused) => playbackRunnerRef.current?.setPaused(paused),
       togglePaused: () => playbackRunnerRef.current?.togglePaused(),
       stepNext: () => playbackRunnerRef.current?.stepNext(),
@@ -1363,7 +1376,7 @@ export function useGameController(
       focusHistoryEvent: (seq) => playbackRunnerRef.current?.focusHistoryEvent(seq),
       clearFocus: () => playbackRunnerRef.current?.focusHistoryEvent(null),
     }),
-    [playbackState, inputsLocked],
+    [playbackState, inputsLocked, storage.local],
   );
 
   const sound = useMemo<SoundViewModel>(
