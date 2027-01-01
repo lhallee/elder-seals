@@ -3,7 +3,8 @@
  * `?fixture=` runs the live table, the live prompts and the live rules. The same
  * goes for a room with no one else in it, so the lobby can be looked over too.
  */
-import { validateAction } from '../engine/actions';
+import { getLegalActions, validateAction } from '../engine/actions';
+import { INVESTIGATORS, INVESTIGATOR_IDS } from '../engine/catalog';
 import { FIXTURE_TRACES, GAME_FIXTURES, type FixtureId } from '../engine/fixtures';
 import { applyAction } from '../engine/resolver';
 import type { Difficulty, GameAction, GameState, InvestigatorId, LocationId, PlayerCount, ResolutionEvent } from '../engine/types';
@@ -70,10 +71,12 @@ export interface FixtureAudience {
   readonly proxy?: string | null;
   /** A line gone slow, or one dropped and being sought again. */
   readonly line?: 'slow' | 'reconnecting' | null;
+  /** This many of a sample room's last seats are played by Bots. */
+  readonly bots?: number;
 }
 
 /** Seats a fixture's party in a sample room. The room's own rules then answer every change of seat, as they would online. */
-function openRoom(state: GameState, history: readonly ResolutionEvent[], { watchers, self, away, proxy }: FixtureAudience & { readonly self: NonNullable<FixtureAudience['self']> }): HostAuthority {
+function openRoom(state: GameState, history: readonly ResolutionEvent[], { watchers, self, away, proxy, bots = 0 }: FixtureAudience & { readonly self: NonNullable<FixtureAudience['self']> }): HostAuthority {
   const { investigators } = state;
   const own = self.as === 'host' ? 0 : self.as === 'guest' ? 1 : -1;
   const idOf = (i: number) => (i === own ? self.playerId : `seat-${i}`);
@@ -88,7 +91,8 @@ function openRoom(state: GameState, history: readonly ResolutionEvent[], { watch
   const [left, played] = [seatOf(away), seatOf(proxy)];
   for (const investigatorId of new Set([left, played])) if (investigatorId) room.handleHostSeatControl({ protocolVersion: PROTOCOL_VERSION, type: 'HOST_SEAT_CONTROL_REQUEST', playerId: host.playerId, investigatorId, mode: 'release_seat' });
   reconnect(room);
-  const gallery = [...(self.as === 'spectator' ? [localWatcher(self.playerId, self.name)] : []), ...sampleWatchers(watchers)];
+  for (const inv of bots > 0 ? investigators.filter((_, i) => i !== 0 && i !== own).slice(-bots) : []) room.handleHostSeatControl({ protocolVersion: PROTOCOL_VERSION, type: 'HOST_SEAT_CONTROL_REQUEST', playerId: host.playerId, investigatorId: inv.id, mode: 'assign_bot' });
+  const gallery =[...(self.as === 'spectator' ? [localWatcher(self.playerId, self.name)] : []), ...sampleWatchers(watchers)];
   for (const w of gallery) {
     room.handleJoin(w.peerId ?? w.playerId, { protocolVersion: PROTOCOL_VERSION, type: 'JOIN_REQUEST', playerId: w.playerId, name: w.name, asSpectator: true });
     if (!w.connected) room.markPlayerConnectionStatus(w.playerId, 'reconnecting');
@@ -161,6 +165,11 @@ export class FixtureTransport implements GameTransport {
     this.reseat((room, playerId) => room.handleProxySeat({ protocolVersion: PROTOCOL_VERSION, type: 'PROXY_SEAT_REQUEST', playerId, investigatorId, enable: enable ?? room.getLobby().players.find((p) => p.assignedInvestigatorIds.includes(investigatorId))?.proxyByPlayerId !== playerId }));
   }
   releaseAfkSeat(investigatorId: InvestigatorId) { this.reseat((room, playerId) => room.handleHostSeatControl({ protocolVersion: PROTOCOL_VERSION, type: 'HOST_SEAT_CONTROL_REQUEST', playerId, investigatorId, mode: 'release_seat' })); }
+  assignBotToSeat(investigatorId: InvestigatorId, enable: boolean) { this.reseat((room, playerId) => room.handleHostSeatControl({ protocolVersion: PROTOCOL_VERSION, type: 'HOST_SEAT_CONTROL_REQUEST', playerId, investigatorId, mode: enable ? 'assign_bot' : 'release_bot' })); }
+  // These belong to a lobby, and the room says so itself when they are tried at a table.
+  addBotSeat(investigatorId?: InvestigatorId | null) { this.reseat((room, playerId) => room.addBotSeat(playerId, investigatorId)); }
+  removeBotSeat(botPlayerId: string) { this.reseat((room, playerId) => room.removeBotSeat(playerId, botPlayerId)); }
+  setSeatBot(seat: number | string, isBot: boolean) { this.reseat((room, playerId) => room.setSeatBot(playerId, seat, isBot)); }
   /** The room checks the proof itself, against the same digest a real host would. */
   sendGmCommand(gmHashProof: string, command: GmCommand) { this.reseat((room, playerId) => room.handleGmCommand({ protocolVersion: PROTOCOL_VERSION, type: 'GM_COMMAND_REQUEST', playerId, gmHashProof, command })); }
 
@@ -188,6 +197,31 @@ export class FixtureTransport implements GameTransport {
   sendBoardPing(locationId: LocationId, investigatorId: InvestigatorId, senderName: string, options?: { readonly isSpectator?: boolean }) {
     const timestampMs = Date.now();
     this.emitter.emit('boardPing', { id: `fixture-ping-${timestampMs}-${senderName}`, locationId, investigatorId, senderName, isSpectator: options?.isSpectator, timestampMs });
+  }
+
+  /**
+   * Plays a real move onto a Shoggoth whose Sanity roll comes up Ambush, and opens the theater on the first Cultist it
+   * brings. The die is the engine's own. Only the seed it is thrown from is looked for.
+   */
+  stageAmbush(): boolean {
+    for (let rngState = 1; rngState <= 4000; rngState += 1) {
+      const trial = { ...this.state, rngState };
+      for (const { action } of getLegalActions(trial)) {
+        if ((action.type !== 'walk' && action.type !== 'take_bus') || trial.locations[action.to].shoggoths === 0) continue;
+        const step = applyAction(trial, action);
+        const first = step.events.findIndex((e) => e.kind === 'cultist_placed' && e.title.includes('Ambush'));
+        if (first < 0) continue;
+        this.state = step.state;
+        this.history = [...this.history, ...step.events.slice(0, first)];
+        this.seq += 1;
+        this.emitter.emit('stateUpdated', { stateSeq: this.seq, state: this.state, events: [], eventHistory: this.history, isInitialSync: true });
+        this.history = [...this.history, ...step.events.slice(first)];
+        this.seq += 1;
+        this.emitter.emit('stateUpdated', { stateSeq: this.seq, state: this.state, events: step.events.slice(first), isInitialSync: false });
+        return true;
+      }
+    }
+    return false;
   }
 
   /** A ping from someone in the gallery. */
@@ -219,17 +253,31 @@ export class FixtureLobbyTransport implements GameTransport {
   private readonly playerId: string;
   private lobby: LobbyState;
 
-  constructor({ playerId, name, as, others, watchers }: { playerId: string; name: string; as: 'host' | 'guest' | 'spectator'; others: number; watchers: number }) {
+  constructor({ playerId, name, as, others, watchers, bots = 0 }: { playerId: string; name: string; as: 'host' | 'guest' | 'spectator'; others: number; watchers: number; bots?: number }) {
     this.mode = as === 'host' ? 'online_host' : 'online_guest';
     this.playerId = playerId;
     const company = ['Arthur', 'Clara', 'Evelyn', 'Miriam'].slice(0, others).map((n, i) => samplePlayer(`seat-${i}`, n, { isHost: as !== 'host' && i === 0, selectedInvestigatorId: (['investigator', 'physician', 'slayer', null] as const)[i] }));
     const self = samplePlayer(playerId, name, { isHost: as === 'host' });
     this.lobby = {
-      roomCode: SAMPLE_ROOM, hostPlayerId: as === 'host' ? playerId : 'seat-0', mode: this.mode, phase: 'lobby', difficulty: 'standard', targetPlayerCount: 4, seed: null, allowUndo: true, updatedAt: 0,
+      roomCode: SAMPLE_ROOM, hostPlayerId: as === 'host' ? playerId : 'seat-0', mode: this.mode, phase: 'lobby', difficulty: 'standard', targetPlayerCount: 4, seed: null, allowUndo: true, winnableDealsOnly: true, updatedAt: 0,
       players: as === 'spectator' ? company : as === 'host' ? [self, ...company] : [...company, self],
       spectators: [...(as === 'spectator' ? [localWatcher(playerId, name)] : []), ...sampleWatchers(watchers)],
     };
+    for (let i = 0; i < bots; i += 1) this.addBotSeat();
   }
+
+  private botsSeated = 0;
+
+  addBotSeat(investigatorId?: InvestigatorId | null) {
+    const { players } = this.lobby;
+    if (players.length >= 4) { this.emitter.emit('error', { code: 'seats_full', message: 'All 4 investigator seats are already filled.' }); return; }
+    const free = (id: InvestigatorId) => players.every((p) => p.selectedInvestigatorId !== id);
+    const role = investigatorId && free(investigatorId) ? investigatorId : INVESTIGATOR_IDS.find(free)!;
+    this.botsSeated += 1;
+    this.change({ players: [...players, samplePlayer(`bot-${this.botsSeated}`, `Bot · ${INVESTIGATORS[role].name}`, { isBot: true, selectedInvestigatorId: role })] });
+  }
+  removeBotSeat(playerId: string) { this.change({ players: this.lobby.players.filter((p) => p.playerId !== playerId || !p.isBot) }); }
+  setSeatBot(seat: number | string, isBot: boolean) { this.change({ players: this.lobby.players.map((p, i) => ((seat === i || seat === p.playerId) && !p.isHost ? { ...p, isBot, ready: isBot || p.ready } : p)) }); }
 
   private change(patch: Partial<LobbyState>) {
     this.lobby = { ...this.lobby, ...patch };
@@ -285,7 +333,7 @@ export class FixtureLobbyTransport implements GameTransport {
   }
 
   updateLocalPlayer(patch: { readonly name?: string; readonly ready?: boolean; readonly selectedInvestigatorId?: InvestigatorId | null }) { this.change({ players: this.lobby.players.map((p) => (p.playerId === this.playerId ? { ...p, ...patch } : p)) }); }
-  updateLobbySettings(patch: { readonly difficulty?: Difficulty; readonly targetPlayerCount?: PlayerCount; readonly allowUndo?: boolean }) { this.change(patch); }
+  updateLobbySettings(patch: { readonly difficulty?: Difficulty; readonly targetPlayerCount?: PlayerCount; readonly allowUndo?: boolean; readonly winnableDealsOnly?: boolean }) { this.change(patch); }
   startGame() { return { ok: false as const, reason: 'This is a sample room. Host a real one to play.' }; }
   async sendAction(): Promise<SendActionResult> { return { ok: false, requestId: 'fixture', code: 'not_in_game', reason: 'No game is under way in a sample room.' }; }
   requestResync() { /* A fixture is always in sync. */ }

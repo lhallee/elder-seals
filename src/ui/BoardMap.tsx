@@ -1,5 +1,5 @@
 import { Crosshair, Megaphone, Minus, Plus, X } from 'lucide-react';
-import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type FocusEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type FocusEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
 import {
   BusStopBadgeSvg, CultistTokenSvg, GateSigilSvg, InvestigatorPawnSvg, LOCATION_GLYPH, MaineNauticalBackdropSvg,
   SanctuaryBadgeSvg, ShoggothMoveIconSvg, ShoggothTokenSvg, StartStationBadgeSvg, TOWN_SECONDARY, TownEmblemSvg, type GateSigilStatus,
@@ -12,6 +12,8 @@ import { CalloutChart, type CalloutFeed } from './FunCallouts';
 import { LABEL_HEIGHT, NODE_LAYOUT, TOWN_TITLE_OFFSET, edgePath, findEdge, labelWidth, nodeRadius, routePath } from './boardLayout';
 import { chartFrame } from './mobileViewport';
 import { entryRisk, shoggothRoute, walkActions, type RouteStep, type ShoggothRoute, type ThreatLens } from './tacticalCues';
+import { SpawnCauseTag } from './SpawnCauseTag';
+import { TAG_HEIGHT, tagBox, tagSpot, tagWidth, type PlacedCause } from './spawnCause';
 import { useChartGestures } from './useChartGestures';
 
 export type TravelMode = 'walk' | 'bus' | 'gate' | 'target';
@@ -69,6 +71,8 @@ export interface BoardMapProps {
   readonly touch?: TouchBoard | null;
   /** What may earn a slash on the chart. */
   readonly callouts?: CalloutFeed | null;
+  /** Why the token now in the spotlight came down, pinned beside its place. */
+  readonly cause?: PlacedCause | null;
 }
 
 /** The chart cropped to its content, so the board fills as much of its fixed slot as it can. */
@@ -683,9 +687,12 @@ const BoardTokensLayer = memo(function BoardTokensLayer({ locations, pawns, acti
 });
 
 const CHART_NAME = 'Chart of the Maine coast with 24 locations';
+const CHART_BOUNDS = { width: VIEW.width, top: VIEW.y, bottom: VIEW.y + VIEW.height } as const;
+/** The most a cause may be enlarged on a phone, whose chart can shrink to a third of its size. */
+const TOUCH_CAUSE_SCALE = 2.2;
 
 export const BoardMap = memo(function BoardMap(props: BoardMapProps) {
-  const { locations, gates, pawns, activeInvestigatorId = null, reachable = NOWHERE, travelMode = null, travelFrom = null, travelVia = DIRECT, spotlight = null, focusLocation = null, onLocationClick, lens = null, pings = SILENT, onPing, touch = null, callouts = null } = props;
+  const { locations, gates, pawns, activeInvestigatorId = null, reachable = NOWHERE, travelMode = null, travelFrom = null, travelVia = DIRECT, spotlight = null, focusLocation = null, onLocationClick, lens = null, pings = SILENT, onPing, touch = null, callouts = null, cause = null } = props;
   const [hover] = useState(createHover);
   const frame = useRef<HTMLDivElement>(null);
   const [box, setBox] = useState<{ readonly w: number; readonly h: number } | null>(null);
@@ -704,7 +711,13 @@ export const BoardMap = memo(function BoardMap(props: BoardMapProps) {
   const { reveal } = gestures;
   // A phone zoomed in on one town still follows the story to the next, and the aim to its targets.
   const stageKey = touched && spotlight && spotlight.locations.length > 0 ? `${spotlight.seq ?? ''}:${spotlight.locations.join()}` : '';
-  useEffect(() => { if (stageKey) reveal(spotlight!.locations); }, [stageKey, reveal]);
+  useEffect(() => {
+    if (!stageKey) return;
+    if (!cause) { reveal(spotlight!.locations); return; }
+    // The far end of the tag is brought into the frame along with the place it speaks for.
+    const { x0, x1, y0 } = tagBox(cause.locationId, tagSpot(cause.locationId, tagWidth(cause.label) * TOUCH_CAUSE_SCALE, TAG_HEIGHT * TOUCH_CAUSE_SCALE, CHART_BOUNDS), tagWidth(cause.label), TAG_HEIGHT);
+    reveal([cause.locationId], 0, [{ x: x0, y: y0 }, { x: x1, y: y0 }]);
+  }, [stageKey, reveal]);
   const aimKey = touched && travelMode && reachable.length > 0 ? `${travelMode}:${reachable.join()}` : '';
   useEffect(() => { if (aimKey) reveal(travelFrom ? [travelFrom, ...reachable] : reachable); }, [aimKey, reveal]);
   useEffect(() => { if (touched && focusLocation) reveal([focusLocation], 130); }, [touched, focusLocation, reveal]);
@@ -712,6 +725,8 @@ export const BoardMap = memo(function BoardMap(props: BoardMapProps) {
   const planning = spotlight?.tone === 'plan';
   const route = spotlight?.route && spotlight.route.length > 1 ? routePath(spotlight.route) : '';
   const pointed: Pointed = { hover, focus: focusLocation, locations, gates, hot, mode: travelMode, lens };
+  // Lettered at the size of the page rather than of the chart. A phone's gestures keep that up themselves as it zooms.
+  const causeScale = touched || !box ? TOUCH_CAUSE_SCALE : Math.max(1, Math.min(TOUCH_CAUSE_SCALE, 0.96 / Math.min(box.w / VIEW.width, box.h / VIEW.height)));
 
   // One listener of each kind for the whole chart. On a phone the gestures above read every touch instead.
   const listeners = useMemo(() => ({
@@ -756,6 +771,7 @@ export const BoardMap = memo(function BoardMap(props: BoardMapProps) {
         <BoardNodesLayer locations={locations} gates={gates} hot={hot} mode={travelMode} spotlight={spotlight} lens={lens} touched={touched} focus={touched ? focusLocation : null} />
         <HoverMarks {...pointed} pawns={pawns} named={!touched} />
         <BoardTokensLayer locations={locations} pawns={pawns} activeId={activeInvestigatorId} lens={lens} />
+        {cause && box && <g style={touched ? undefined : { '--cause': causeScale.toFixed(3) } as CSSProperties}><SpawnCauseTag cause={cause} chart={CHART_BOUNDS} scale={causeScale} /></g>}
         {pings.map((p) => (p.isSpectator ? <WatcherRipple key={p.id} ping={p} /> : <PingRipple key={p.id} ping={p} />))}
       </svg>
   );

@@ -145,29 +145,29 @@ function usePlaying({ event, preview }: CalloutFeed): Playing | null {
   return on ? playing : null;
 }
 
-type Vars = CSSProperties & Readonly<Record<`--${string}`, string>>;
+export type Vars = CSSProperties & Readonly<Record<`--${string}`, string>>;
 
 const clock = ({ burst: b, frozen }: Playing): Vars => ({ '--t': `${b.durationMs}ms`, '--peak': frozen ? `${SCORE[b.id].peak}ms` : '0ms' });
 const after = (ms: number): Vars => ({ '--d': `${ms}ms` });
 
 /* -------------------------------------- Facets -------------------------------------- */
 
-type Point = readonly [number, number];
-interface Facet { readonly at: readonly Point[]; readonly ink: string }
+export type Point = readonly [number, number];
+export interface Facet { readonly at: readonly Point[]; readonly ink: string }
 
-const at = (r: number, deg: number): Point => [r * Math.cos((deg * Math.PI) / 180), r * Math.sin((deg * Math.PI) / 180)];
+export const at = (r: number, deg: number): Point => [r * Math.cos((deg * Math.PI) / 180), r * Math.sin((deg * Math.PI) / 180)];
 const path = (points: readonly Point[]) => points.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(' ');
 /** `f('#fff', 0, 0, 10, 0, 5, 8)` is one facet, its corners given in pairs. */
-const f = (ink: string, ...xy: readonly number[]): Facet => ({ ink, at: Array.from({ length: xy.length / 2 }, (_, i) => [xy[2 * i]!, xy[2 * i + 1]!] as const) });
-const mirrored = (facets: readonly Facet[], inks: Readonly<Record<string, string>>): readonly Facet[] => facets.map((x) => ({ ink: inks[x.ink] ?? x.ink, at: x.at.map(([px, py]) => [-px, py] as const) }));
+export const f = (ink: string, ...xy: readonly number[]): Facet => ({ ink, at: Array.from({ length: xy.length / 2 }, (_, i) => [xy[2 * i]!, xy[2 * i + 1]!] as const) });
+export const mirrored = (facets: readonly Facet[], inks: Readonly<Record<string, string>>): readonly Facet[] => facets.map((x) => ({ ink: inks[x.ink] ?? x.ink, at: x.at.map(([px, py]) => [-px, py] as const) }));
 
 /** Facets share their edges, so each is stroked in its own ink to close the hairline between them. */
-const Facets = memo(function Facets({ of }: { of: readonly Facet[] }) {
+export const Facets = memo(function Facets({ of }: { of: readonly Facet[] }) {
   return <>{of.map((x, i) => <polygon key={i} points={path(x.at)} fill={x.ink} stroke={x.ink} strokeWidth=".7" strokeLinejoin="round" />)}</>;
 });
 
 /** A star cut like a gem: each point has a lit side and a dark one. */
-function star(points: number, far: number, near: number, lit: readonly string[], dark: readonly string[], turn = -90): readonly Facet[] {
+export function star(points: number, far: number, near: number, lit: readonly string[], dark: readonly string[], turn = -90): readonly Facet[] {
   return Array.from({ length: points }, (_, i) => {
     const [tip, a, b] = [at(far * (i % 2 ? 0.86 : 1), turn + (i * 360) / points), at(near, turn + ((i - 0.5) * 360) / points), at(near, turn + ((i + 0.5) * 360) / points)];
     return [{ ink: lit[i % lit.length]!, at: [[0, 0], a, tip] as const }, { ink: dark[i % dark.length]!, at: [[0, 0], tip, b] as const }];
@@ -175,7 +175,7 @@ function star(points: number, far: number, near: number, lit: readonly string[],
 }
 
 /** A band of flat plates round a centre. */
-function ring(sides: number, outer: number, inner: number, inks: readonly string[]): readonly Facet[] {
+export function ring(sides: number, outer: number, inner: number, inks: readonly string[]): readonly Facet[] {
   return Array.from({ length: sides }, (_, i) => {
     const [a, b] = [-90 + (i * 360) / sides, -90 + ((i + 1) * 360) / sides];
     return { ink: inks[i % inks.length]!, at: [at(outer, a), at(outer, b), at(inner, b), at(inner, a)] };
@@ -217,7 +217,7 @@ const STORM: readonly Facet[] = [
   f('#520d1b', -92, -98, -50, -96, -62, -66), f('#33070f', -50, -96, -44, -80, -62, -66), f('#631222', -50, -96, -16, -98, -30, -52, -44, -80), f('#33070f', -16, -98, -8, -74, -30, -52),
   f('#520d1b', -16, -98, 20, -96, 6, -48, -8, -74), f('#2a060c', 20, -96, 24, -72, 6, -48), f('#5a101f', 20, -96, 54, -96, 46, -54, 24, -72), f('#2a060c', 54, -96, 58, -78, 46, -54), f('#420a15', 54, -96, 96, -94, 58, -78),
 ];
-const BOLT: readonly Facet[] = [
+export const BOLT: readonly Facet[] = [
   f('#fff3c9', -8, -72, 12, -72, -4, -30, -20, -22), f('#ffb35c', 12, -72, 28, -72, 10, -38, -4, -30), f('#ffe08a', -4, -30, 28, -40, 8, -8, 2, -20), f('#e8622f', 28, -40, -3, 16, 8, -8), f('#ffd066', 2, -20, 8, -8, -3, 16),
 ];
 
@@ -393,7 +393,7 @@ const PLATE: Readonly<Record<Exclude<FunCalloutId, 'cultist'>, Plate>> = {
 };
 
 /** Width of Cinzel's bold capitals, in ems. The lettering is then held to the sum, so it always fills its plate. */
-const EM: Readonly<Record<string, number>> = { ' ': 0.3, '!': 0.34, I: 0.4, E: 0.62, F: 0.58, L: 0.6, S: 0.58, T: 0.68, P: 0.64, B: 0.68, R: 0.74, H: 0.88, N: 0.88, D: 0.84, O: 0.88, G: 0.84, M: 0.96, W: 1.1, '—': 0.9 };
+export const EM: Readonly<Record<string, number>> = { ' ': 0.3, '!': 0.34, I: 0.4, E: 0.62, F: 0.58, L: 0.6, S: 0.58, T: 0.68, P: 0.64, B: 0.68, R: 0.74, H: 0.88, N: 0.88, D: 0.84, O: 0.88, G: 0.84, M: 0.96, W: 1.1, '—': 0.9 };
 const SIZE = 34;
 const LEAD = 84;
 

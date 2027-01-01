@@ -52,8 +52,8 @@ export interface ChartGestures {
   readonly zoomBy: (factor: number) => void;
   readonly fit: () => void;
   readonly toMe: () => void;
-  /** Pans these places into view while zoomed in. `covered` is what hides the foot of the frame. */
-  readonly reveal: (ids: readonly LocationId[], covered?: number) => void;
+  /** Pans these places into view while zoomed in. `covered` is what hides the foot of the frame, and `also` adds points of the chart itself. */
+  readonly reveal: (ids: readonly LocationId[], covered?: number, also?: readonly Point[]) => void;
 }
 
 interface Hand {
@@ -94,11 +94,12 @@ export function useChartGestures(options: ChartGestureOptions): ChartGestures {
     /** Where the surface sits on screen, read once as a gesture begins so that no move has to ask for layout. */
     let origin: Point = { x: 0, y: 0 };
 
-    const fitted = (id: LocationId): Point => {
+    /** Where a point of the chart falls when the chart is fitted. */
+    const place = ({ x, y }: Point): Point => {
       const { frame: f, chartTop } = live.current;
-      const { x, y } = LOCATIONS[id].coords;
       return { x: f!.left + x * f!.k, y: f!.top + (y - chartTop) * f!.k };
     };
+    const fitted = (id: LocationId): Point => place(LOCATIONS[id].coords);
 
     const restyle = (s: number) => {
       const f = live.current.frame;
@@ -108,7 +109,8 @@ export function useChartGestures(options: ChartGestureOptions): ChartGestures {
       // Names hold a readable size as the chart shrinks, then give way to the town titles.
       const print = 12.4 * f.k * s;
       el.style.setProperty('--label', Math.min(1.5, Math.max(1, 12 / print)).toFixed(3));
-      el.style.setProperty('--hit', (REACH / (f.k * s)).toFixed(2));
+      el.style.setProperty('--cause', Math.min(2.2, Math.max(1, 0.9 / (f.k * s))).toFixed(3));
+      el.style.setProperty('--hit',(REACH / (f.k * s)).toFixed(2));
       el.toggleAttribute('data-far', print < 6.1);
       if (gauge.current) gauge.current.dataset.zoom = s.toFixed(2);
     };
@@ -218,6 +220,7 @@ export function useChartGestures(options: ChartGestureOptions): ChartGestures {
       paint,
       glideTo,
       fitted,
+      place,
       still,
       /** Shows a view in a frame of a new shape, where every size has to be worked out again. */
       open: (next: ChartView) => { styled = 0; paint(next); },
@@ -342,10 +345,10 @@ export function useChartGestures(options: ChartGestureOptions): ChartGestures {
     zoomBy: (factor: number) => { const f = live.current.frame; if (f) api.glideTo(zoomAbout(view.current, view.current.s * factor, { x: f.w / 2, y: f.h / 2 })); },
     fit: () => api.glideTo(FITTED),
     toMe: () => { const { frame: f, home } = live.current; if (f && home) api.glideTo(centredOn(api.fitted(home), ME_ZOOM, f)); },
-    reveal: (ids: readonly LocationId[], covered = 0) => {
+    reveal: (ids: readonly LocationId[], covered = 0, also: readonly Point[] = []) => {
       const f = live.current.frame;
       if (!f || view.current.s <= 1.05) return;
-      const next = revealed(ids.map(api.fitted), view.current, f, covered);
+      const next = revealed([...ids.map(api.fitted), ...also.map(api.place)], view.current, f, covered);
       if (next !== view.current) api.glideTo(next);
     },
   }), [api]);

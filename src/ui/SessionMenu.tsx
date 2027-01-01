@@ -4,6 +4,7 @@ import { InvestigatorPawnSvg } from '../assets/svgArtwork';
 import { INVESTIGATORS } from '../engine/catalog';
 import { buildWatchInviteUrl, isSeatOpenForClaim, type LobbyPlayer, type LobbyState, type RoomConnectionInfo } from '../net';
 import type { GameControllerViewModel, GameNotice, GameNoticeKind } from '../state/useGameController';
+import { BotBadge, BotCrestSvg } from './BotBadge';
 import { setFunCallouts, useFunCallouts } from './FunCallouts';
 import { useEscape } from './useEscape';
 import { WatcherNote, shortName } from './Spectators';
@@ -122,6 +123,8 @@ const PROXIED: CSSProperties = { background: 'linear-gradient(180deg,#e9cf8c,#b3
 /** Whether a seat is held, and by whom if someone else plays it for now. */
 export function SeatStatus({ seat, lobby, localPlayerId }: { seat: LobbyPlayer | undefined; lobby: LobbyState; localPlayerId: string }) {
   const open = !seat || isSeatOpenForClaim(seat);
+  // A Bot is always at the table, and still gives up its seat to anyone who may claim it.
+  if (seat?.isBot) return <><BotBadge data-seat-bot-badge className="!h-[20px]" /><span className={tag} style={HERE} data-seat-status={open ? 'open' : 'connected'}>{open ? 'AI playing · Claimable' : 'AI playing'}</span></>;
   return (
     <>
       <span className={tag} style={open ? AWAY : HERE} data-seat-status={open ? 'open' : 'connected'}><i className="h-[7px] w-[7px] flex-none rounded-full" style={{ background: open ? '#f0a83a' : '#43c98f' }} />{open ? 'Away / Open' : 'Connected'}</span>
@@ -159,6 +162,9 @@ export function SeatsPanel({ controller: c }: { controller: GameControllerViewMo
           const seat = lobby.players.find((p) => p.assignedInvestigatorIds.includes(inv.id));
           const open = seat !== undefined && isSeatOpenForClaim(seat);
           const mine = seat?.playerId === localPlayerId;
+          const bot = Boolean(seat?.isBot);
+          const mayBot = !mine && (open || bot) && (isHost || c.gm.unlocked);
+          const toggleBot = () => (c.gm.unlocked && !isHost ? c.gm.setSeatBot(inv.id, !bot) : seatControls.assignBotToSeat(inv.id, !bot));
           const byMe = seat?.proxyByPlayerId === localPlayerId;
           const proxy = () => (isSpectator && !isHost ? c.gm.setSeatProxy(inv.id, byMe ? null : localPlayerId) : seatControls.toggleProxySeat(inv.id));
           return (
@@ -174,11 +180,12 @@ export function SeatsPanel({ controller: c }: { controller: GameControllerViewMo
               {mine && !open && <div className="mt-1.5 flex"><button type="button" data-step-away disabled={cut} onClick={seatControls.stepAwayToSpectate} className={`brass-btn ${b}`}>Step Away (Spectate)</button></div>}
               {!mine && open && (
                 <div className="mt-1.5 flex gap-1.5">
-                  {mayProxy && <button type="button" data-proxy-seat={inv.id} aria-pressed={byMe} disabled={cut} onClick={proxy} className={`brass-btn ${b}`}>{byMe ? 'Stop Proxying' : `Play for ${shortName(inv, party)}`}</button>}
+                  {mayProxy && !bot && <button type="button" data-proxy-seat={inv.id} aria-pressed={byMe} disabled={cut} onClick={proxy} className={`brass-btn ${b}`}>{byMe ? 'Stop Proxying' : `Play for ${shortName(inv, party)}`}</button>}
                   <button type="button" data-claim-seat={inv.id} disabled={cut} onClick={() => seatControls.claimSeat(inv.id)} title={isSpectator ? undefined : 'Your present seat is left open'} className={`gilt-btn ${b}`}>{isSpectator ? 'Claim Seat' : 'Switch Here'}</button>
                 </div>
               )}
-              {isHost && seat && !mine && !open && <div className="mt-1.5 flex"><button type="button" data-release-seat={inv.id} disabled={cut} onClick={() => seatControls.releaseAfkSeat(inv.id)} title="Frees the seat and moves its player to the gallery" className={`brass-btn ${b}`}>Open Seat (AFK)</button></div>}
+              {mayBot && <div className="mt-1.5 flex"><button type="button" data-assign-bot={inv.id} aria-pressed={bot} disabled={cut} onClick={toggleBot} title={bot ? 'The seat stands open again' : 'An AI plays this seat until someone claims it'} className={`brass-btn ${b} flex items-center justify-center gap-1.5`}><BotCrestSvg size={17} />{bot ? 'Release Bot' : 'Assign Bot'}</button></div>}
+              {isHost && seat && !mine && !open && !bot && <div className="mt-1.5 flex"><button type="button" data-release-seat={inv.id} disabled={cut} onClick={() => seatControls.releaseAfkSeat(inv.id)} title="Frees the seat and moves its player to the gallery" className={`brass-btn ${b}`}>Open Seat (AFK)</button></div>}
             </li>
           );
         })}
@@ -214,7 +221,8 @@ export function TablePreferences({ controller: c }: { controller: GameController
     <section data-table-preferences aria-label="Table Preferences" className="my-2.5 rounded-[4px] p-1.5" style={{ background: 'rgb(0 0 0 / .26)', boxShadow: 'inset 0 0 0 1px #5d4b26' }}>
       <h3 className="px-2 pb-0.5 pt-0.5 font-display text-[14px] font-bold text-[#f3dda0]">Table Preferences</h3>
       <div className="lying:grid lying:grid-cols-2 lying:gap-x-2">
-        <PreferenceSwitch data-fun-animations={String(fun)} on={fun} label="Fun Animations" note="Combat slashes & event callouts" onToggle={() => setFunCallouts(!fun)} />
+        <PreferenceSwitch data-fun-animations={String(fun)} on={fun} label="Fun Animations" note="Combat slashes, callouts & the finale" onToggle={() => setFunCallouts(!fun)} />
+        <PreferenceSwitch data-ai-coach-toggle={String(c.coach.enabled)} on={c.coach.enabled} label="AI Strategy Coach" note="Win odds & the best 3 moves" state={c.coach.enabled && c.coach.loading ? 'Loading' : undefined} onToggle={c.coach.toggleEnabled} />
         <PreferenceSwitch
           data-wake-lock={!c.wakeLockSupported ? 'unsupported' : c.wakeLockActive ? 'active' : c.wakeLockEnabled ? 'on' : 'off'} on={c.wakeLockSupported && c.wakeLockEnabled} disabled={!c.wakeLockSupported}
           label="Keep Screen Awake" note={c.wakeLockSupported ? 'While a table is open' : 'This browser cannot hold it'} state={!c.wakeLockSupported ? 'Not supported' : c.wakeLockActive ? 'Active' : c.wakeLockEnabled ? 'On' : 'Off'} onToggle={c.toggleWakeLock}

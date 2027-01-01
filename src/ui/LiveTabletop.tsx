@@ -2,14 +2,15 @@ import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import { ShoggothTokenSvg } from '../assets/svgArtwork';
 import { INVESTIGATORS, INVESTIGATOR_IDS, LOCATIONS, LOCATION_IDS, RELICS, TOWNS, TOWN_IDS } from '../engine/catalog';
 import type { ActionCategory, BoardVisualSnapshot, GameAction, GameState, HandCard, InvestigatorId, InvestigatorState, LegalAction, LocationId, OldOneTrackSlot, PlayerCount, RelicCard, ResolutionEvent, TownId } from '../engine/types';
-import { getPendingPromptOwner } from '../net';
+import { getPendingPromptOwner, isInvestigatorBotControlled } from '../net';
 import type { GameControllerViewModel } from '../state/useGameController';
 import { ActionDock, type PhaseCommand } from './ActionDock';
 import { RecoverClueModal, SealModal, ShareModal, tradesOf } from './ActionModals';
 import { BoardMap, type BoardPawn, type BoardSpotlight } from './BoardMap';
+import { CoachPill } from './CoachPill';
 import type { LedgerTab } from './DeckLedgerModal';
 import { CHRONICLE_WIDTH, ChronicleDrawer, type EventTheaterProps } from './EventTheater';
-import { CalloutStamp, sampleBurst, type CalloutFeed, type FunCalloutId } from './FunCallouts';
+import { CalloutStamp, sampleBurst, useFunCallouts, type CalloutFeed, type FunCalloutId } from './FunCallouts';
 import { GameStageBar, type StageGuard } from './GameStageBar';
 import { InvestigatorSheet, PartyRosterRail } from './InvestigatorSheet';
 import { HandSheet, MenuSheet, OldOnesSheet, TeamSheet, ToolsSheet } from './MobileSheets';
@@ -20,7 +21,9 @@ import { CONNECTION, ErrorToast, HostLostRibbon, MovedRoomRibbon, NoticeStack, S
 import { ClaimRibbon, SpectatorLens, shortName, type SeatClaims, type WatchLens } from './Spectators';
 import { TargetingTray, type TargetingTrayProps } from './TargetingTray';
 import { TopAltarBar } from './TopAltarBar';
+import { useFinale, type CinemaPreview } from './finale';
 import { usePhoneLayout } from './mobileViewport';
+import { placedCause } from './spawnCause';
 import { SEAL_STRIP_ORDER, sealReadiness } from './teamInventory';
 import { dreadOutlook, entryRisk, folioDrawCount, readSummoningLedger, threatLens } from './tacticalCues';
 import { useGithubSubmit } from './telemetryUi';
@@ -30,8 +33,9 @@ import { whenIdle } from './whenIdle';
 /** Windows that most turns never open. Each is fetched on its own, and all of them in the first quiet moment at the table. */
 const WINDOWS = {
   archive: () => import('./ArchiveModal'), ledger: () => import('./DeckLedgerModal'), ending: () => import('./EndGameModal'), keeper: () => import('./KeeperModal'),
-  relic: () => import('./RelicModal'), rules: () => import('./RulesModal'), hands: () => import('./TeamInventoryModal'),
+  relic: () => import('./RelicModal'), rules: () => import('./RulesModal'), hands: () => import('./TeamInventoryModal'), cinema: () => import('./EndGameCinema'),
 };
+const EndGameCinema = lazy(() => WINDOWS.cinema().then((m) => ({ default: m.EndGameCinema })));
 const ArchiveModal = lazy(() => WINDOWS.archive().then((m) => ({ default: m.ArchiveModal })));
 const DeckLedgerModal = lazy(() => WINDOWS.ledger().then((m) => ({ default: m.DeckLedgerModal })));
 const EndGameModal = lazy(() => WINDOWS.ending().then((m) => ({ default: m.EndGameModal })));
@@ -58,6 +62,12 @@ export interface LiveTabletopProps {
   /** Plays one callout on arrival, for looking over, and holds it there if `freezeCallout` is set. */
   readonly initialCallout?: FunCalloutId | null;
   readonly freezeCallout?: boolean;
+  /** Plays one closing cinema on arrival, for looking over. */
+  readonly initialCinema?: CinemaPreview | null;
+  /** Opens a finished table on its epilogue, without the cinema. */
+  readonly quietEnding?: boolean;
+  /** Opens with the coach's suggestions already spread out. */
+  readonly initialCoachOpen?: boolean;
 }
 
 /** Real totals for the epilogue, read from the board change each event recorded. */
@@ -128,7 +138,7 @@ function landing(action: GameAction): LocationId | null {
   return action.type === 'play_relic' && action.payload.relicId === 'silver_harbor_key' ? action.payload.to : null;
 }
 
-export function LiveTabletop({ controller: c, initialRules = false, initialLedger = null, initialArchive = false, initialInventory = false, initialMenu = false, initialKeeper = false, pinnedTooltip = null, initialCallout = null, freezeCallout = false }: LiveTabletopProps) {
+export function LiveTabletop({ controller: c, initialRules = false, initialLedger = null, initialArchive = false, initialInventory = false, initialMenu = false, initialKeeper = false, pinnedTooltip = null, initialCallout = null, freezeCallout = false, initialCinema = null, quietEnding = false, initialCoachOpen = false }: LiveTabletopProps) {
   const state = c.liveState!;
   const snapshot = c.displaySnapshot!;
   const gates = useSame(snapshot.gates, sameGates);
@@ -178,7 +188,18 @@ export function LiveTabletop({ controller: c, initialRules = false, initialLedge
   const tradeCount = useMemo(() => tradesOf(state, legal).length, [state, legal]);
   const prompt = locked ? undefined : state.pendingPromptQueue[0];
   const over = state.outcome.status !== 'ongoing';
-  const act = (action: GameAction) => { if (busy) return; setMode(null); setModal(null); setGuard(null); void c.dispatchAction(action); };
+  const ended = over && !playback.isPlayingSequence;
+  const fun = useFunCallouts();
+  const finale = useFinale({ runKey: c.lobby?.gameId ?? `seed-${state.seed}`, outcome: state.outcome, ended, enabled: fun && !quietEnding, preview: initialCinema });
+  const botIds = state.investigators.filter((i) => isInvestigatorBotControlled(c.lobby, i.id)).map((i) => i.id);
+  const bots = useMemo<ReadonlySet<InvestigatorId>>(() => new Set(botIds), [botIds.join()]);
+  /** An AI holds the next move, and nothing is being told over it. */
+  const botThinking = c.activeBotInvestigatorId !== null && !locked && !over;
+  // Bots rest while events are paused. Once the last one has been stepped through there is no Resume left to press, so play goes on.
+  const { setPaused } = playback;
+  const stalled = botThinking && playback.isPaused;
+  useEffect(() => { if (stalled) setPaused(false); }, [stalled, setPaused]);
+  const act =(action: GameAction) => { if (busy) return; setMode(null); setModal(null); setGuard(null); void c.dispatchAction(action); };
 
   // While events play, the table still belongs to whoever began the turn on screen.
   const turnEvent = useMemo(() => {
@@ -214,6 +235,7 @@ export function LiveTabletop({ controller: c, initialRules = false, initialLedge
   const lit = activeEvent ?? focusedEvent;
   const spotlight = useMemo<BoardSpotlight | null>(() => (lit ? { locations: lit.affectedLocations, route: lit.affectedRoute, towns: lit.affectedTowns, seq: lit.seq } : tie ? { locations: [tie.shoggothFrom] }
     : hoverTown ? { locations: [TOWNS[hoverTown].gateLocationId], towns: [hoverTown], tone: 'plan' } : null), [lit, tie, hoverTown]);
+  const cause = useMemo(() => placedCause(lit), [lit]);
 
   const playable = useMemo(() => new Set(actionsOf(legal, 'play_relic').map((a) => a.cardUid)), [legal]);
   const openRelic = (actorId: InvestigatorId, uid: string) => setModal({ kind: 'relic', actorId, uid, to: null });
@@ -301,9 +323,9 @@ export function LiveTabletop({ controller: c, initialRules = false, initialLedge
   };
 
   const banner = prompt !== undefined && isBannerPrompt(prompt, c.isMyTurn);
-  const epilogue = over && !playback.isPlayingSequence && !reviewing;
+  const epilogue = ended && !reviewing && finale.settled;
   // Anything that already covers the table keeps All Hands closed, and closes it on arrival.
-  const covered = modal !== null || rules !== null || ledgerTab !== null || session || keeper || archive || epilogue || (prompt !== undefined && !over && !banner && !peeking);
+  const covered = finale.playing !== null || modal !== null || rules !== null || ledgerTab !== null || session || keeper || archive || epilogue || (prompt !== undefined && !over && !banner && !peeking);
   useEffect(() => { if (covered) { setInventory(null); setSheet(null); } }, [covered]);
   useEffect(() => {
     if (covered) return;
@@ -404,7 +426,8 @@ export function LiveTabletop({ controller: c, initialRules = false, initialLedge
   const study = isPhone ? 'Study the board, or hold a location to ping it.' : 'Study the board, or right-click a location to ping it.';
   const ping = isPhone ? 'Long-press a place to ping it.' : 'Right-click a location to ping it.';
   const unfolding = board.turnPhase === 'draw' ? 'Draw phase. 2 Player cards come next.' : board.turnPhase === 'summon' ? `Summoning phase. ${board.summoningRate} cards will be revealed.` : `Actions phase. ${left} action${left === 1 ? '' : 's'} left.`;
-  const [heading, hint]: readonly [string, string] = watching && !over ? [`Spectating · ${shortName(active, investigators)}’s Turn`, `${unfolding} ${ping}`] : over ? ['The expedition is over', reviewing ? 'Look back through the Chronicle, then return to the epilogue.' : 'Its story is set down in the Chronicle.']
+  const [heading, hint]: readonly [string, string] = watching && !over ? [`Spectating · ${shortName(active, investigators)}’s Turn`, botThinking ? `Bot thinking… ${unfolding}` : `${unfolding} ${ping}`]
+    : botThinking ? [`${name} · Bot thinking…`, prompt ? `The AI must choose: ${PROMPT_TITLE[prompt.kind]}.` : unfolding] : over ? ['The expedition is over', reviewing ? 'Look back through the Chronicle, then return to the epilogue.' : 'Its story is set down in the Chronicle.']
     : prompt ? (c.isMyTurn ? [PROMPT_TITLE[prompt.kind], `${name} must choose before play goes on.`] : [`Waiting for ${name} to choose`, study])
       : !c.isMyTurn ? [`Waiting for ${name} to act`, study]
         : mode ? (isPhone ? PHONE_AIM : AIM)[mode.kind]
@@ -430,9 +453,11 @@ export function LiveTabletop({ controller: c, initialRules = false, initialLedge
   const toggleLens = useSteady(() => setLensPinned((on) => !on));
 
   const playAgain = () => {
-    const seats = state.investigators.map((i) => ({ name: i.displayName, investigatorId: i.id }));
-    const setup = { difficulty: state.difficulty, targetPlayerCount: c.lobby?.targetPlayerCount, allowUndo: c.allowUndo };
-    if (c.mode === 'online_host') c.hostOnlineRoom({ difficulty: state.difficulty, allowUndo: c.allowUndo });
+    const seats = state.investigators.map((i) => ({ name: i.displayName, investigatorId: i.id, isBot: bots.has(i.id) }));
+    const { allowUndo, winnableDealsOnly } = c;
+    const setup = { difficulty: state.difficulty, targetPlayerCount: c.lobby?.targetPlayerCount, allowUndo, winnableDealsOnly };
+    if (c.mode === 'online_host') c.hostOnlineRoom({ difficulty: state.difficulty, allowUndo, winnableDealsOnly });
+    else if (bots.size === seats.length) c.startBotSpectateLobby({ ...setup, autoStart: true });
     else if (c.mode === 'local') { c.openLocalLobby(setup); c.setLocalSeats(seats); c.startGame(); }
     else c.startQuickSoloGame({ ...setup, seats });
   };
@@ -487,7 +512,7 @@ export function LiveTabletop({ controller: c, initialRules = false, initialLedge
       reachable={tie && c.isMyTurn ? tie.candidateNextLocations : inActions || mode ? view.reachable : NOWHERE} travelMode={tie ? 'target' : view.travelMode} travelFrom={tie ? tie.shoggothFrom : view.travelFrom} travelVia={view.via}
       spotlight={spotlight} focusLocation={focus} onLocationClick={steadyClick}
       traveller={active} immune={immune} lens={lens} pings={c.activePings} onPing={steadyPing} coveredLeft={chronicle && !isPhone ? CHRONICLE_WIDTH : 0}
-      touch={touch} callouts={callouts}
+      touch={touch} callouts={callouts} cause={cause}
     />
   );
   // Notices lie over the board. In the flow they would push it down. An open seat is offered among the watcher's own controls.
@@ -495,10 +520,11 @@ export function LiveTabletop({ controller: c, initialRules = false, initialLedge
   // over open sea on the desktop, and on a phone at its foot, under the thumb and clear of the zoom keys, until a place's own card needs the room.
   const ribboned = claims !== null && (isPhone ? focus === null && !(isLandscapePhone && watching) : !watching);
   const authority = authorityLabel(c);
+  const coached = c.coach.enabled && !over;
   const seatNotices = (
     <>
       {authority && <div role="status" data-authority={c.gm.controlAllSeats ? 'keeper' : 'proxy'} className="a-stage pointer-events-none absolute top-2 z-20 flex h-[24px] max-w-[250px] items-center rounded-full px-3 text-[13px] font-bold leading-none text-[#221706] phone:max-w-[190px]" style={{ left: chronicle && !isPhone ? CHRONICLE_WIDTH + 10 : 10, background: 'linear-gradient(180deg,#f6e0a0,#d0a850 55%,#9a7430)', boxShadow: '0 0 0 1px #3d2c0c, 0 2px 6px rgb(0 0 0 / .55)' }}><span className="truncate">{authority}</span></div>}
-      {ribboned && <div className={`pointer-events-none absolute inset-x-0 z-20 flex px-2 ${isPhone ? 'bottom-2 justify-center' : 'top-2 justify-end'}`}><ClaimRibbon {...claims} /></div>}
+      {ribboned && <div className={`pointer-events-none absolute inset-x-0 z-20 flex px-2 ${isPhone ? 'bottom-2 justify-center' : coached ? 'bottom-2 justify-end' : 'top-2 justify-end'}`}><ClaimRibbon {...claims} /></div>}
     </>
   );
   const ribbon = hostIsLost(c) ? <div className="absolute inset-x-0 top-0 z-40"><HostLostRibbon controller={c} /></div>
@@ -508,6 +534,7 @@ export function LiveTabletop({ controller: c, initialRules = false, initialLedge
     <>
       {ribbon}
       {c.notifications.length > 0 && <NoticeStack notices={c.notifications} onDismiss={c.dismissNotice} top={10 + (ribbon ? (isPhone ? 56 : 40) : authority ? 30 : 0)} left={chronicle && !isPhone ? CHRONICLE_WIDTH + 10 : 10} />}
+      {coached && <CoachPill coach={c.coach} canApply={c.canActNow && !busy && !locked} unfolding={locked} layout={!isPhone ? 'desktop' : isLandscapePhone ? 'landscape' : 'portrait'} initialOpen={initialCoachOpen} onApply={steadyAct} />}
       <CalloutStamp feed={callouts} />
     </>
   );
@@ -527,9 +554,10 @@ export function LiveTabletop({ controller: c, initialRules = false, initialLedge
       <Suspense fallback={null}>{state.outcome.status !== 'ongoing' && epilogue && (
         <EndGameModal
           outcome={state.outcome} gates={state.gates} tally={campaignStats(playback.eventHistory, state.oldOneTrack)} telemetry={c.telemetry} github={github} onOpenArchive={() => setArchive(true)}
-          onReviewChronicle={() => { if (isPhone) setSheet('tools'); else setChronicle(true); setReviewing(true); }} watching={watching} onPlayAgain={c.mode === 'online_guest' || watching ? undefined : playAgain} onReturnToLobby={c.leaveRoom}
+          onReviewChronicle={() => { if (isPhone) setSheet('tools'); else setChronicle(true); setReviewing(true); }} onReplayCinema={finale.replay} watching={watching} onPlayAgain={c.mode === 'online_guest' || (watching && online) ? undefined : playAgain} onReturnToLobby={c.leaveRoom}
         />
       )}</Suspense>
+      <Suspense fallback={null}>{finale.playing && <EndGameCinema key={finale.playing.take} kind={finale.playing.kind} subtitle={finale.playing.subtitle} frozen={finale.playing.frozen} atMs={finale.playing.atMs} onSettle={finale.settle} onFinish={finale.finish} />}</Suspense>
       <Suspense fallback={null}>{archive && <ArchiveModal telemetry={c.telemetry} github={github} inGame={!over} onClose={() => setArchive(false)} />}</Suspense>
       {c.lastError && <ErrorToast message={c.lastError} onDismiss={c.clearError} bottom={isPhone ? (isLandscapePhone ? 12 : 132) : 196} />}
     </>
@@ -565,7 +593,7 @@ export function LiveTabletop({ controller: c, initialRules = false, initialLedge
           investigator={seated} actionsRemaining={seated.id === active.id ? board.actionsRemaining : 0} seals={seals} toolsLit={lensOn} sheet={sheet} onSheet={pickSheet} tradeCount={tradeCount} busy={busy}
         />
         {sheet === 'hand' && <HandSheet watching={watching} investigator={seated} playableUids={playable} fareTowns={new Set(seated.hand.flatMap((x) => (x.kind === 'clue' && fares.has(x.uid) ? [x.town] : [])))} landscape={isLandscapePhone} onCard={(card) => { closeSheet(); clickCard(card); }} onClose={closeSheet} />}
-        {sheet === 'team' && <TeamSheet seats={<SeatsPanel controller={c} />} table={table} activeId={active.id} legal={legal} playableUids={playable} landscape={isLandscapePhone} onTrade={(mateId) => { closeSheet(); setModal({ kind: 'share', mateId }); }} onPlayRelic={(actorId, uid) => { closeSheet(); openRelic(actorId, uid); }} onOpenAll={() => { closeSheet(); setInventory({ focusId: null }); }} onClose={closeSheet} />}
+        {sheet === 'team' && <TeamSheet seats={<SeatsPanel controller={c} />} bots={bots} table={table} activeId={active.id} legal={legal} playableUids={playable} landscape={isLandscapePhone} onTrade={(mateId) => { closeSheet(); setModal({ kind: 'share', mateId }); }} onPlayRelic={(actorId, uid) => { closeSheet(); openRelic(actorId, uid); }} onOpenAll={() => { closeSheet(); setInventory({ focusId: null }); }} onClose={closeSheet} />}
         {sheet === 'tools' && (
           <ToolsSheet
             watching={watching} landscape={isLandscapePhone} canUndo={c.canUndo} undoBlockedReason={c.undoBlockedReason} onUndo={() => { closeSheet(); undo(); }} lensOn={lensOn} onToggleLens={toggleLens} speed={playback.speed} onSpeedChange={playback.setSpeed}
@@ -610,7 +638,7 @@ export function LiveTabletop({ controller: c, initialRules = false, initialLedge
             {chronicle && <ChronicleDrawer history={playback.eventHistory} focusedSeq={playback.focusedEventSeq} onFocusEvent={(seq) => playback.focusHistoryEvent(seq === playback.focusedEventSeq ? null : seq)} onFocusLocation={(seq, id) => { playback.focusHistoryEvent(seq); setFocus(id); }} onClose={toggleChronicle} />}
           </div>
         </div>
-        <PartyRosterRail table={table} activeId={active.id} actingId={acting.id} playableUids={playable} onRelicClick={steadyRelic} onOpenInventory={openHands} onHoverTown={setHoverTown} />
+        <PartyRosterRail bots={bots} table={table} activeId={active.id} actingId={acting.id} playableUids={playable} onRelicClick={steadyRelic} onOpenInventory={openHands} onHoverTown={setHoverTown} />
       </div>
       <div className="brass-rail z-30 flex-none" />
       <InvestigatorSheet

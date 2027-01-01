@@ -28,11 +28,11 @@ function LayingTheTable() {
 function LiveGame() {
   const c = useGameController();
   const { wardUnlocked, mode, lobby, pendingInviteRoomCode, openSoloLobby } = c;
-  // Leaving a table reopens the lobby with the party size, difficulty and undo setting it was played at.
+  // Leaving a table reopens the lobby with the party size, difficulty, undo and deal settings it was played at.
   const lastTable = useRef(lobby);
   useEffect(() => { if (lobby) lastTable.current = lobby; }, [lobby]);
   useEffect(() => {
-    if (wardUnlocked && mode === null && !pendingInviteRoomCode) openSoloLobby({ targetPlayerCount: lastTable.current?.targetPlayerCount, difficulty: lastTable.current?.difficulty, allowUndo: lastTable.current?.allowUndo });
+    if (wardUnlocked && mode === null && !pendingInviteRoomCode) openSoloLobby({ targetPlayerCount: lastTable.current?.targetPlayerCount, difficulty: lastTable.current?.difficulty, allowUndo: lastTable.current?.allowUndo, winnableDealsOnly: lastTable.current?.winnableDealsOnly });
   }, [wardUnlocked, mode, pendingInviteRoomCode, openSoloLobby]);
 
   // While the passphrase is being typed, the rooms behind the door are fetched, so they stand ready when it opens.
@@ -42,10 +42,18 @@ function LiveGame() {
   return c.liveState ? <LiveTabletop controller={c} /> : <RoomLobby controller={c} />;
 }
 
+/** The screen an address asks to look over, by its own name or by something only one screen shows. */
+function inspectedView(params: URLSearchParams): View | null {
+  const named = VIEWS.find((v) => v === params.get('view'));
+  if (named) return named;
+  if (params.has('fixture') || params.has('spawn')) return 'tabletop';
+  return (['victory', 'defeat'] as const).find((v) => v === params.get('cinema')) ?? null;
+}
+
 export function App() {
   const params = useMemo(() => new URLSearchParams(window.location.search), []);
   const allowInspect = import.meta.env.DEV || isWardUnlocked();
-  const [view, setView] = useState<View | null>(() => (allowInspect ? (VIEWS.find((v) => v === params.get('view')) ?? (params.has('fixture') ? 'tabletop' : null)) : null));
+  const [view, setView] = useState<View | null>(() => (allowInspect ? inspectedView(params) : null));
   const choose = (next: View) => {
     const url = new URL(window.location.href);
     url.searchParams.set('view', next);

@@ -1,18 +1,19 @@
-import { Download, Github, LibraryBig } from 'lucide-react';
+import { Clapperboard, Download, Github, LibraryBig } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { CultistTokenSvg, GateSigilSvg, InvestigatorPawnSvg, OldOneArtworkSvg, ShoggothTokenSvg } from '../assets/svgArtwork';
 import { TOWN_IDS, TOWNS } from '../engine/catalog';
 import type { GameOutcome, GateState, LossReason, TownId } from '../engine/types';
 import type { TelemetryViewModel } from '../state/useGameController';
 import type { GameTelemetryRecord } from '../telemetry';
+import { LOSS_TITLE } from './finale';
 import { downloadText, SubmitNote, type GithubSubmitter, type SubmitFeedback } from './telemetryUi';
 
 const LOSS: Readonly<Record<LossReason, { title: string; text: string; art: ReactNode }>> = {
-  cthulhu_awakened: { title: 'The Sleeper Wakes', text: 'The seventh stone turned, and the horizon stood up. From Casco Bay to Passamaquoddy the bells rang under the water. Cthulhu has awakened.', art: <OldOneArtworkSvg oldOneId="cthulhu" size={150} /> },
-  no_cultists_in_supply: { title: 'The Coast Belongs to the Cult', text: 'Every wharf, chapel, and sawmill holds a lantern and a hood. There were no more Cultists to place, because there was no one left to turn.', art: <CultistTokenSvg count={3} size={130} /> },
-  no_shoggoths_in_supply: { title: 'The Tide Comes Up Alive', text: 'One more Shoggoth was called, and none remained to answer. What came ashore in its place had no edges at all.', art: <ShoggothTokenSvg size={140} /> },
-  player_deck_exhausted: { title: 'The Trail Goes Cold', text: 'The last page of the ledger was blank. With no Clues left to draw, the fog closed over the open Gates and the coast road both.', art: <svg viewBox="-32 -32 64 64" width="140" height="140" aria-hidden><path d="M-20-24H12L20-16V24H-20z" fill="url(#es-parch)" stroke="#241b13" strokeWidth="2" /><path d="M12-24V-16H20M-13-12H5M-13-5H13M-13 2H10" fill="none" stroke="#241b13" strokeWidth="1.500" opacity=".55" /><path d="M-26 12Q-12 2 0 12T26 10V28H-26z" fill="#3d5a62" opacity=".85" /></svg> },
-  all_investigators_insane: { title: 'No Sane Hand Remains', text: 'The last steady voice on the expedition began to hum along with the tide. Every investigator is Insane, and the ledger stops mid-sentence.', art: <InvestigatorPawnSvg id="investigator" isInsane size={132} /> },
+  cthulhu_awakened: { title: LOSS_TITLE.cthulhu_awakened, text: 'The seventh stone turned, and the horizon stood up. From Casco Bay to Passamaquoddy the bells rang under the water. Cthulhu has awakened.', art: <OldOneArtworkSvg oldOneId="cthulhu" size={150} /> },
+  no_cultists_in_supply: { title: LOSS_TITLE.no_cultists_in_supply, text: 'Every wharf, chapel, and sawmill holds a lantern and a hood. There were no more Cultists to place, because there was no one left to turn.', art: <CultistTokenSvg count={3} size={130} /> },
+  no_shoggoths_in_supply: { title: LOSS_TITLE.no_shoggoths_in_supply, text: 'One more Shoggoth was called, and none remained to answer. What came ashore in its place had no edges at all.', art: <ShoggothTokenSvg size={140} /> },
+  player_deck_exhausted: { title: LOSS_TITLE.player_deck_exhausted, text: 'The last page of the ledger was blank. With no Clues left to draw, the fog closed over the open Gates and the coast road both.', art: <svg viewBox="-32 -32 64 64" width="140" height="140" aria-hidden><path d="M-20-24H12L20-16V24H-20z" fill="url(#es-parch)" stroke="#241b13" strokeWidth="2" /><path d="M12-24V-16H20M-13-12H5M-13-5H13M-13 2H10" fill="none" stroke="#241b13" strokeWidth="1.500" opacity=".55" /><path d="M-26 12Q-12 2 0 12T26 10V28H-26z" fill="#3d5a62" opacity=".85" /></svg> },
+  all_investigators_insane: { title: LOSS_TITLE.all_investigators_insane, text: 'The last steady voice on the expedition began to hum along with the tide. Every investigator is Insane, and the ledger stops mid-sentence.', art: <InvestigatorPawnSvg id="investigator" isInsane size={132} /> },
 };
 
 export interface EndGameModalProps {
@@ -23,6 +24,8 @@ export interface EndGameModalProps {
   readonly github: GithubSubmitter;
   readonly onOpenArchive: () => void;
   readonly onReviewChronicle: () => void;
+  /** Runs the closing cinema again, whether or not it played the first time. */
+  readonly onReplayCinema: () => void;
   /** A watcher keeps the story and the replay. Logging the game is left to those who played it. */
   readonly watching?: boolean;
   /** Omitted for online guests, whose host opens the next room. */
@@ -43,7 +46,7 @@ function uploadFeedback(record: GameTelemetryRecord | null, t: TelemetryViewMode
   return undefined;
 }
 
-export function EndGameModal({ outcome, gates, tally, telemetry: t, github, onOpenArchive, onReviewChronicle, watching = false, onPlayAgain, onReturnToLobby }: EndGameModalProps) {
+export function EndGameModal({ outcome, gates, tally, telemetry: t, github, onOpenArchive, onReviewChronicle, onReplayCinema, watching = false, onPlayAgain, onReturnToLobby }: EndGameModalProps) {
   const won = outcome.status === 'won';
   const loss = outcome.status === 'lost' ? LOSS[outcome.reason] : null;
   const record = t.lastCompletedRecord;
@@ -78,7 +81,7 @@ export function EndGameModal({ outcome, gates, tally, telemetry: t, github, onOp
             <button type="button" className={tool} onClick={onOpenArchive}><LibraryBig size={16} />Open Study Archive</button>
           </div>
         </section>
-        <div className="mt-5 flex justify-center gap-3 text-[16px] font-semibold short:mt-4 phone:mt-3 phone:flex-col phone:gap-2 lying:flex-row">{onPlayAgain && <button type="button" className="gilt-btn h-12 px-8 font-display font-bold" onClick={onPlayAgain}>Play Again</button>}<button type="button" className="brass-btn h-12 px-5" onClick={onReviewChronicle}>Review the Chronicle</button><button type="button" className="brass-btn h-12 px-5" onClick={onReturnToLobby}>Return to Lobby</button></div>
+        <div className="mt-5 flex justify-center gap-3 text-[16px] font-semibold short:mt-4 phone:mt-3 phone:flex-col phone:gap-2 lying:flex-row">{onPlayAgain && <button type="button" className="gilt-btn h-12 px-8 font-display font-bold" onClick={onPlayAgain}>Play Again</button>}<button type="button" data-replay-cinema className="brass-btn flex h-12 items-center justify-center gap-2 whitespace-nowrap px-5 lying:px-3" onClick={onReplayCinema}><Clapperboard size={18} className="flex-none text-[#ffe08a]" />Replay Finale</button><button type="button" className="brass-btn h-12 px-5 lying:px-3" onClick={onReviewChronicle}>Review the Chronicle</button><button type="button" className="brass-btn h-12 px-5" onClick={onReturnToLobby}>Return to Lobby</button></div>
       </div>
     </div>
   );

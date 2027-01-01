@@ -5,6 +5,8 @@ import { LOCATIONS, OLD_ONES, SANITY_DIE_DEFINITIONS } from '../engine/catalog';
 import type { LocationId, ResolutionEvent } from '../engine/types';
 import type { PlaybackSpeed } from '../state/playback';
 import { ClueCardView, DREAD_STEPS, DreadRisingCardView, RelicCardView, SummoningCardView } from './Cards';
+import { CausePill } from './SpawnCauseTag';
+import { spawnCause } from './spawnCause';
 
 const SEVERITY: Readonly<Record<ResolutionEvent['severity'], { bar: string; wash: string; ink: string }>> = {
   info: { bar: '#d9b563', wash: 'linear-gradient(180deg,#332b1a,#17130c)', ink: '#f8e9c4' },
@@ -97,13 +99,14 @@ export function EventTheater({ event, ...p }: EventTheaterProps) {
   const tone = SEVERITY[event.severity];
   const detail = outcomeLine(event);
   const dread = event.cardRevealed?.isDreadRising ?? false;
+  const cause = spawnCause(event);
   const transport = 'brass-btn flex h-[32px] items-center justify-center gap-1.5 whitespace-nowrap px-2.5 text-[13.5px] font-semibold';
   return (
     <section className="a-stage absolute inset-0 flex items-center gap-4 px-5 pb-[5px] narrow:gap-3 narrow:px-3" style={{ background: tone.wash }} aria-live="polite" aria-label="Event Theater">
       <span className="pointer-events-none absolute inset-0" style={{ background: 'radial-gradient(38% 120% at 10% 0%, rgb(255 226 150 / .2), transparent 70%)' }} />
       <div key={event.seq} className="a-stage flex w-[76px] flex-none justify-center"><Prop event={event} /></div>
       <div key={`t${event.seq}`} className="a-stage min-w-0 flex-1">
-        <h2 className="truncate font-display text-[19px] font-bold leading-[22px] narrow:text-[17.5px]" style={{ color: tone.ink }}>{event.title}</h2>
+        <div className="flex min-w-0 items-center gap-2">{cause && <CausePill cause={cause} />}<h2 className="min-w-0 truncate font-display text-[19px] font-bold leading-[22px] narrow:text-[17.5px]" style={{ color: tone.ink }} title={event.title}>{event.title}</h2></div>
         <p className={`max-w-[92ch] text-[15.5px] leading-[18px] text-[#f1e6cc] narrow:text-[14.5px] narrow:leading-[17px] ${dread || detail ? 'line-clamp-1' : 'line-clamp-2'}`} title={event.narrative}>{event.narrative}</p>
         {dread ? (
           <ol className="mt-1 flex gap-1.5 text-[13px] font-semibold leading-none narrow:gap-1 narrow:text-[12px]" data-dread-steps>
@@ -131,6 +134,7 @@ export function EventTheater({ event, ...p }: EventTheaterProps) {
 export function PhoneTheater({ event, landscape, ...p }: EventTheaterProps & { landscape: boolean }) {
   const tone = SEVERITY[event.severity];
   const detail = outcomeLine(event);
+  const cause = spawnCause(event);
   const [readSeq, setReadSeq] = useState<number | null>(null);
   const reading = readSeq === event.seq;
   const read = () => {
@@ -142,7 +146,11 @@ export function PhoneTheater({ event, landscape, ...p }: EventTheaterProps & { l
     <section className="a-stage absolute inset-0 flex items-center gap-2 pb-[4px] pl-2 pr-1.5" style={{ background: tone.wash }} aria-live="polite" aria-label="Event Theater">
       <div key={event.seq} className="a-stage flex w-[50px] flex-none justify-center"><Prop event={event} small /></div>
       <button type="button" onClick={read} aria-expanded={reading} aria-label={`${event.title}. ${event.narrative}`} key={`t${event.seq}`} className={`a-stage flex min-w-0 flex-1 flex-col justify-center overflow-hidden text-left ${landscape ? 'h-[48px]' : 'h-[64px]'}`}>
-        <span className={`font-display text-[13.5px] font-bold leading-[15px] ${landscape ? 'line-clamp-1' : 'line-clamp-2'}`} style={{ color: tone.ink }}>{event.title}</span>
+        {/* The pill takes the title's second line upright, and shares its one line on a phone lying down. */}
+        <span className={cause ? `flex min-w-0 max-w-full ${landscape ? 'items-center gap-1.5' : 'flex-col items-start gap-px'}` : 'contents'}>
+          {cause && <CausePill cause={cause} slim />}
+          <span className={`font-display text-[13.5px] font-bold leading-[15px] ${landscape || cause ? 'line-clamp-1' : 'line-clamp-2'}`} style={{ color: tone.ink }}>{event.title}</span>
+        </span>
         <span className="mt-px line-clamp-2 text-[13px] leading-[15px] text-[#f1e6cc]">{event.narrative}</span>
       </button>
       <div className="flex flex-none gap-[3px]">
@@ -153,6 +161,7 @@ export function PhoneTheater({ event, landscape, ...p }: EventTheaterProps & { l
       <Countdown seq={event.seq} durationMs={p.durationMs} paused={p.isPaused} ink={tone.bar} />
       {reading && (
         <div data-event-read className="parchment a-stage absolute inset-x-2 top-full z-30 mt-1.5 max-h-[42dvh] overflow-y-auto rounded-[5px] p-3" style={{ border: `2px solid ${tone.bar}`, boxShadow: '0 12px 30px rgb(0 0 0 / .75)' }} onClick={read}>
+          {cause && <div className="mb-1"><CausePill cause={cause} /></div>}
           <h2 className="font-display text-[16px] font-bold leading-tight">{event.title}</h2>
           <p className="mt-1 text-[15px] leading-[19px]">{event.narrative}</p>
           {event.cardRevealed?.isDreadRising && <ol className="mt-1.5 space-y-0.5 text-[14px] font-semibold">{DREAD_STEPS.map((step, i) => <li key={step}>{i + 1}. {step}</li>)}</ol>}
@@ -179,11 +188,11 @@ export function ChronicleEntries({ history, focusedSeq, onFocusEvent, onFocusLoc
   return (
     <>
       {history.length === 0 && <li className="italic">Nothing has been set down yet.</li>}
-      {[...history].reverse().map((e) => (
+      {[...history].reverse().map((e) => ({ e, cause: spawnCause(e) })).map(({ e, cause }) => (
         <li key={e.seq} className="flex gap-2.5 rounded-[3px] p-1.5" style={e.seq === focusedSeq ? { background: 'rgb(255 214 110 / .5)', boxShadow: 'inset 0 0 0 1.5px #8d6d30' } : undefined}>
           <span className="mt-[5px] h-2.5 w-2.5 flex-none rotate-45" style={{ background: SEVERITY[e.severity].bar, boxShadow: '0 0 0 1px #241b13' }} />
           <div className="min-w-0">
-            <button type="button" aria-pressed={e.seq === focusedSeq} onClick={() => onFocusEvent(e.seq)} className="block text-left"><span className="block font-display text-[14px] font-bold leading-tight hover:underline">{e.title}</span><span className="block text-[14px] leading-[17px]">{e.narrative}</span></button>
+            <button type="button" aria-pressed={e.seq === focusedSeq} onClick={() => onFocusEvent(e.seq)} className="block text-left">{cause && <span className="mb-[3px] block leading-none"><CausePill cause={cause} slim /></span>}<span className="block font-display text-[14px] font-bold leading-tight hover:underline">{e.title}</span><span className="block text-[14px] leading-[17px]">{e.narrative}</span></button>
             <div className="mt-1 flex flex-wrap gap-1 phone:gap-1.5">{[...new Set(e.affectedLocations)].map((id) => <button key={id} type="button" data-chronicle-place={id} onClick={() => onFocusLocation(e.seq, id)} className="flex items-center gap-0.5 rounded-[2px] border border-[#241b13]/50 bg-white/30 px-1.5 text-[12.500px] font-semibold hover:bg-white/70 phone:gap-1 phone:px-2.5 phone:text-[13.5px]"><MapPin size={11} />{LOCATIONS[id].name}</button>)}</div>
           </div>
         </li>

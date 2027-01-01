@@ -172,6 +172,13 @@ describe('dreadOutlook', () => {
     expect(folioDrawCount([opening.events[0]!, drew, drew])).toBeNull();
     expect(folioDrawCount([opening.events[0]!, drew, drew, event('relic_played', { affectedRelic: 'bowdoin_folio' }), drew])).toBe(4);
   });
+
+  it('does not take drawing the Folio, or trading it, for playing it', () => {
+    const drew = event('cards_drawn', { cardRevealed: { deck: 'player', label: '' } });
+    const [gained, traded, played] = (['relic_gained', 'card_traded', 'relic_played'] as const).map((kind) => event(kind, { affectedRelic: 'bowdoin_folio' }));
+    expect(folioDrawCount([opening.events[0]!, drew, gained!, drew, traded!])).toBeNull();
+    expect(folioDrawCount([opening.events[0]!, drew, gained!, played!, drew, traded!, drew])).toBe(2);
+  });
 });
 
 describe('Shoggoths and roads', () => {

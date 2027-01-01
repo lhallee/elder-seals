@@ -1,10 +1,11 @@
-import { Check, Copy, Dices, DoorOpen, Eye, FileUp, History, KeyRound, LibraryBig, LockKeyhole, LogOut, RotateCw, Share2, Shuffle, Undo2, Users, Wifi, WifiOff } from 'lucide-react';
+import { Check, Compass, Copy, Dices, DoorOpen, Eye, FileUp, History, KeyRound, LibraryBig, LockKeyhole, LogOut, Plus, RotateCw, Scale, Share2, Shuffle, Undo2, Users, Wifi, WifiOff, X, type LucideIcon } from 'lucide-react';
 import { Suspense, lazy, useEffect, useState, type ReactNode } from 'react';
 import { ElderCrestSvg, InvestigatorPawnSvg } from '../assets/svgArtwork';
 import { DIFFICULTIES, INVESTIGATOR_IDS, INVESTIGATORS } from '../engine/catalog';
 import type { InvestigatorId, PlayerCount } from '../engine/types';
 import type { LobbyPlayer, LocalSeatDraft } from '../net';
 import type { GameControllerViewModel } from '../state/useGameController';
+import { BotBadge, BotCrestSvg } from './BotBadge';
 import { Filigree } from './Cards';
 import { usePhoneLayout } from './mobileViewport';
 import { CONNECTION, ErrorToast, KeeperLamp, useInvite, watchUrlOf } from './SessionMenu';
@@ -92,7 +93,7 @@ function OnlineTable({ controller: c, onNotice, onLeave }: { controller: GameCon
     setNotice(null);
     onNotice(null);
     setCode('');
-    c.hostOnlineRoom({ playerName, difficulty: c.lobby?.difficulty, allowUndo: c.allowUndo });
+    c.hostOnlineRoom({ playerName, difficulty: c.lobby?.difficulty, allowUndo: c.allowUndo, winnableDealsOnly: c.winnableDealsOnly });
   };
   const join = (asSpectator: boolean) => {
     const result = c.joinOnlineRoom(code, { playerName, asSpectator });
@@ -147,26 +148,52 @@ function OnlineTable({ controller: c, onNotice, onLeave }: { controller: GameCon
   );
 }
 
-/** The host's call: take back an action until a die is rolled or a card is turned. Guests read the setting. */
-function SafeUndoSetting({ on, canEdit, onChange }: { on: boolean; canEdit: boolean; onChange: (on: boolean) => void }) {
-  if (!canEdit) return <div data-safe-undo={on} className="flex w-fit items-center gap-1.5 rounded-full px-3 py-1 text-[14px] font-semibold" style={on ? { background: '#1f5a47', color: '#dcffef' } : { background: '#3a3428', color: '#dcc899' }}><Undo2 size={14} />Safe Undo: {on ? 'On' : 'Off'} (set by host)</div>;
+/** One setting as a whole-row switch. A guest reads what the host has chosen. */
+function LobbySwitch({ on, label, note, Icon, canEdit = true, onToggle, ...data }: { on: boolean; label: string; note: string; Icon: LucideIcon; canEdit?: boolean; onToggle: () => void } & Readonly<Record<`data-${string}`, string | boolean>>) {
+  if (!canEdit) return <div {...data} className="flex w-fit items-center gap-1.5 rounded-full px-3 py-1 text-[14px] font-semibold leading-[18px]" style={on ? { background: '#1f5a47', color: '#dcffef' } : { background: '#3a3428', color: '#dcc899' }}><Icon size={14} className="flex-none" />{label}: {on ? 'On' : 'Off'} (set by host)</div>;
   return (
-    <button type="button" role="switch" aria-checked={on} data-safe-undo={on} onClick={() => onChange(!on)} className="brass-btn flex w-full items-center gap-2.5 px-3 py-1.5 text-left">
-      <Undo2 size={17} className="flex-none text-[#f3dda0]" />
-      <span className="min-w-0 flex-1"><span className="block text-[15.5px] font-semibold leading-tight">Safe Undo</span><span className="block text-[13px] leading-tight opacity-80">before RNG / card reveals</span></span>
+    <button type="button" role="switch" aria-checked={on} {...data} onClick={onToggle} className="brass-btn flex w-full items-center gap-2.5 px-3 py-1.5 text-left narrow:gap-2 narrow:px-2.5 short:py-[3px] phone:!px-3 phone:!py-1.5">
+      <Icon size={17} className="flex-none text-[#f3dda0] narrow:hidden phone:!block" />
+      <span className="min-w-0 flex-1"><span className="block text-[15.5px] font-semibold leading-tight narrow:text-[14.5px] phone:!text-[15.5px]">{label}</span><span className="block text-[13px] leading-[15px] opacity-80 narrow:text-[12.5px] narrow:leading-[14px] phone:!text-[13px] phone:!leading-[15px]">{note}</span></span>
       <span className="relative h-[20px] w-[38px] flex-none rounded-full transition-colors" style={{ background: on ? '#2c8c6e' : '#17130c', boxShadow: 'inset 0 0 0 1px #b89347' }}><span className="absolute top-[3px] h-[14px] w-[14px] rounded-full transition-[left]" style={{ left: on ? 21 : 3, background: 'radial-gradient(circle at 35% 30%,#fbeec5,#b8893a)' }} /></span>
     </button>
   );
 }
 
-function SeatPortrait({ id }: { id: InvestigatorId | null }) {
-  return id ? <InvestigatorPawnSvg id={id} size={44} /> : <span className="flex h-[44px] w-[44px] flex-none items-center justify-center rounded-full border-2 border-dashed border-[#785c26]" title="Drawn at random"><Dices size={18} /></span>;
+/** What every table is dealt by, then what this player would like beside it. */
+function TableSettings({ controller: c, isHost }: { controller: GameControllerViewModel; isHost: boolean }) {
+  return (
+    <div className="space-y-1.5" data-lobby-settings>
+      <LobbySwitch data-safe-undo={c.allowUndo} on={c.allowUndo} label="Safe Undo" note="before RNG / card reveals" Icon={Undo2} canEdit={isHost} onToggle={() => c.updateLobbySettings({ allowUndo: !c.allowUndo })} />
+      <LobbySwitch data-winnable-deals={c.winnableDealsOnly} on={c.winnableDealsOnly} label="Winnable Deals Only" note="Proven-winnable & fair-start deals; off = pure raw RNG" Icon={Scale} canEdit={isHost} onToggle={() => c.updateLobbySettings({ winnableDealsOnly: !c.winnableDealsOnly })} />
+      <LobbySwitch data-ai-coach-toggle={c.coach.enabled} on={c.coach.enabled} label="AI Strategy Coach" note="Win odds & the best 3 moves" Icon={Compass} onToggle={c.coach.toggleEnabled} />
+    </div>
+  );
+}
+
+function SeatPortrait({ id, isBot = false }: { id: InvestigatorId | null; isBot?: boolean }) {
+  return (
+    <span className="relative block flex-none">
+      {id ? <InvestigatorPawnSvg id={id} size={44} /> : <span className="flex h-[44px] w-[44px] items-center justify-center rounded-full border-2 border-dashed border-[#785c26]" title="Drawn at random"><Dices size={18} /></span>}
+      {isBot && <span data-bot-crest className="absolute -bottom-1 -right-1.5 flex h-[23px] w-[23px] items-center justify-center rounded-full bg-[#2b1f0e]" style={{ boxShadow: '0 0 0 1.5px #d9b563' }}><BotCrestSvg size={20} /></span>}
+    </span>
+  );
 }
 
 const seatTag = 'rounded-[2px] px-2 py-0.5 text-[13px] font-semibold';
 
 function PlayerRow({ player: p, isMe, controller: c }: { player: LobbyPlayer; isMe: boolean; controller: GameControllerViewModel }) {
   const connected = p.connectionStatus === 'connected';
+  if (p.isBot) return (
+    <div className="parchment flex items-center gap-2.5 rounded-[3px] p-2.5" data-bot-player={p.playerId}>
+      <SeatPortrait id={p.selectedInvestigatorId} isBot />
+      <div className="min-w-0 flex-1 leading-tight">
+        <div className="truncate text-[15.5px] font-semibold" title={p.name}>{p.name.replace(/^Bot · /, '')}</div>
+        <div className="mt-1 flex items-center gap-1.5"><BotBadge /><span className="truncate text-[13.5px] italic text-[#55432f]">Always ready</span></div>
+      </div>
+      {c.mode === 'online_host' && <button type="button" data-remove-bot={p.playerId} onClick={() => c.removeBotSeat(p.playerId)} aria-label={`Remove ${p.name}`} title="Remove this Bot" className="flex h-[30px] w-[30px] flex-none items-center justify-center rounded-[3px] border border-[#241b13]/50 text-[#7a2c24] hover:bg-white/50 phone:h-11 phone:w-11"><X size={17} /></button>}
+    </div>
+  );
   return (
     <div className="parchment flex items-center gap-2.5 rounded-[3px] p-2.5">
       <SeatPortrait id={p.selectedInvestigatorId} />
@@ -182,14 +209,18 @@ function PlayerRow({ player: p, isMe, controller: c }: { player: LobbyPlayer; is
   );
 }
 
-function SeatRow({ seat, index, selected, onSelect, onChange }: { seat: LocalSeatDraft; index: number; selected: boolean; onSelect: () => void; onChange: (patch: Partial<LocalSeatDraft>) => void }) {
+function SeatRow({ seat, index, selected, onSelect, onBot, onChange }: { seat: LocalSeatDraft; index: number; selected: boolean; onSelect: () => void; onBot: () => void; onChange: (patch: Partial<LocalSeatDraft>) => void }) {
+  const isBot = Boolean(seat.isBot);
+  const half = 'flex h-full items-center gap-1 px-2 transition-colors';
+  const lit = { background: 'linear-gradient(180deg,#f6e0a0,#c39a45)', color: '#221706' };
   return (
     <div className="parchment flex items-center gap-2.5 rounded-[3px] p-2.5 short:py-1.5" style={selected ? { boxShadow: '0 0 0 3px #ffe08a, 0 0 16px rgb(255 214 110 / .5)' } : undefined} data-seat={index}>
-      <button type="button" onClick={onSelect} aria-pressed={selected} aria-label={`Choose for seat ${index + 1}`} className="flex-none rounded-full"><SeatPortrait id={seat.investigatorId} /></button>
+      <button type="button" onClick={onSelect} aria-pressed={selected} aria-label={`Choose for seat ${index + 1}`} className="flex-none rounded-full"><SeatPortrait id={seat.investigatorId} isBot={isBot} /></button>
       <div className="min-w-0 flex-1 leading-tight" onFocus={onSelect}>
         <NameField label={`Name for seat ${index + 1}`} value={seat.name} onCommit={(name) => onChange({ name })} />
-        <div className="mt-1 flex items-center justify-between gap-1">
-          <button type="button" onClick={onSelect} className="truncate text-left text-[13.5px] italic text-[#55432f]">{seat.investigatorId ? INVESTIGATORS[seat.investigatorId].name : 'Random investigator'}</button>
+        <div className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-1 phone:flex-nowrap">
+          <button type="button" onClick={onSelect} className="min-w-0 basis-full truncate text-left text-[13.5px] italic leading-[16px] text-[#55432f] phone:flex-1 phone:basis-0">{seat.investigatorId ? INVESTIGATORS[seat.investigatorId].name : 'Random investigator'}</button>
+          <button type="button" data-seat-bot={index} aria-pressed={isBot} aria-label={`Seat ${index + 1} is played by ${isBot ? 'a Bot' : 'a human'}. Switch`} onClick={onBot} className="flex h-[23px] flex-none items-stretch overflow-hidden rounded-full text-[12.5px] font-semibold leading-none text-[#dcc899] hover:brightness-110 phone:h-11" style={{ background: '#2b2214', boxShadow: '0 0 0 1px #45340f' }}><span className={half} style={isBot ? undefined : lit}>Human</span><span className={half} style={isBot ? lit : undefined}><BotCrestSvg size={15} />Bot</span></button>
           {seat.investigatorId && <button type="button" onClick={() => onChange({ investigatorId: null })} title="Draw at random instead" aria-label="Random investigator" className="flex h-[21px] w-[24px] flex-none items-center justify-center rounded-[2px] border border-[#241b13]/50 hover:bg-white/50"><Dices size={13} /></button>}
         </div>
       </div>
@@ -220,8 +251,14 @@ export function RoomLobby({ controller: c, initialArchive = false, initialKeeper
   const chooseMode = (next: LobbyMode) => {
     setNotice(null);
     setWantsOnline(next === 'online');
-    if (next === 'local') c.openLocalLobby({ difficulty, targetPlayerCount: count, allowUndo: c.allowUndo });
-    if (next === 'solo') c.openSoloLobby({ difficulty, targetPlayerCount: count, allowUndo: c.allowUndo });
+    const setup = { difficulty, targetPlayerCount: count, allowUndo: c.allowUndo, winnableDealsOnly: c.winnableDealsOnly };
+    if (next === 'local') c.openLocalLobby(setup);
+    if (next === 'solo') c.openSoloLobby(setup);
+  };
+  const watchBots = () => {
+    const result = c.startBotSpectateLobby({ targetPlayerCount: count, difficulty, allowUndo: c.allowUndo, winnableDealsOnly: c.winnableDealsOnly, autoStart: true });
+    setNotice(result.ok ? null : result.reason);
+    c.clearError();
   };
   const patchSeat = (index: number, patch: Partial<LocalSeatDraft>) => c.setLocalSeats(c.localSeats.map((s, i) => (i === index ? { ...s, ...patch } : patch.investigatorId && s.investigatorId === patch.investigatorId ? { ...s, investigatorId: null } : s)));
   const assign = (id: InvestigatorId) => {
@@ -251,13 +288,14 @@ export function RoomLobby({ controller: c, initialArchive = false, initialKeeper
     if (!result.ok) c.clearError();
   };
 
-  const waitingOn = players.filter((p) => !p.isHost && !p.ready).map((p) => p.name);
+  // Bots are ready from the moment they sit down.
+  const waitingOn = players.filter((p) => !p.isHost && !p.isBot && !p.ready).map((p) => p.name);
   const others = players.filter((p) => p.playerId !== c.localPlayerId).length;
   const status = mode !== 'online' ? 'Seats without a choice draw one at random.'
     : !online ? 'Host a room, or join one by its code.'
       : !lobby ? 'Reaching for the host.'
         : c.isSpectator && !isHost ? 'Watching as a spectator — the host will launch.'
-        : players.length < 2 ? 'An online room needs at least 2 players.'
+        : players.length < 2 ? (isHost ? 'Invite a friend, or add a Bot, to fill 2 seats.' : 'An online room needs at least 2 players.')
           : waitingOn.length ? `Waiting on ${waitingOn.join(' and ')}.` : isHost ? 'All hands are ready.' : 'Ready. The host will launch.';
   const canLaunch = mode !== 'online' || (online && isHost && players.length >= 2 && waitingOn.length === 0);
 
@@ -270,7 +308,11 @@ export function RoomLobby({ controller: c, initialArchive = false, initialKeeper
   const partySize = <div className="flex gap-1.5" role="radiogroup" aria-label="Investigators in play">{([2, 3, 4] as const satisfies readonly PlayerCount[]).map((n) => <button key={n} type="button" role="radio" aria-checked={count === n} aria-label={`${n} Investigators`} data-party={n} onClick={() => (mode === 'solo' ? c.setSoloPartyCount(n) : c.updateLobbySettings({ targetPlayerCount: n }))} className={`brass-btn num h-9 flex-1 text-[17px] font-semibold ${count === n ? 'is-on' : ''}`}>{n}</button>)}</div>;
   const seats = mode === 'online'
     ? players.map((p) => <PlayerRow key={p.playerId} player={p} isMe={p.playerId === c.localPlayerId} controller={c} />)
-    : c.localSeats.map((s, i) => <SeatRow key={i} seat={s} index={i} selected={i === seatIndex} onSelect={() => setSeat(i)} onChange={(patch) => patchSeat(i, patch)} />);
+    : c.localSeats.map((s, i) => <SeatRow key={i} seat={s} index={i} selected={i === seatIndex} onSelect={() => setSeat(i)} onBot={() => c.setSeatBot(i, !s.isBot)} onChange={(patch) => patchSeat(i, patch)} />);
+  const mayAddBot = c.mode === 'online_host' && lobby !== null && players.length < 4;
+  const addBot = mayAddBot && <button type="button" data-add-bot onClick={() => c.addBotSeat()} className="brass-btn flex h-[38px] w-full items-center justify-center gap-2 text-[14.5px] font-semibold phone:h-11"><Plus size={16} /><BotCrestSvg size={19} />Add Bot</button>;
+  const emptySeats = mode === 'online' ? 4 - players.length : 0;
+  const watchBotsButton = <button type="button" data-watch-bots onClick={watchBots} title={`Watch ${count} AI investigators play a whole game`} className="gilt-btn flex h-11 w-full flex-none items-center justify-center gap-2 whitespace-nowrap font-display text-[15.5px] font-bold short:h-[38px] phone:!h-11"><BotCrestSvg size={22} />Watch Bots<span className="font-body text-[13.5px] font-semibold opacity-80">{count} AIs, live</span></button>;
   const saved = c.mirroredSnapshot && c.mirroredSnapshot.state.outcome.status === 'ongoing' && <RecoveryBar controller={c} />;
   // A host may leave their own seat only once two others are left to play.
   const gallery = online && lobby && (
@@ -309,7 +351,8 @@ export function RoomLobby({ controller: c, initialArchive = false, initialKeeper
             <div className="space-y-2.5">
               <section className={panel} style={edge}>
                 <div className="grid grid-cols-3 gap-1.5" role="radiogroup" aria-label="Mode">{MODES.map((m) => <button key={m.id} type="button" role="radio" aria-checked={mode === m.id} aria-label={m.label} data-mode={m.id} onClick={() => { if (m.id !== mode) chooseMode(m.id); }} className={`brass-btn h-11 whitespace-nowrap px-1 text-[15px] font-semibold ${mode === m.id ? 'is-on' : ''}`}>{m.brief}</button>)}</div>
-                <p className="mt-1.5 text-center text-[14px] italic leading-[17px] text-[#dcc899] lying:hidden">{MODES.find((m) => m.id === mode)!.note}</p>
+                <p className="mb-1.5 mt-1.5 text-center text-[14px] italic leading-[17px] text-[#dcc899] lying:hidden">{MODES.find((m) => m.id === mode)!.note}</p>
+                <div className="lying:mt-1.5">{watchBotsButton}</div>
               </section>
               <OnlineTable controller={c} onNotice={setNotice} onLeave={leave} />
             </div>
@@ -317,14 +360,15 @@ export function RoomLobby({ controller: c, initialArchive = false, initialKeeper
               <H>Difficulty{!isHost && <span className="ml-1.5 text-[13px] font-normal text-[#cdb98c]">set by the host</span>}</H>
               <div className="grid grid-cols-3 gap-1.5" role="radiogroup" aria-label="Difficulty">{Object.values(DIFFICULTIES).map((d) => <button key={d.id} type="button" role="radio" aria-checked={difficulty === d.id} disabled={!isHost} onClick={() => c.updateLobbySettings({ difficulty: d.id })} className={`brass-btn flex h-[50px] flex-col items-center justify-center px-1 text-[15px] font-semibold leading-[17px] ${difficulty === d.id ? 'is-on' : ''}`}>{d.label}<span className="num text-[12px] font-medium leading-[14px]">{d.totalClueCards} Clues</span></button>)}</div>
               <p className="mb-2.5 mt-1.5 text-[14px] leading-[17px] text-[#dcc899]">{chosen.description}</p>
-              <SafeUndoSetting on={c.allowUndo} canEdit={isHost} onChange={(allowUndo) => c.updateLobbySettings({ allowUndo })} />
+              <TableSettings controller={c} isHost={isHost} />
             </section>
             <section className={panel} style={edge}>
               <div className="flex items-center justify-between gap-2"><H>Seated party</H>{mode !== 'online' && <button type="button" onClick={c.randomizeLocalSeats} className="brass-btn mb-1.5 flex h-11 items-center gap-1.5 whitespace-nowrap px-3 text-[14px] font-semibold"><Shuffle size={15} />Randomize Party</button>}</div>
               {mode !== 'online' && <div className="mb-2.5">{partySize}</div>}
               <div className="space-y-2">
                 {seats}
-                {mode === 'online' && players.length < 4 && <div className="flex h-[46px] items-center justify-center gap-2 rounded-[3px] border border-dashed border-[#8d6d30] text-[14px] italic text-[#cdb98c]"><Users size={15} />{4 - players.length} empty {players.length === 3 ? 'seat' : 'seats'}</div>}
+                {addBot}
+                {emptySeats > 0 && <div className="flex h-[46px] items-center justify-center gap-2 rounded-[3px] border border-dashed border-[#8d6d30] text-[14px] italic text-[#cdb98c]"><Users size={15} />{emptySeats} empty {emptySeats === 1 ? 'seat' : 'seats'}</div>}
               </div>
               {gallery}
             </section>
@@ -365,15 +409,16 @@ export function RoomLobby({ controller: c, initialArchive = false, initialKeeper
       {saved}
       {mode === 'online' && <div className="flex-none px-4 pt-4 narrow:pt-3"><OnlineTable controller={c} onNotice={setNotice} onLeave={leave} /></div>}
       <div className="grid min-h-0 flex-1 grid-cols-[292px_1fr_292px] gap-4 p-4 narrow:grid-cols-[264px_1fr_264px] narrow:gap-3 short:p-3">
-        <section className="iron scroll-brass flex min-h-0 flex-col gap-3.5 overflow-y-auto rounded-[4px] p-4 short:gap-2.5 short:p-3" style={{ boxShadow: 'inset 0 0 0 1.500px #8d6d30' }}>
+        <section className="iron scroll-brass flex min-h-0 flex-col gap-3.5 overflow-y-auto rounded-[4px] p-4 short:gap-2 short:p-2.5" style={{ boxShadow: 'inset 0 0 0 1.500px #8d6d30' }}>
           <div><H>How you will play</H>
-            <div className="space-y-1.5" role="radiogroup" aria-label="Mode">{MODES.map((m) => <button key={m.id} type="button" role="radio" aria-checked={mode === m.id} data-mode={m.id} onClick={() => { if (m.id !== mode) chooseMode(m.id); }} className={`brass-btn block w-full px-3 py-1.5 text-left ${mode === m.id ? 'is-on' : ''}`}><span className="block text-[15.500px] font-semibold leading-tight">{m.label}</span><span className={`block text-[13.500px] leading-tight opacity-80 ${mode === 'online' && m.id !== mode ? 'short:hidden' : ''}`}>{m.note}</span></button>)}</div>
+            <div className="space-y-1.5" role="radiogroup" aria-label="Mode">{MODES.map((m) => <button key={m.id} type="button" role="radio" aria-checked={mode === m.id} data-mode={m.id} title={m.note} onClick={() => { if (m.id !== mode) chooseMode(m.id); }} className={`brass-btn block w-full px-3 py-1.5 text-left ${mode === m.id ? 'is-on' : ''}`}><span className="block text-[15.500px] font-semibold leading-tight">{m.label}</span><span className={`block text-[13.500px] leading-tight opacity-80 short:hidden ${m.id === mode ? '' : 'hidden'}`}>{m.note}</span></button>)}</div>
+            <div className="mt-1.5">{watchBotsButton}</div>
           </div>
           {mode !== 'online' && <div><H>Investigators in play</H>{partySize}</div>}
           <div><H>Difficulty{!isHost && <span className="ml-1.5 text-[13px] font-normal text-[#cdb98c]">set by the host</span>}</H>
-            <div className="space-y-1.5" role="radiogroup" aria-label="Difficulty">{Object.values(DIFFICULTIES).map((d) => <button key={d.id} type="button" role="radio" aria-checked={difficulty === d.id} disabled={!isHost} onClick={() => c.updateLobbySettings({ difficulty: d.id })} className={`brass-btn block w-full px-3 py-1.5 text-left ${difficulty === d.id ? 'is-on' : ''}`}><span className="flex justify-between text-[15.500px] font-semibold leading-tight">{d.label}<span className="num text-[13px]">{d.totalClueCards} Clues</span></span><span className="mt-0.5 block text-[13px] leading-[15px] opacity-85">{d.description}</span></button>)}</div>
+            <div className="space-y-1.5" role="radiogroup" aria-label="Difficulty">{Object.values(DIFFICULTIES).map((d) => <button key={d.id} type="button" role="radio" aria-checked={difficulty === d.id} disabled={!isHost} title={d.description} onClick={() => c.updateLobbySettings({ difficulty: d.id })} className={`brass-btn block w-full px-3 py-1.5 text-left ${difficulty === d.id ? 'is-on' : ''}`}><span className="flex justify-between text-[15.500px] font-semibold leading-tight">{d.label}<span className="num text-[13px]">{d.totalClueCards} Clues</span></span><span className={`mt-0.5 block text-[13px] leading-[15px] opacity-85 ${d.id === difficulty ? '' : 'hidden'}`}>{d.description}</span></button>)}</div>
           </div>
-          <SafeUndoSetting on={c.allowUndo} canEdit={isHost} onChange={(allowUndo) => c.updateLobbySettings({ allowUndo })} />
+          <TableSettings controller={c} isHost={isHost} />
         </section>
         <section className="grid min-h-0 grid-cols-4 grid-rows-2 gap-3" aria-label="Investigators">
           {INVESTIGATOR_IDS.map((id) => <InvestigatorCard key={id} id={id} claim={claimOf(id)} idleLabel={idleLabel} idleNote={idleNote} onChoose={() => choose(id)} />)}
@@ -386,7 +431,8 @@ export function RoomLobby({ controller: c, initialArchive = false, initialKeeper
           <div className="flex items-start justify-between gap-2"><H>Seated party</H>{mode !== 'online' && <button type="button" onClick={c.randomizeLocalSeats} title="Deal a fresh team to every seat" className="brass-btn mb-2 flex h-[27px] items-center gap-1.5 whitespace-nowrap px-2 text-[13px] font-semibold"><Shuffle size={13} className="narrow:hidden" />Randomize Party</button>}</div>
           <div className="scroll-brass -m-1 min-h-0 flex-1 space-y-2.5 overflow-y-auto p-1 short:space-y-2">
             {seats}
-            {mode === 'online' && Array.from({ length: Math.max(0, 4 - players.length) }, (_, i) => <div key={i} className="flex h-[54px] items-center justify-center gap-2 rounded-[3px] border border-dashed short:h-[38px] border-[#8d6d30] text-[14px] italic text-[#cdb98c]"><Users size={15} />Empty seat</div>)}
+            {addBot}
+            {Array.from({ length: Math.max(0, emptySeats) }, (_, i) => <div key={i} className="flex h-[54px] items-center justify-center gap-2 rounded-[3px] border border-dashed short:h-[38px] border-[#8d6d30] text-[14px] italic text-[#cdb98c]"><Users size={15} />Empty seat</div>)}
           </div>
           {gallery}
           <p className="my-2.5 text-center short:my-2 text-[14.500px] italic leading-snug" style={{ color: notice ? '#ffb3a8' : '#e6d3a4' }} role="status">{notice ?? status}</p>

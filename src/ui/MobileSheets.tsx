@@ -7,6 +7,7 @@ import type { GameState, HandCard, InvestigatorId, InvestigatorState, LegalActio
 import type { PlaybackSpeed } from '../state/playback';
 import type { GameControllerViewModel } from '../state/useGameController';
 import { tradeInvolves, tradesOf } from './ActionModals';
+import { BotBadge } from './BotBadge';
 import type { LedgerTab } from './DeckLedgerModal';
 import { ChronicleEntries } from './EventTheater';
 import { HandCardView, HandCount, MindPill, RoleSideCard, SanityRow, sideRules } from './InvestigatorSheet';
@@ -120,8 +121,8 @@ function SealCell({ seal }: { seal: SealReadiness }) {
   );
 }
 
-export function TeamSheet({ seats, table, activeId, legal, playableUids, landscape, onTrade, onPlayRelic, onOpenAll, onClose }: {
-  /** Who holds which seat, for an online table. */ seats: ReactNode; table: GameState; activeId: InvestigatorId; legal: readonly LegalAction[]; playableUids: ReadonlySet<string>; landscape: boolean;
+export function TeamSheet({ seats, bots, table, activeId, legal, playableUids, landscape, onTrade, onPlayRelic, onOpenAll, onClose }: {
+  /** Who holds which seat, for an online table. */ seats: ReactNode; /** Investigators an AI plays. */ bots: ReadonlySet<InvestigatorId>; table: GameState; activeId: InvestigatorId; legal: readonly LegalAction[]; playableUids: ReadonlySet<string>; landscape: boolean;
   onTrade: (mateId: InvestigatorId) => void; onPlayRelic: (actorId: InvestigatorId, uid: string) => void; onOpenAll: () => void; onClose: () => void;
 }) {
   const party = table.investigators;
@@ -141,7 +142,7 @@ export function TeamSheet({ seats, table, activeId, legal, playableUids, landsca
             <div className="flex items-center gap-2">
               <InvestigatorPawnSvg id={inv.id} isActive={inv.id === activeId} isInsane={inv.isInsane} size={44} className="flex-none" />
               <div className="min-w-0 flex-1">
-                <div className="flex items-center justify-between gap-1.5"><span className="truncate font-display text-[14.5px] font-bold leading-[18px] text-[#f8e9c4]">{INVESTIGATORS[inv.id].name}</span><HandCount held={inv.hand.length} limit={sideRules(inv).handLimit} className="!text-[13px] !leading-[18px]" /></div>
+                <div className="flex items-center justify-between gap-1.5"><span className="flex min-w-0 items-center gap-1.5"><span className="truncate font-display text-[14.5px] font-bold leading-[18px] text-[#f8e9c4]">{INVESTIGATORS[inv.id].name}</span>{bots.has(inv.id) && <BotBadge data-bot-badge={inv.id} />}</span><HandCount held={inv.hand.length} limit={sideRules(inv).handLimit} className="!text-[13px] !leading-[18px]" /></div>
                 <div className="mt-0.5 flex items-center gap-2"><span className="min-w-0 flex-1 truncate text-[14px] italic leading-[17px] text-[#cdb98c]">{inv.displayName}</span><MindPill insane={inv.isInsane} /><SanityRow sanity={inv.sanity} max={inv.maxSanity} size={14} /></div>
               </div>
             </div>

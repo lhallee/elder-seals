@@ -10,6 +10,7 @@ import { INVESTIGATOR_IDS, INVESTIGATORS } from '../engine/catalog';
 import type { InvestigatorId } from '../engine/types';
 import { isSeatOpenForClaim, type LobbyPlayer, type LobbyState, type SpectatorPeer } from '../net';
 import type { GameControllerViewModel } from '../state/useGameController';
+import { BotCrestSvg } from './BotBadge';
 import { Filigree } from './Cards';
 import { useEscape } from './useEscape';
 import { KeeperLamp, SeatStatus, isOnline } from './SessionMenu';
@@ -174,7 +175,8 @@ function RoomControls({ controller: c, lobby }: { controller: GameControllerView
                 </div>
               </div>
               <div className="mt-2 grid grid-cols-2 gap-1.5">
-                <button type="button" data-keeper-demote={id ?? undefined} disabled={!id || open || cut} title={id ? undefined : 'This player must choose an investigator first'} onClick={() => { if (id) gm.moveSeatToSpectator(id); }} className={`brass-btn ${small} !px-1.5 ${liveState ? 'col-span-2' : ''}`}>Move to Spectator</button>
+                <button type="button" data-keeper-demote={id ?? undefined} disabled={!id || open || cut} title={id ? undefined : 'This player must choose an investigator first'} onClick={() => { if (id) gm.moveSeatToSpectator(id); }} className={`brass-btn ${small} !px-1.5`}>Move to Spectator</button>
+                {liveState && id && <button type="button" data-keeper-bot={id} aria-pressed={Boolean(player?.isBot)} disabled={cut} onClick={() => gm.setSeatBot(id, !player?.isBot)} title={player?.isBot ? 'The seat stands open again' : 'An AI plays this seat until someone claims it'} className={`brass-btn ${small} flex items-center justify-center gap-1.5 !px-1.5 ${player?.isBot ? 'is-on' : ''}`}><BotCrestSvg size={17} />{player?.isBot ? 'Release Bot' : 'Assign Bot'}</button>}
                 {liveState && id && (
                   <label className={`min-w-0 ${spectators.length > 0 ? '' : 'col-span-2'}`}><span className="mb-0.5 block text-[12.5px] leading-[14px] text-[#dcc899]">Set Proxy</span>
                     <select data-keeper-proxy={id} disabled={cut} value={proxy} onChange={(e) => gm.setSeatProxy(id, e.target.value || null)} className={picker} style={PICKER}>

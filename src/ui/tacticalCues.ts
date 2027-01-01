@@ -189,7 +189,8 @@ export function dreadOutlook({ difficulty, playerCount, deckCount, drawn, folioA
 /** Player-deck cards drawn when the Folio last reordered it, or null if that is not on record. */
 export function folioDrawCount(history: readonly ResolutionEvent[]): number | null {
   if (history[0]?.kind !== 'game_setup') return null;
-  const played = history.map((e) => e.affectedRelic).lastIndexOf('bowdoin_folio');
+  // Drawing the Folio, or handing it on, names it too. Only playing it reorders the deck.
+  const played = history.map((e) => e.kind === 'relic_played' && e.affectedRelic === 'bowdoin_folio').lastIndexOf(true);
   return played < 0 ? null : 2 * history.slice(0, played).filter((e) => e.kind === 'cards_drawn' && e.cardRevealed?.deck === 'player').length;
 }
 

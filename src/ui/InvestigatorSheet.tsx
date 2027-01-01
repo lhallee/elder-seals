@@ -3,6 +3,7 @@ import { memo, useEffect, useRef, useState, type CSSProperties, type ReactNode }
 import { ActionLanternSvg, InvestigatorPawnSvg, RelicArtworkSvg, SanityOrbSvg, TownEmblemSvg } from '../assets/svgArtwork';
 import { INVESTIGATORS, LOCATIONS, RELICS, TOWNS } from '../engine/catalog';
 import type { GameState, HandCard, InvestigatorId, InvestigatorState, RelicId, TownId } from '../engine/types';
+import { BotBadge } from './BotBadge';
 import { ClueCardView, RelicCardView } from './Cards';
 import { RELIC_SHORT, SEAL_STRIP_ORDER, TOWN_ABBR, TOWN_SHORT, calledName, clueGroups, limitNote, limitTone, relicsIn, sealModifiers, sealReadiness, type LimitTone, type SealReadiness } from './teamInventory';
 
@@ -47,6 +48,8 @@ export interface PartyRosterRailProps {
   readonly activeId: InvestigatorId;
   /** Who must decide next: the turn holder, unless a prompt falls to a teammate. */
   readonly actingId: InvestigatorId;
+  /** Investigators an AI plays. */
+  readonly bots: ReadonlySet<InvestigatorId>;
   readonly playableUids: ReadonlySet<string>;
   readonly onRelicClick: (actorId: InvestigatorId, cardUid: string) => void;
   /** Lays every hand face up, centred on one investigator when given. */
@@ -194,7 +197,7 @@ function HandChips({ inv, crowded, litTown, playableUids, onRelicClick, onRelicT
   );
 }
 
-export const PartyRosterRail = memo(function PartyRosterRail({ table, activeId, actingId, playableUids, onRelicClick, onOpenInventory, onHoverTown }: PartyRosterRailProps) {
+export const PartyRosterRail = memo(function PartyRosterRail({ table, activeId, actingId, bots, playableUids, onRelicClick, onOpenInventory, onHoverTown }: PartyRosterRailProps) {
   const { investigators, activeRelicEffects: effects } = table;
   const [tip, setTip] = useState<RailTip | null>(null);
   const actingCard = useRef<HTMLElement>(null);
@@ -246,7 +249,8 @@ export const PartyRosterRail = memo(function PartyRosterRail({ table, activeId, 
             >
               {/* The click rises to the card, which opens the same view. */}
               <button type="button" className="flex w-full items-center gap-2 text-left" title={`${def.name}, ${inv.displayName}, at ${loc.name}. Open their hand.`}>
-                <InvestigatorPawnSvg id={inv.id} isActive={active} isInsane={inv.isInsane} size={46} className={full ? 'short:h-[34px] short:w-[34px]' : undefined} />
+                {/* The crest sits on the portrait, which leaves a narrow rail its full width for the name. */}
+                <span className="relative flex-none"><InvestigatorPawnSvg id={inv.id} isActive={active} isInsane={inv.isInsane} size={46} className={full ? 'short:h-[34px] short:w-[34px]' : undefined} />{bots.has(inv.id) && <BotBadge data-bot-badge={inv.id} className="absolute -bottom-1 left-1/2 -translate-x-1/2 !h-[15px] !text-[10.5px]" />}</span>
                 <span className="min-w-0 flex-1">
                   <span className="flex items-center justify-between gap-1"><span className={`truncate font-display text-[13px] font-semibold leading-[17px] tracking-[-.01em] text-[#f8e9c4] ${full ? 'short:text-[12px] short:tracking-[-.02em]' : ''}`}>{def.name}</span>{full && <HandCount held={inv.hand.length} limit={limit} className="hidden short:inline" />}</span>
                   <span className={`flex items-center justify-between gap-1 ${full && !tag ? 'short:hidden' : ''}`}><span className="truncate text-[13.5px] italic leading-[17px]" style={{ color: tag ? '#ffe08a' : '#cdb98c' }}>{tag ?? inv.displayName}</span><span className="flex flex-none items-center gap-1"><MindPill insane={inv.isInsane} /><HandCount held={inv.hand.length} limit={limit} className={full ? 'short:hidden' : ''} /></span></span>

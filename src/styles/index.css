@@ -255,6 +255,83 @@ button:disabled { cursor: not-allowed; }
 .fx-stamp { animation-name: fx-stamp; }
 .fx-slash, .fx-shard, .fx-break, .fx-spread, .fx-rise, .fx-swell { animation-timing-function: cubic-bezier(.18, .7, .3, 1); }
 
+/* ------------------------------ The closing cinema ------------------------------ */
+/* Every part keeps its own time: `--d` is when it begins and `--l` how long it takes. A frozen preview sets `--at`,
+   which starts the whole reel that far along, and holds it there. */
+.cine { animation-duration: var(--l); animation-delay: calc(var(--d, 0ms) - var(--at, 0ms)); animation-fill-mode: both; animation-timing-function: cubic-bezier(.2, .7, .3, 1); }
+[data-cinema-frozen] .cine { animation-play-state: paused; }
+/* Neighbouring facets overlap by a hair, so none of the seams between them shows when the picture is drawn small. */
+[data-cinema] polygon { stroke-width: 1.7; }
+@keyframes cn-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes cn-out { from { opacity: 1; } to { opacity: 0; } }
+@keyframes cn-halo { 0% { opacity: 0; transform: scale(.3) rotate(-16deg); } 20% { opacity: var(--full, 1); } 100% { opacity: var(--full, 1); transform: scale(1.14) rotate(10deg); } }
+@keyframes cn-bolt { 0% { opacity: 0; transform: translateY(-50px) scaleY(.3); } 16%, 34% { opacity: 1; transform: none; } 46% { opacity: .25; } 58% { opacity: 1; } 100% { opacity: 0; } }
+@keyframes cn-well { 0% { transform: translateY(150px); } 60% { transform: translateY(-16px); } 100% { transform: none; } }
+@keyframes cn-land { 0% { opacity: 0; transform: translateY(190px); } 30% { opacity: 1; } 100% { opacity: 1; transform: none; } }
+@keyframes cn-rise { 0% { transform: translateY(700px) scale(.86, .8); } 68% { transform: translateY(-30px) scale(1.01, 1.05); } 100% { transform: none; } }
+@keyframes cn-unfurl { 0% { transform: scale(.24, .7); } 62% { transform: scale(1.07, 1.03); } 100% { transform: none; } }
+@keyframes cn-loom { to { transform: scale(1.08); } }
+@keyframes cn-sweep { 0% { opacity: 0; transform: rotate(-40deg) scaleX(.5); } 30% { opacity: 1; } 78%, 100% { opacity: 1; transform: none; } }
+@keyframes cn-snap { 0% { opacity: var(--full, 1); transform: none; } 100% { opacity: 0; transform: translate(var(--x), var(--y)) rotate(var(--turn)) scale(.55); } }
+/* Each grows out of the water at its own root, rears back, and comes down past where it will lie. */
+@keyframes cn-slam-left { 0% { opacity: 0; transform: rotate(40deg) scale(.3, .02); } 12% { opacity: 1; } 44% { transform: rotate(52deg) scale(.96, 1.16); } 54% { transform: rotate(46deg) scale(.98, 1.18); } 69% { transform: rotate(-5deg) scale(1.05, .9); } 84% { transform: rotate(2deg) scale(.99, 1.03); } 100% { transform: none; } }
+@keyframes cn-slam-right { 0% { opacity: 0; transform: rotate(-40deg) scale(.3, .02); } 12% { opacity: 1; } 44% { transform: rotate(-52deg) scale(.96, 1.16); } 54% { transform: rotate(-46deg) scale(.98, 1.18); } 69% { transform: rotate(5deg) scale(1.05, .9); } 84% { transform: rotate(-2deg) scale(.99, 1.03); } 100% { transform: none; } }
+@keyframes cn-sink { 40% { opacity: 1; } 100% { opacity: 0; transform: translateY(150px) scale(.9, .2); } }
+@keyframes cn-topple { 0% { opacity: 1; transform: none; } 12% { opacity: 1; transform: translateY(6px) scale(1.05, .86); } 70% { opacity: 1; } 100% { opacity: 0; transform: translate(var(--x), 110px) rotate(var(--turn)) scale(.8); } }
+@keyframes cn-fling { 0% { opacity: 0; transform: scale(.3); } 9% { opacity: 1; } 58% { opacity: 1; transform: translate(calc(var(--x) * .86), calc(var(--y) * .92)) rotate(calc(var(--turn) * .6)); } 100% { opacity: 0; transform: translate(var(--x), calc(var(--y) + 120px)) rotate(var(--turn)) scale(.6); } }
+@keyframes cn-crack { 0% { opacity: 0; transform: scale(.06); } 18% { opacity: 1; } 42%, 74% { opacity: 1; transform: none; } 100% { opacity: 0; transform: scale(1.05); } }
+@keyframes cn-jolt { 0%, 100% { transform: none; } 8% { transform: translate(-13px, 15px) rotate(-.5deg); } 17% { transform: translate(9px, -8px) rotate(.3deg); } 28% { transform: translate(14px, 14px) rotate(.5deg); } 38% { transform: translate(-8px, -6px); } 49% { transform: translate(-13px, 12px) rotate(-.4deg); } 62% { transform: translate(7px, -4px); } 80% { transform: translate(-3px, 3px); } }
+@keyframes cn-shatter { 0% { opacity: 1; transform: none; animation-timing-function: cubic-bezier(.1, .7, .3, 1); } 52% { opacity: 1; transform: translate(var(--x), var(--y)) rotate(calc(var(--turn) * .6)); animation-timing-function: cubic-bezier(.6, 0, .85, .4); } 86% { opacity: 1; } 100% { opacity: 0; transform: translate(var(--gx), var(--gy)) rotate(var(--turn)) scale(.1); } }
+@keyframes cn-gape { 0% { opacity: 0; transform: scale(.05); } 20% { opacity: 1; } 72% { opacity: 1; transform: scale(1.06); } 100% { opacity: 1; transform: none; } }
+@keyframes cn-swallow { from { transform: none; animation-timing-function: cubic-bezier(.6, 0, .9, .5); } to { transform: scale(2.7); } }
+@keyframes cn-swirl { from { transform: none; } to { transform: rotate(var(--turn)); } }
+@keyframes cn-bite { 0% { opacity: 0; transform: scale(1.3); } 30% { opacity: 1; } 70% { opacity: 1; transform: scale(.97); } 100% { opacity: 1; transform: none; } }
+@keyframes cn-flash { 0% { opacity: 0; transform: scale(.1) rotate(-20deg); } 45% { opacity: 1; transform: scale(1.3); } 100% { opacity: .85; transform: scale(3.4) rotate(14deg); } }
+/* It comes in near its own size, since the browser keeps a picture as large as the largest it will ever be. */
+@keyframes cn-title { 0% { opacity: 0; transform: translateY(-46px) scale(1.3) rotate(-4deg); } 44% { opacity: 1; transform: scale(.94) rotate(-1deg); } 68% { transform: scale(1.03); } 100% { opacity: 1; transform: none; } }
+@keyframes cn-ray { 0% { opacity: 0; transform: scale(.02, .4); } 20% { opacity: 1; } 70% { opacity: 1; transform: scale(1, 1.35); } 100% { opacity: 1; transform: none; } }
+@keyframes cn-bloom { 0% { opacity: 0; transform: scale(.1) rotate(-130deg); } 26% { opacity: 1; } 64% { opacity: 1; transform: scale(1.14) rotate(7deg); } 100% { opacity: 1; transform: none; } }
+@keyframes cn-wave { 0% { opacity: 0; transform: scale(.3); } 16% { opacity: 1; } 100% { opacity: 0; transform: scale(3.1) rotate(16deg); } }
+@keyframes cn-vanish { from { opacity: 1; } to { opacity: 0; } }
+/* The sea and the coast stand in front of these, so they go under whole and need no fading. */
+@keyframes cn-founder { 0% { opacity: 0; transform: none; } 8% { opacity: 1; } 46% { opacity: 1; transform: translate(var(--x), var(--y)) rotate(calc(var(--turn) * .5)); animation-timing-function: cubic-bezier(.5, 0, .9, .5); } 100% { opacity: 1; transform: translate(calc(var(--x) * 1.15), var(--gy)) rotate(var(--turn)) scale(.6); } }
+.cn-in { animation-name: cn-in; }
+.cn-out { animation-name: cn-out; }
+.cn-halo { animation-name: cn-halo; }
+.cn-bolt { animation-name: cn-bolt; }
+.cn-well { animation-name: cn-well; }
+.cn-land { animation-name: cn-land; }
+.cn-rise { animation-name: cn-rise; }
+.cn-unfurl { animation-name: cn-unfurl; }
+.cn-loom { animation-name: cn-loom; }
+.cn-sweep { animation-name: cn-sweep; }
+.cn-snap { animation-name: cn-snap; }
+.cn-slam-left { animation-name: cn-slam-left; }
+.cn-slam-right { animation-name: cn-slam-right; }
+.cn-sink { animation-name: cn-sink; }
+.cn-topple { animation-name: cn-topple; }
+.cn-fling { animation-name: cn-fling; }
+.cn-crack { animation-name: cn-crack; }
+.cn-jolt { animation-name: cn-jolt; }
+.cn-shatter { animation-name: cn-shatter; }
+.cn-gape { animation-name: cn-gape; }
+.cn-swallow { animation-name: cn-swallow; }
+.cn-swirl { animation-name: cn-swirl; }
+.cn-bite { animation-name: cn-bite; }
+.cn-flash { animation-name: cn-flash; }
+.cn-title { animation-name: cn-title; }
+.cn-ray { animation-name: cn-ray; }
+.cn-bloom { animation-name: cn-bloom; }
+.cn-wave { animation-name: cn-wave; }
+.cn-vanish { animation-name: cn-vanish; }
+.cn-founder { animation-name: cn-founder; }
+.cn-halo, .cn-loom, .cn-swirl { animation-timing-function: linear; }
+/* The costliest things to draw keep a layer each to the end, or they would be drawn again whenever a neighbour comes to rest. */
+.cn-title, .cn-land, .cn-well, .cn-in { will-change: transform, opacity; }
+/* These drop, and so they gather speed. */
+.cn-snap, .cn-topple, .cn-sink { animation-timing-function: cubic-bezier(.4, 0, .8, .6); }
+.cn-slam-left, .cn-slam-right { animation-timing-function: ease-in-out; }
+
 /* An action on its way to the host dims what sent it, but only once the wait is long enough to notice. */
 [aria-busy="true"].can-busy { opacity: .6; transition: opacity .14s ease .12s; }
 
@@ -270,6 +347,8 @@ button:disabled { cursor: not-allowed; }
 
 /* Board names keep their size on a short screen, where the whole chart shrinks. */
 @media (height < 800px) { .map-label { transform: scale(1.14); } }
+/* A cause pinned to the chart prints at one size however small the chart is drawn. */
+.map-cause { transform: scale(var(--cause, var(--label, 1))); }
 
 /* ------------------------------ Phones ------------------------------ */
 .thumb-row { display: flex; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; }
@@ -312,4 +391,5 @@ button:disabled { cursor: not-allowed; }
   *, *::before, *::after { animation-duration: .001s !important; animation-iteration-count: 1 !important; transition: none !important; }
   /* Callouts stay off here until the player turns them on, and then they are wanted whole. */
   .fx.fx { animation-duration: calc(var(--t) - var(--d, 0ms)) !important; }
+  .cine.cine { animation-duration: var(--l) !important; }
 }
