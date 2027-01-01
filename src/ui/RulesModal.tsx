@@ -1,7 +1,8 @@
 import { Search, X } from 'lucide-react';
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import { InvestigatorPawnSvg, OldOneArtworkSvg, RelicArtworkSvg, SanityDieSvg, TownEmblemSvg } from '../assets/svgArtwork';
 import { DIFFICULTIES, INVESTIGATORS, LOCATIONS, OLD_ONES, RELICS, SANITY_DIE_DEFINITIONS, TOWNS } from '../engine/catalog';
+import { useEscape } from './useEscape';
 
 export const RULE_TABS = ['Turn Flow', 'Actions & Sanity', 'Dread Rising & Awakening', 'Investigators', 'Great Old Ones', 'Relics', 'Hotkeys'] as const;
 export type RuleTab = (typeof RULE_TABS)[number];
@@ -60,14 +61,6 @@ const ENTRIES: readonly Entry[] = [
 ];
 
 export interface RulesModalProps { readonly initialTab?: RuleTab; readonly onClose: () => void }
-
-export function useEscape(onClose: () => void) {
-  useEffect(() => {
-    const onKey = (ev: KeyboardEvent) => { if (ev.key === 'Escape') onClose(); };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
-}
 
 export function RulesModal({ initialTab = 'Turn Flow', onClose }: RulesModalProps) {
   const [tab, setTab] = useState<RuleTab>(initialTab);

@@ -204,9 +204,69 @@ button:disabled { cursor: not-allowed; }
 .a-beckon { position: relative; }
 .a-beckon::after { content: ''; position: absolute; inset: -1px; border-radius: inherit; pointer-events: none; box-shadow: 0 0 20px 4px rgb(255 214 110 / .6); animation: glow-in 2.4s ease-in-out infinite; }
 .a-stage { animation: stage-in .26s ease-out both; }
+/* Shown only once a wait has gone on long enough to need explaining. */
+.a-late { animation: stage-in .3s ease-out .35s both; }
 .a-flash { animation: flash 2.8s ease-in-out infinite; }
 .a-ping { animation: ping 1s ease-out 3 both; }
 .a-ping-name { animation: ping-name 3s ease-out both; }
+
+/* ------------------------------ Callouts ------------------------------ */
+/* One clock for every part of a burst: `--t` is its length and `--d` how late a part comes in. A frozen preview sets
+   `--peak`, which starts every part that far along, and holds it there. */
+.fx { animation-duration: calc(var(--t) - var(--d, 0ms)); animation-delay: calc(var(--d, 0ms) - var(--peak, 0ms)); animation-fill-mode: both; animation-timing-function: linear; }
+[data-fun-frozen] .fx { animation-play-state: paused; }
+@keyframes fx-slash { 0% { opacity: 0; transform: translateX(-74px) scale(.04, .5); } 24% { opacity: 1; transform: translateX(0) scale(1.06, 1.12); } 52% { opacity: 1; transform: translateX(4px) scale(1.02, .9); } 82%, 100% { opacity: 0; transform: translateX(26px) scale(.96, .06); } }
+@keyframes fx-shard { 0% { opacity: 0; transform: translateX(8px) scale(.3); } 14% { opacity: 1; } 60% { opacity: 1; transform: translateX(calc(var(--r) * .86)) rotate(calc(var(--turn) * .6)); } 100% { opacity: 0; transform: translateX(var(--r)) rotate(var(--turn)) scale(.45); } }
+@keyframes fx-deflect { 0% { opacity: 0; transform: translateX(236px) rotate(80deg); } 12% { opacity: 1; } 30% { opacity: 1; transform: translateX(122px) rotate(90deg) scale(1.1); } 70% { opacity: 1; transform: translate(calc(var(--r) * .9), 42px) rotate(var(--turn)); } 100% { opacity: 0; transform: translate(var(--r), 74px) rotate(calc(var(--turn) * 1.4)) scale(.6); } }
+@keyframes fx-break { 0% { opacity: 0; transform: scale(.4); } 10%, 26% { opacity: 1; transform: none; } 62% { opacity: 1; transform: translate(calc(var(--x) * .8), calc(var(--y) * .8)) rotate(calc(var(--turn) * .6)); } 100% { opacity: 0; transform: translate(var(--x), calc(var(--y) + 14px)) rotate(var(--turn)) scale(.6); } }
+@keyframes fx-pop { 0% { opacity: 0; transform: scale(.2) rotate(-18deg); } 20% { opacity: 1; transform: scale(1.1); } 55% { opacity: .9; transform: scale(1) rotate(4deg); } 88%, 100% { opacity: 0; transform: scale(1.25) rotate(10deg); } }
+@keyframes fx-seal { 0% { opacity: 0; transform: scale(2.1) rotate(-50deg); } 22% { opacity: 1; transform: scale(.92); } 32%, 72% { opacity: 1; transform: scale(1); } 100% { opacity: 0; transform: scale(1.3); } }
+@keyframes fx-spread { 0% { opacity: 0; transform: scale(.25) rotate(-24deg); } 18% { opacity: 1; } 60% { opacity: .9; transform: scale(1); } 100% { opacity: 0; transform: scale(1.32) rotate(14deg); } }
+@keyframes fx-glint { 0%, 8% { opacity: 0; transform: scale(.1) rotate(-45deg); } 32% { opacity: 1; transform: scale(1.1); } 58% { opacity: .9; transform: scale(.85) rotate(20deg); } 100% { opacity: 0; transform: scale(.1) rotate(60deg); } }
+@keyframes fx-beam { 0% { opacity: 0; transform: rotate(-34deg) scaleX(.55); } 30% { opacity: 1; transform: none; } 78% { opacity: 1; transform: rotate(1deg); } 100% { opacity: 0; transform: rotate(9deg); } }
+@keyframes fx-chevron { 0% { opacity: 0; transform: translateX(-22px); } 26%, 66% { opacity: 1; transform: none; } 100% { opacity: 0; transform: translateX(26px); } }
+@keyframes fx-strike { 0% { opacity: 0; transform: translateY(-56px) scale(1.24); } 18%, 74% { opacity: 1; transform: none; } 100% { opacity: 0; transform: translateY(-16px); } }
+@keyframes fx-bolt { 0% { opacity: 0; transform: translateY(-52px) scaleY(.2); } 10%, 22% { opacity: 1; transform: none; } 28% { opacity: .35; } 34%, 60% { opacity: 1; } 86%, 100% { opacity: 0; } }
+@keyframes fx-guard { 0% { opacity: 0; transform: scale(.5) rotate(-10deg); } 20% { opacity: 1; transform: scale(1.06); } 30% { transform: scale(.97); } 40%, 78% { opacity: 1; transform: none; } 100% { opacity: 0; transform: scale(1.1); } }
+@keyframes fx-open { 0% { opacity: 0; transform: scale(.8, .03); } 12% { opacity: 1; transform: scale(1, .05); } 32% { transform: scale(1.03, 1.1); } 42%, 78% { opacity: 1; transform: none; } 100% { opacity: 0; transform: scale(1.16, .2); } }
+@keyframes fx-rise { 0% { opacity: 0; transform: translateY(150px) scale(.84); } 32% { opacity: 1; transform: none; } 76% { opacity: 1; transform: translateY(-6px) scale(1.03); } 100% { opacity: 0; transform: translateY(-10px) scale(1.14); } }
+@keyframes fx-swell { 0% { opacity: 0; transform: translateY(70px); } 24%, 78% { opacity: 1; transform: none; } 100% { opacity: 0; transform: translateY(30px); } }
+@keyframes fx-halo { 0% { opacity: 0; transform: scale(.3) rotate(-14deg); } 26% { opacity: 1; transform: none; } 76% { opacity: 1; transform: scale(1.05) rotate(5deg); } 100% { opacity: 0; transform: scale(1.3) rotate(9deg); } }
+@keyframes fx-veil { 0%, 100% { opacity: 0; } 22%, 76% { opacity: .5; } }
+@keyframes fx-stamp { 0% { opacity: 0; transform: scale(1.9) rotate(-9deg); } 13% { opacity: 1; transform: scale(.93) rotate(-2.6deg); } 20% { transform: scale(1.04) rotate(-1.6deg); } 27%, 80% { opacity: 1; transform: rotate(-1.8deg); } 100% { opacity: 0; transform: translateY(-16px) scale(.96) rotate(-1.8deg); } }
+.fx-slash { animation-name: fx-slash; }
+.fx-shard { animation-name: fx-shard; }
+.fx-deflect { animation-name: fx-deflect; }
+.fx-break { animation-name: fx-break; }
+.fx-pop { animation-name: fx-pop; }
+.fx-seal { animation-name: fx-seal; }
+.fx-spread { animation-name: fx-spread; }
+.fx-glint { animation-name: fx-glint; }
+.fx-beam { animation-name: fx-beam; }
+.fx-chevron { animation-name: fx-chevron; }
+.fx-strike { animation-name: fx-strike; }
+.fx-bolt { animation-name: fx-bolt; }
+.fx-guard { animation-name: fx-guard; }
+.fx-open { animation-name: fx-open; }
+.fx-rise { animation-name: fx-rise; }
+.fx-swell { animation-name: fx-swell; }
+.fx-halo { animation-name: fx-halo; }
+.fx-veil { animation-name: fx-veil; }
+.fx-stamp { animation-name: fx-stamp; }
+.fx-slash, .fx-shard, .fx-break, .fx-spread, .fx-rise, .fx-swell { animation-timing-function: cubic-bezier(.18, .7, .3, 1); }
+
+/* An action on its way to the host dims what sent it, but only once the wait is long enough to notice. */
+[aria-busy="true"].can-busy { opacity: .6; transition: opacity .14s ease .12s; }
+
+/* The veil behind the Threat Lens fades in once as one sheet. Under a finger it is simply there. */
+.lens-veil { transition: opacity .25s; }
+@media (pointer: coarse) { .lens-veil { transition: none; } }
+
+.brass-range { -webkit-appearance: none; appearance: none; width: 100%; height: 26px; background: transparent; cursor: pointer; }
+.brass-range::-webkit-slider-runnable-track { height: 6px; border-radius: 3px; background: linear-gradient(90deg, #d9b563 var(--fill, 50%), #14100a var(--fill, 50%)); box-shadow: 0 0 0 1px #785c26; }
+.brass-range::-moz-range-track { height: 6px; border-radius: 3px; background: linear-gradient(90deg, #d9b563 var(--fill, 50%), #14100a var(--fill, 50%)); box-shadow: 0 0 0 1px #785c26; }
+.brass-range::-webkit-slider-thumb { -webkit-appearance: none; width: 18px; height: 18px; margin-top: -6px; border-radius: 50%; border: 1px solid #3d2c0c; background: linear-gradient(180deg, #f6e0a0, #d0a850 50%, #9a7430); box-shadow: 0 1px 4px rgb(0 0 0 / .6); }
+.brass-range::-moz-range-thumb { width: 18px; height: 18px; border-radius: 50%; border: 1px solid #3d2c0c; background: linear-gradient(180deg, #f6e0a0, #d0a850 50%, #9a7430); box-shadow: 0 1px 4px rgb(0 0 0 / .6); }
 
 /* Board names keep their size on a short screen, where the whole chart shrinks. */
 @media (height < 800px) { .map-label { transform: scale(1.14); } }
@@ -250,4 +310,6 @@ button:disabled { cursor: not-allowed; }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .001s !important; animation-iteration-count: 1 !important; transition: none !important; }
+  /* Callouts stay off here until the player turns them on, and then they are wanted whole. */
+  .fx.fx { animation-duration: calc(var(--t) - var(--d, 0ms)) !important; }
 }

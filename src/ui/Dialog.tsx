@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import { RelicArtworkSvg, TOWN_SECONDARY, TownEmblemSvg } from '../assets/svgArtwork';
 import { RELICS, TOWNS } from '../engine/catalog';
 import type { HandCard } from '../engine/types';
-import { useEscape } from './RulesModal';
+import { useEscape } from './useEscape';
 
 export interface DialogProps {
   readonly title: string;

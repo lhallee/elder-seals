@@ -1,5 +1,5 @@
 import { Check, ExternalLink, LoaderCircle, TriangleAlert } from 'lucide-react';
-import { useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import type { LossReason } from '../engine/types';
 import type { TelemetryViewModel } from '../state/useGameController';
 import { buildGithubIssueSubmission, TELEMETRY_GITHUB_REPO, type GameTelemetryRecord } from '../telemetry';
@@ -51,7 +51,7 @@ export function useGithubSubmit(telemetry: TelemetryViewModel): GithubSubmitter 
   const [feedback, setFeedback] = useState<Readonly<Record<string, SubmitFeedback>>>({});
   const [last, setLast] = useState<{ readonly sent: string; readonly during: string } | null>(null);
 
-  const submit = async (record: GameTelemetryRecord | null) => {
+  const submit = useCallback(async (record: GameTelemetryRecord | null) => {
     const key = keyOf(record);
     const answer = (next: SubmitFeedback) => setFeedback((all) => ({ ...all, [key]: next }));
     answer({ kind: 'busy' });
@@ -68,13 +68,11 @@ export function useGithubSubmit(telemetry: TelemetryViewModel): GithubSubmitter 
       const copied = result.needsClipboardCopy && (await (copying ?? copyText(result.bodyText)));
       answer({ kind: 'opened', issueUrl: result.issueUrl, bodyText: result.bodyText, needsPaste: result.needsClipboardCopy, copied });
     }
-  };
+  }, [telemetry]);
+  const feedbackFor = useCallback((record: GameTelemetryRecord | null) => feedback[keyOf(record)], [feedback]);
+  const ownsSharedStatus = useCallback((record: GameTelemetryRecord | null) => last === null || last.sent === keyOf(record) || last.during !== keyOf(record), [last]);
 
-  return {
-    feedbackFor: (record) => feedback[keyOf(record)],
-    submit,
-    ownsSharedStatus: (record) => last === null || last.sent === keyOf(record) || last.during !== keyOf(record),
-  };
+  return useMemo(() => ({ feedbackFor, submit, ownsSharedStatus }), [feedbackFor, submit, ownsSharedStatus]);
 }
 
 export function IssueLink({ url, label = 'GitHub Issue', className = '' }: { url: string; label?: string; className?: string }) {

@@ -2,13 +2,13 @@
  * The phone's table. A slim bar and one fixed stage sit above the chart, and everything a hand
  * needs sits below it, in reach of one thumb. Turned on its side, the dock becomes a right-hand panel.
  */
-import { Bus, Eye, HandHelping, Hand, Lock, Menu, Undo2, Users, Wrench, X } from 'lucide-react';
-import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
+import { Bus, Eye, HandHelping, Hand, Lock, Menu, RefreshCw, Undo2, Users, Wrench, X } from 'lucide-react';
+import { memo, useEffect, useState, type CSSProperties, type ReactNode } from 'react';
 import { ActionLanternSvg, CultistTokenSvg, ElderCrestSvg, InvestigatorPawnSvg, RelicArtworkSvg, SanityOrbSvg, ShoggothTokenSvg, TownEmblemSvg } from '../assets/svgArtwork';
 import { LOCATIONS, TOWN_IDS, TOWNS } from '../engine/catalog';
 import type { ActionCategory, BlockedActionReason, GameState, HandCard, InvestigatorState, LegalAction, LocationId, RelicId, TurnPhase } from '../engine/types';
 import type { SpectatorPeer } from '../net';
-import { DOCK_BUTTONS, type DockButton, type PhaseCommand } from './ActionDock';
+import { DOCK_BUTTONS, TradeCount, type DockButton, type PhaseCommand } from './ActionDock';
 import { PhoneTheater, type EventTheaterProps } from './EventTheater';
 import type { StageGuard } from './GameStageBar';
 import { HandCount, sideRules } from './InvestigatorSheet';
@@ -41,6 +41,8 @@ export interface MobileTopBarProps {
   readonly spectatorCount: number;
   readonly onOpenOldOnes: () => void;
   readonly onOpenMenu: () => void;
+  /** Set while the line is poor: one tap fetches the board afresh. It stands where the crest did, and goes when the line mends. */
+  readonly onResync: (() => void) | null;
 }
 
 function MiniGauge({ icon, value, label, low }: { icon: ReactNode; value: number; label: string; low: boolean }) {
@@ -50,14 +52,15 @@ function MiniGauge({ icon, value, label, low }: { icon: ReactNode; value: number
 const DeckGlyph = () => <svg viewBox="0 0 22 28" width="14" height="18" aria-hidden><path d="M5 1H21V23H5z" fill="#785c26" stroke="#120c04" /><path d="M1 5H17V27H1z" fill="url(#es-parch)" stroke="#241b13" strokeWidth="1.3" /><path d="M9 10L13 16 9 22 5 16z" fill="none" stroke="#7a2c24" strokeWidth="1.5" /></svg>;
 const RateGlyph = () => <svg viewBox="-10 -10 20 20" width="18" height="18" aria-hidden><circle r="9" fill="#7a1a20" stroke="#e9a94c" strokeWidth="1.4" /><path d="M-6 0Q0-5.500 6 0 0 5.500-6 0z" fill="#ffe3b2" /><circle r="2.300" fill="#2a0712" /></svg>;
 
-export function MobileTopBar(p: MobileTopBarProps) {
+export const MobileTopBar = memo(function MobileTopBar(p: MobileTopBarProps) {
   const sealed = TOWN_IDS.filter((t) => p.gates[t].sealed).length;
   const button = 'brass-btn relative flex h-11 w-11 flex-none items-center justify-center';
   return (
     <header className="iron safe-top relative z-30 flex-none" data-phone-top>
       <div className={`flex items-center justify-between gap-1 pl-2 pr-1.5 ${p.landscape ? 'h-[42px]' : 'h-[50px]'}`}>
         <div className="flex min-w-0 items-center gap-1.5">
-          {p.spectatorCount > 0 ? <PhoneWatcherBadge spectators={p.spectators} landscape={p.landscape} /> : <ElderCrestSvg size={p.landscape ? 30 : 32} className="flex-none" />}
+          {p.onResync ? <button type="button" data-quick-resync onClick={p.onResync} aria-label="Resync with the table" className={`flex flex-none flex-col items-center justify-center gap-px rounded-[6px] text-[11.5px] font-bold leading-[12px] text-[#2b1804] active:brightness-125 ${p.landscape ? '!h-[38px] !min-h-0 w-[46px]' : 'h-11 w-[46px]'}`} style={{ background: 'linear-gradient(180deg,#ffcf78,#d9963a)', boxShadow: '0 0 0 1px #5a3a0c' }}><RefreshCw size={16} />Resync</button>
+            : p.spectatorCount > 0 ? <PhoneWatcherBadge spectators={p.spectators} landscape={p.landscape} /> : <ElderCrestSvg size={p.landscape ? 30 : 32} className="flex-none" />}
           <div className="leading-none">
             <div className="flex items-center gap-[3px]" role="img" aria-label={`${sealed} of 4 Gates sealed`}>
               {TOWN_IDS.map((t) => <span key={t} className="h-[10px] w-[10px] rounded-full" style={{ background: p.gates[t].sealed ? 'radial-gradient(circle at 35% 30%,#a5f5d2,#2c8c6e 60%,#0c3a2e)' : 'radial-gradient(circle,#d2527a,#4b2286 65%,#150a2b)', boxShadow: `0 0 0 1px ${p.gates[t].warded ? '#fff3c9' : '#b89347'}` }} />)}
@@ -82,7 +85,7 @@ export function MobileTopBar(p: MobileTopBarProps) {
       </div>
     </header>
   );
-}
+});
 
 /* ------------------------------------- Stage ------------------------------------- */
 
@@ -120,7 +123,7 @@ function Strip({ tone, art, title, text, landscape, children }: { tone: CSSPrope
 }
 
 /** One height in every phase, as on the desktop, so the chart beneath never moves. */
-export function MobileStage(p: MobileStageProps) {
+export const MobileStage = memo(function MobileStage(p: MobileStageProps) {
   const mode = p.theater ? 'theater' : p.guard ? 'guard' : p.prompt ? 'prompt' : 'guide';
   const idle = mode === 'guide';
   return (
@@ -147,7 +150,7 @@ export function MobileStage(p: MobileStageProps) {
       {mode === 'prompt' && p.prompt && <section role="region" aria-label={p.prompt.title}><Strip landscape={p.landscape} tone={{ background: 'linear-gradient(180deg,#40261a,#1a0f0a)', boxShadow: 'inset 0 -3px 0 #f0a44c' }} art={p.prompt.art} title={p.prompt.title} text={p.prompt.text} /></section>}
     </div>
   );
-}
+});
 
 /* ----------------------------------- Thumb dock ----------------------------------- */
 
@@ -182,6 +185,10 @@ export interface MobileDockProps {
   readonly onSheet: (sheet: PhoneSheet) => void;
   /** Set for a spectator, whose lens takes the place of every command. */
   readonly watch: WatchLens | null;
+  /** Cards that could change hands right now. */
+  readonly tradeCount: number;
+  /** An action is on its way to the host, so nothing here answers until it lands. */
+  readonly busy: boolean;
 }
 
 const pill = 'flex h-[46px] flex-none items-center gap-1.5 whitespace-nowrap px-3 text-[14.5px] font-semibold leading-[16px]';
@@ -242,7 +249,7 @@ function AimRow({ aim, landscape }: { aim: TargetingTrayProps; landscape: boolea
   );
 }
 
-function ActionKey({ button, legal, on, name, wide, onPress }: { button: DockButton; legal: readonly LegalAction[]; on: boolean; name: string; wide: boolean; onPress: () => void }) {
+function ActionKey({ button, legal, on, name, wide, trades, onPress }: { button: DockButton; legal: readonly LegalAction[]; on: boolean; name: string; wide: boolean; trades: number; onPress: () => void }) {
   const { category, Icon } = button;
   const locked = legal.length === 0;
   const cost = locked ? 0 : Math.min(...legal.map((a) => a.actionCost));
@@ -254,6 +261,7 @@ function ActionKey({ button, legal, on, name, wide, onPress }: { button: DockBut
     >
       {locked ? <Lock size={16} /> : <Icon size={20} />}{BRIEF_LABEL[category]}
       {cost > 1 && <span className="num absolute right-[3px] top-[3px] rounded-[2px] bg-black/55 px-1 text-[12px] leading-[14px] text-[#ffe08a]">{cost}</span>}
+      {category === 'trade_clue' && !locked && trades > 0 && <TradeCount count={trades} className="right-[3px] top-[3px]" />}
     </button>
   );
 }
@@ -281,8 +289,9 @@ function SheetTab({ name, label, on, onOpen, children }: { name: PhoneSheet; lab
   return <button type="button" data-sheet-tab={name} aria-label={label} aria-expanded={on} onClick={() => onOpen(name)} className={`brass-btn ${on ? 'is-on' : ''} flex h-[46px] min-w-0 flex-1 flex-col items-center justify-center gap-[3px] px-1 text-[13.5px] font-semibold leading-[14px]`}>{children}</button>;
 }
 
-export function MobileDock(p: MobileDockProps) {
-  const { landscape, legal, investigator: inv } = p;
+export const MobileDock = memo(function MobileDock(p: MobileDockProps) {
+  const { landscape, legal, investigator: inv, busy } = p;
+  const choose = (category: ActionCategory) => { if (!busy) p.onSelectMode(category); };
   const [asked, setAsked] = useState<ActionCategory | null>(null);
   useEffect(() => setAsked(null), [legal, p.activeMode, p.sheet]);
   const [close] = useState(() => () => setAsked(null));
@@ -299,11 +308,11 @@ export function MobileDock(p: MobileDockProps) {
     ? { title: blocked?.title ?? `${nameOf(button)} is not available`, text: blocked?.explanation ?? (asked === 'role_ability' ? `Nothing to trigger here. This role works on its own: ${p.roleNote}` : 'It has no legal target right now.'), source: blocked?.ruleSource }
     : null;
 
-  const key = (b: DockButton) => <ActionKey key={b.category} button={b} legal={offers(b)} on={p.activeMode !== null && b.covers.includes(p.activeMode)} name={nameOf(b)} wide={landscape} onPress={() => { if (offers(b).length > 0) p.onSelectMode(b.category); else setAsked((a) => (a === b.category ? null : b.category)); }} />;
+  const key = (b: DockButton) => <ActionKey key={b.category} button={b} legal={offers(b)} on={p.activeMode !== null && b.covers.includes(p.activeMode)} name={nameOf(b)} wide={landscape} trades={p.tradeCount} onPress={() => { if (offers(b).length > 0) choose(b.category); else setAsked((a) => (a === b.category ? null : b.category)); }} />;
   const keys = DOCK_BUTTONS.slice(0, -1);
   const end = DOCK_BUTTONS.at(-1)!;
   const calm = `flex min-w-0 flex-1 ${landscape ? 'flex-col items-stretch justify-center gap-2 text-center' : 'items-center gap-2'}`;
-  const trade = canTradeRelic && <button type="button" onClick={() => p.onSelectMode('trade_clue')} className={`brass-btn ${pill} justify-center`}><HandHelping size={17} />Trade Relic</button>;
+  const trade = canTradeRelic && <button type="button" onClick={() => choose('trade_clue')} className={`brass-btn ${pill} justify-center`}><HandHelping size={17} />Trade Relic</button>;
 
   const row = p.watch && !p.onReopenPrompt ? <WatchPills lens={p.watch} landscape={landscape} /> : p.playing ? (
     <div className={calm} data-playing>
@@ -313,12 +322,12 @@ export function MobileDock(p: MobileDockProps) {
   ) : p.choices.length > 0 ? (
     <div className={landscape ? 'scroll-brass flex min-h-0 flex-1 flex-col justify-center gap-2 overflow-y-auto' : 'flex min-w-0 flex-1 gap-1.5'} data-prompt-choices>
       {p.choices.map((c) => (
-        <button key={c.key} type="button" disabled={c.run === null} onClick={() => c.run?.()} className="gilt-btn flex h-[50px] min-w-0 flex-1 items-center justify-center gap-1.5 px-2 text-[14.5px] font-semibold leading-[16px] lying:flex-none">{c.icon && <span className="flex-none">{c.icon}</span>}<span className="min-w-0"><span className="line-clamp-2">{c.label}</span>{c.note && <span className="block truncate text-[12.5px] font-medium leading-[14px] text-[#4a2a10]">{c.note}</span>}</span></button>
+        <button key={c.key} type="button" disabled={c.run === null} onClick={() => { if (!busy) c.run?.(); }} className="gilt-btn flex h-[50px] min-w-0 flex-1 items-center justify-center gap-1.5 px-2 text-[14.5px] font-semibold leading-[16px] lying:flex-none">{c.icon && <span className="flex-none">{c.icon}</span>}<span className="min-w-0"><span className="line-clamp-2">{c.label}</span>{c.note && <span className="block truncate text-[12.5px] font-medium leading-[14px] text-[#4a2a10]">{c.note}</span>}</span></button>
       ))}
     </div>
   ) : p.aim ? <AimRow aim={p.aim} landscape={landscape} /> : p.phaseCommand && !p.waiting ? (
     <div className={calm}>
-      <button type="button" data-phase-command aria-label={p.phaseCommand.label} onClick={p.phaseCommand.onRun} className="gilt-btn a-beckon h-[50px] min-w-0 flex-1 px-3 font-display text-[17px] font-bold lying:flex-none">{p.phaseCommand.brief}</button>
+      <button type="button" data-phase-command aria-label={p.phaseCommand.label} onClick={() => { if (!busy) p.phaseCommand!.onRun(); }} className="gilt-btn a-beckon h-[50px] min-w-0 flex-1 px-3 font-display text-[17px] font-bold lying:flex-none">{p.phaseCommand.brief}</button>
       {trade}
     </div>
   ) : p.waiting ? (
@@ -337,7 +346,7 @@ export function MobileDock(p: MobileDockProps) {
   return (
     <section data-phone-dock aria-label={p.watch ? 'Spectating' : `${rules.maxActions} actions a turn`} className={`iron safe-right relative z-30 flex-none ${landscape ? 'safe-top safe-bottom h-full' : 'safe-bottom safe-left'}`} style={landscape ? { borderLeft: '3px solid #8d6d30' } : { borderTop: '3px solid #8d6d30' }}>
       <div className={landscape ? 'flex h-full w-[284px] flex-col gap-2 p-2' : ''}>
-        <div role="toolbar" aria-label={p.watch ? 'Spectator lens' : 'Actions'} className={landscape ? 'flex min-h-0 flex-1 flex-col' : 'flex h-[60px] items-center gap-1.5 px-2 pt-1'}>{row}</div>
+        <div role="toolbar" aria-label={p.watch ? 'Spectator lens' : 'Actions'} aria-busy={busy || undefined} className={`can-busy ${landscape ? 'flex min-h-0 flex-1 flex-col' : 'flex h-[60px] items-center gap-1.5 px-2 pt-1'}`}>{row}</div>
         <div className={landscape ? 'flex flex-none flex-col gap-2' : 'flex h-[56px] items-center gap-2 px-2 pb-1'}>
           <div className="flex flex-none items-center gap-1.5" data-crew={inv.id}>
             <InvestigatorPawnSvg id={inv.id} isActive isInsane={inv.isInsane} size={40} className="flex-none" />
@@ -360,4 +369,4 @@ export function MobileDock(p: MobileDockProps) {
       {why && <WhyLocked why={why} landscape={landscape} onClose={close} />}
     </section>
   );
-}
+});

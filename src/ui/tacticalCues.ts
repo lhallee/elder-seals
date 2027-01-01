@@ -40,7 +40,7 @@ const hasIcon = (id: LocationId): boolean => SUMMONING_CARDS[id].hasShoggothMove
 const inMapOrder = (ids: ReadonlySet<LocationId>): readonly LocationId[] => LOCATION_IDS.filter((id) => ids.has(id));
 
 /** The Summoning step draws from the top. Dread Rising, Hastur and Shub-Niggurath draw from the bottom. */
-const isTopDraw = (e: ResolutionEvent): boolean => e.affectedOldOne === undefined && e.after.turnPhase === 'summon';
+const isTopDraw = (e: ResolutionEvent): boolean => e.affectedOldOne === undefined && e.after?.turnPhase === 'summon';
 
 /**
  * Replays the public draws and reshuffles to find which cards can sit where.
@@ -71,7 +71,10 @@ export function readSummoningLedger(history: readonly ResolutionEvent[], publicD
     if (e.kind === 'game_setup') {
       // Setup puts a token on each of its 7 cards, so the opening board names them.
       traced = true;
-      for (const id of LOCATION_IDS) if (e.after.locations[id].cultists + e.after.locations[id].shoggoths > 0) draw(id);
+      for (const id of LOCATION_IDS) {
+        const opened = e.after?.locations?.[id];
+        if (opened && opened.cultists + opened.shoggoths > 0) draw(id);
+      }
     } else if (e.kind === 'turn_started') {
       thisStep.clear();
     } else if (e.kind === 'summoning_card_revealed' && e.cardRevealed?.locationId) {

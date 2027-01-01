@@ -1,17 +1,21 @@
 import { Check, Copy, Dices, DoorOpen, Eye, FileUp, History, KeyRound, LibraryBig, LockKeyhole, LogOut, RotateCw, Share2, Shuffle, Undo2, Users, Wifi, WifiOff } from 'lucide-react';
-import { useEffect, useState, type ReactNode } from 'react';
+import { Suspense, lazy, useEffect, useState, type ReactNode } from 'react';
 import { ElderCrestSvg, InvestigatorPawnSvg } from '../assets/svgArtwork';
 import { DIFFICULTIES, INVESTIGATOR_IDS, INVESTIGATORS } from '../engine/catalog';
 import type { InvestigatorId, PlayerCount } from '../engine/types';
 import type { LobbyPlayer, LocalSeatDraft } from '../net';
 import type { GameControllerViewModel } from '../state/useGameController';
-import { ArchiveModal } from './ArchiveModal';
 import { Filigree } from './Cards';
-import { KeeperModal } from './KeeperModal';
 import { usePhoneLayout } from './mobileViewport';
 import { CONNECTION, ErrorToast, KeeperLamp, useInvite, watchUrlOf } from './SessionMenu';
 import { RoleToggle, SpectatorRoster, WATCH_NOTE } from './Spectators';
 import { useGithubSubmit } from './telemetryUi';
+import { whenIdle } from './whenIdle';
+
+const loadArchive = () => import('./ArchiveModal');
+const loadKeeper = () => import('./KeeperModal');
+const ArchiveModal = lazy(() => loadArchive().then((m) => ({ default: m.ArchiveModal })));
+const KeeperModal = lazy(() => loadKeeper().then((m) => ({ default: m.KeeperModal })));
 
 type LobbyMode = 'online' | 'local' | 'solo';
 
@@ -200,6 +204,7 @@ export function RoomLobby({ controller: c, initialArchive = false, initialKeeper
   const mode: LobbyMode = online || wantsOnline ? 'online' : c.mode === 'local' ? 'local' : 'solo';
   const [archive, setArchive] = useState(initialArchive);
   const [keeper, setKeeper] = useState(initialKeeper);
+  useEffect(() => whenIdle(() => { void loadArchive(); void loadKeeper(); }), []);
   const github = useGithubSubmit(c.telemetry);
   const [seat, setSeat] = useState(0);
   const [notice, setNotice] = useState<string | null>(null);
@@ -278,8 +283,8 @@ export function RoomLobby({ controller: c, initialArchive = false, initialKeeper
   const extras = (
     <>
       {c.lastError && c.lastError !== c.roomStatus.errorMessage && <ErrorToast message={c.lastError} onDismiss={c.clearError} bottom={isPhone ? 96 : 28} />}
-      {archive && <ArchiveModal telemetry={c.telemetry} github={github} onClose={() => setArchive(false)} />}
-      {keeper && <KeeperModal controller={c} onClose={() => setKeeper(false)} />}
+      <Suspense fallback={null}>{archive && <ArchiveModal telemetry={c.telemetry} github={github} onClose={() => setArchive(false)} />}</Suspense>
+      <Suspense fallback={null}>{keeper && <KeeperModal controller={c} onClose={() => setKeeper(false)} />}</Suspense>
     </>
   );
 

@@ -68,6 +68,8 @@ export interface FixtureAudience {
   readonly away?: string | null;
   /** The same, with the seat played for by oneself, or by the host while one only looks on. */
   readonly proxy?: string | null;
+  /** A line gone slow, or one dropped and being sought again. */
+  readonly line?: 'slow' | 'reconnecting' | null;
 }
 
 /** Seats a fixture's party in a sample room. The room's own rules then answer every change of seat, as they would online. */
@@ -126,7 +128,10 @@ export class FixtureTransport implements GameTransport {
   }
 
   getConnectionInfo(): RoomConnectionInfo {
-    if (this.audience.self && this.room) return sampleConnection(this.mode, this.audience.self.playerId, this.room.getParticipantRole(this.audience.self.playerId) ?? 'spectator');
+    if (this.audience.self && this.room) {
+      const sound = sampleConnection(this.mode, this.audience.self.playerId, this.room.getParticipantRole(this.audience.self.playerId) ?? 'spectator');
+      return this.audience.line === 'slow' ? { ...sound, latencyMs: 620 } : this.audience.line === 'reconnecting' ? { ...sound, status: 'reconnecting', latencyMs: null, reconnectAttempt: 1 } : sound;
+    }
     return { mode: 'solo', status: 'connected', roomCode: null, inviteUrl: null, localPlayerId: 'fixture', isHost: true, latencyMs: 0, reconnectAttempt: 0, lastSyncedAt: null, errorMessage: null };
   }
 

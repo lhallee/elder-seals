@@ -18,7 +18,7 @@ const ME_ZOOM = 1.8;
 /** Half of the 44px every thumb target must span. */
 const REACH = 22;
 /** Names and targets keep their size until the zoom has drifted this far, and are set exactly once it rests. */
-const RESTYLE = 0.04;
+const RESTYLE = 0.25;
 
 export interface ChartGestureOptions {
   readonly enabled: boolean;
@@ -120,7 +120,8 @@ export function useChartGestures(options: ChartGestureOptions): ChartGestures {
       if (stage.current) stage.current.style.willChange = '';
     };
 
-    const paint = (next: ChartView) => {
+    /** `gliding` holds every name at its size until the glide is over, when `rest` sets them all once. */
+    const paint = (next: ChartView, gliding = false) => {
       const el = stage.current;
       if (!live.current.frame || !el) return;
       const { s, x, y } = next;
@@ -129,7 +130,7 @@ export function useChartGestures(options: ChartGestureOptions): ChartGestures {
         // view would all be painted at the old, larger scale. A pan never comes here, so it never redraws.
         const growing = styled !== 0 && s > view.current.s;
         if (growing !== lifted) { lifted = growing; el.style.willChange = growing ? 'transform' : ''; }
-        if (Math.abs(s - styled) > RESTYLE) restyle(s);
+        if (styled === 0 || (!gliding && Math.abs(s - styled) > RESTYLE)) restyle(s);
         clearTimeout(settle);
         settle = setTimeout(rest, 180);
       }
@@ -148,7 +149,7 @@ export function useChartGestures(options: ChartGestureOptions): ChartGestures {
       const step = (now: number) => {
         const t = Math.min(1, Math.max(0, (now - began) / 340));
         const e = 1 - (1 - t) ** 3;
-        paint({ s: from.s + (to.s - from.s) * e, x: from.x + (to.x - from.x) * e, y: from.y + (to.y - from.y) * e });
+        paint({ s: from.s + (to.s - from.s) * e, x: from.x + (to.x - from.x) * e, y: from.y + (to.y - from.y) * e }, true);
         if (t < 1) motion = requestAnimationFrame(step);
       };
       motion = requestAnimationFrame(step);

@@ -1,4 +1,4 @@
-import { BookOpen, ChevronDown, ScrollText, Volume2, VolumeX, Wifi } from 'lucide-react';
+import { BookOpen, ChevronDown, RefreshCw, ScrollText, Volume2, VolumeX, Wifi } from 'lucide-react';
 import { memo, type ReactNode } from 'react';
 import { CultistTokenSvg, ElderCrestSvg, ShoggothTokenSvg } from '../assets/svgArtwork';
 import { SUMMONING_RATE_TRACK, TOTAL_CULTIST_SUPPLY, TOTAL_SHOGGOTH_SUPPLY } from '../engine/catalog';
@@ -38,6 +38,8 @@ export interface TopAltarBarProps {
   /** Shown only while someone is watching. */
   readonly spectators: readonly SpectatorPeer[];
   readonly spectatorCount: number;
+  /** Set while the line is poor: one press fetches the board afresh. */
+  readonly onResync: (() => void) | null;
 }
 
 function Gauge({ icon, value, max, label, low, heading, detail }: { icon: ReactNode; value: number; max?: number; label: ReactNode; low: boolean; heading: string; detail: readonly string[] }) {
@@ -154,7 +156,10 @@ export const TopAltarBar = memo(function TopAltarBar(p: TopAltarBarProps) {
           <button type="button" className={`${icon} ${p.isChronicleOpen ? 'is-on' : ''}`} onClick={p.onToggleChronicle} aria-label="Chronicle" title="Chronicle"><ScrollText size={17} /></button>
           <button type="button" className={icon} onClick={p.onOpenRules} aria-label="Rules manual" title="Rules manual (? for hotkeys)"><BookOpen size={17} /></button>
         </div>
-        <button type="button" data-session onClick={p.onToggleSession} aria-expanded={p.isSessionOpen} title="Session, saves, and recovery" className="num mt-1 flex h-[20px] w-full items-center justify-center gap-1 whitespace-nowrap rounded-[2px] px-1 text-[11.5px] leading-none hover:bg-white/10" style={{ color: p.roomInk, boxShadow: 'inset 0 0 0 1px rgb(184 147 71 / .55)' }}><Wifi size={12} />{p.roomLabel}<ChevronDown size={11} /></button>
+        <div className="mt-1 flex gap-1">
+        {p.onResync && <button type="button" data-quick-resync onClick={p.onResync} title="Fetch the latest board from the table" aria-label="Resync with the table" className="flex h-[20px] flex-none items-center gap-1 whitespace-nowrap rounded-[2px] px-1.5 text-[12px] font-bold leading-none text-[#2b1804] hover:brightness-110" style={{ background: 'linear-gradient(180deg,#ffcf78,#d9963a)', boxShadow: '0 0 0 1px #5a3a0c' }}><RefreshCw size={11} />Resync</button>}
+        <button type="button" data-session onClick={p.onToggleSession} aria-expanded={p.isSessionOpen} title="Session, saves, and recovery" className="num flex h-[20px] min-w-0 flex-1 items-center justify-center gap-1 whitespace-nowrap rounded-[2px] px-1 text-[11.5px] leading-none hover:bg-white/10" style={{ color: p.roomInk, boxShadow: 'inset 0 0 0 1px rgb(184 147 71 / .55)' }}>{/* The pill beside it already says the line is poor, so on a narrow screen the badge gives up its icons for it. */}<Wifi size={12} className={p.onResync ? 'narrow:hidden' : undefined} />{p.roomLabel}<ChevronDown size={11} className={p.onResync ? 'narrow:hidden' : undefined} /></button>
+        </div>
         </div>
       </div>
     </header>

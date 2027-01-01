@@ -11,7 +11,7 @@ import type { InvestigatorId } from '../engine/types';
 import { isSeatOpenForClaim, type LobbyPlayer, type LobbyState, type SpectatorPeer } from '../net';
 import type { GameControllerViewModel } from '../state/useGameController';
 import { Filigree } from './Cards';
-import { useEscape } from './RulesModal';
+import { useEscape } from './useEscape';
 import { KeeperLamp, SeatStatus, isOnline } from './SessionMenu';
 
 const REFUSAL: Readonly<Record<NonNullable<GmUnlockResult['reason']>, string>> = {

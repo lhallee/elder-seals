@@ -1,5 +1,5 @@
 import { Bus, DoorOpen, Footprints, HandHelping, Hourglass, Lock, Sparkles, Stamp, Swords, Waypoints } from 'lucide-react';
-import { useEffect, type ComponentType } from 'react';
+import { useCallback, useEffect, type ComponentType } from 'react';
 import type { ActionCategory, BlockedActionReason, LegalAction } from '../engine/types';
 
 export interface PhaseCommand { readonly label: string; /** Fits across a phone. */ readonly brief: string; readonly note: string; readonly onRun: () => void }
@@ -22,6 +22,10 @@ export interface ActionDockProps {
   readonly suspended?: boolean;
   /** Keeps one locked explanation open for inspection captures. */
   readonly pinnedTooltipCategory?: ActionCategory | null;
+  /** Cards that could change hands right now. */
+  readonly tradeCount?: number;
+  /** An action is on its way to the host, so nothing here answers until it lands. */
+  readonly busy?: boolean;
 }
 
 export interface DockButton {
@@ -45,7 +49,13 @@ export const DOCK_BUTTONS: readonly DockButton[] = [
   { category: 'end_actions', covers: ['end_actions'], label: 'End Actions', hotkey: 'E', Icon: Hourglass },
 ];
 
-export function ActionDock({ legalActions, blockedReasons, activeMode, onSelectMode, roleAbilityLabel, roleNote, phaseCommand, waiting, onReopenPrompt, suspended = false, pinnedTooltipCategory }: ActionDockProps) {
+/** How many trades stand open, struck in gilt on the corner of a key so that it takes no room from the label. */
+export function TradeCount({ count, className }: { count: number; className: string }) {
+  return <span data-trade-count={count} title={`${count} card${count === 1 ? '' : 's'} can change hands here`} className={`num pointer-events-none absolute flex h-[16px] min-w-[16px] items-center justify-center rounded-full px-1 text-[11.5px] font-semibold leading-none text-[#221706] ${className}`} style={{ background: 'linear-gradient(180deg,#f6e0a0,#d0a850 55%,#9a7430)', boxShadow: '0 0 0 1px #3d2c0c, 0 1px 3px rgb(0 0 0 / .6)' }}>{count}</span>;
+}
+
+export function ActionDock({ legalActions, blockedReasons, activeMode, onSelectMode: select, roleAbilityLabel, roleNote, phaseCommand, waiting, onReopenPrompt, suspended = false, pinnedTooltipCategory, tradeCount = 0, busy = false }: ActionDockProps) {
+  const onSelectMode = useCallback((category: ActionCategory) => { if (!busy) select(category); }, [busy, select]);
   const commanding = !waiting && !phaseCommand;
   const canTradeRelic = legalActions.some((a) => a.category === 'trade_relic');
   useEffect(() => {
@@ -60,10 +70,10 @@ export function ActionDock({ legalActions, blockedReasons, activeMode, onSelectM
   }, [legalActions, onSelectMode, suspended, commanding]);
   if (!commanding) {
     return (
-      <div className="flex h-[42px] w-full flex-none items-center justify-center gap-4" role="toolbar" aria-label="Actions">
+      <div className="can-busy flex h-[42px] w-full flex-none items-center justify-center gap-4" role="toolbar" aria-label="Actions" aria-busy={busy || undefined}>
         {phaseCommand && !waiting ? (
           <>
-            <button type="button" data-phase-command onClick={phaseCommand.onRun} className="gilt-btn a-beckon h-[42px] flex-none whitespace-nowrap px-9 narrow:px-6 font-display text-[17px] font-bold tracking-[.01em]">{phaseCommand.label}</button>
+            <button type="button" data-phase-command onClick={() => { if (!busy) phaseCommand.onRun(); }} className="gilt-btn a-beckon h-[42px] flex-none whitespace-nowrap px-9 narrow:px-6 font-display text-[17px] font-bold tracking-[.01em]">{phaseCommand.label}</button>
             <span className="min-w-0 text-[15px] italic leading-[17px] text-[#dcc899]">{phaseCommand.note}</span>
           </>
         ) : <span className="font-display text-[16px] font-semibold text-[#f3dda0]" role="status">{waiting}</span>}
@@ -73,7 +83,7 @@ export function ActionDock({ legalActions, blockedReasons, activeMode, onSelectM
     );
   }
   return (
-    <div className="flex h-[42px] w-full flex-none items-center gap-1.5 narrow:gap-1" role="toolbar" aria-label="Actions">
+    <div className="can-busy flex h-[42px] w-full flex-none items-center gap-1.5 narrow:gap-1" role="toolbar" aria-label="Actions" aria-busy={busy || undefined}>
       {DOCK_BUTTONS.map(({ category, covers, label, hotkey, Icon }, i) => {
         const legal = legalActions.filter((a) => covers.includes(a.category));
         const blocked = legal.length ? undefined : blockedReasons.find((b) => covers.includes(b.category));
@@ -98,6 +108,7 @@ export function ActionDock({ legalActions, blockedReasons, activeMode, onSelectM
               {locked ? <Lock size={14} /> : <Icon size={16} />}
               <span>{name}</span>
               {cost !== null && (cost > 1 || category === 'defeat_cultist' || category === 'defeat_shoggoth') && <span className="num rounded-[2px] bg-black/40 px-1 text-[11px] text-[#ffe08a]" title={`Costs ${cost} action${cost === 1 ? '' : 's'}`}>{cost}</span>}
+              {category === 'trade_clue' && !locked && tradeCount > 0 && <TradeCount count={tradeCount} className="-right-[3px] -top-[6px]" />}
             </button>
             {locked && (
               <div id={`why-${category}`} role="tooltip" className={`popover parchment bottom-[48px] w-[300px] rounded-[3px] p-3 text-left ${edge} ${pinned ? 'is-pinned' : ''}`} style={{ border: '2px solid #b08a3f', boxShadow: '0 10px 30px rgb(0 0 0 / .75), 0 0 0 1px #241b13' }}>

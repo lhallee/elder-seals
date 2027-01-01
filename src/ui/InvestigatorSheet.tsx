@@ -291,7 +291,7 @@ export interface InvestigatorSheetProps {
   readonly watching?: boolean;
 }
 
-export function InvestigatorSheet({ investigator: inv, actionsRemaining, selectedCardUids, playableUids, onCardClick, dock, tray, watching = false }: InvestigatorSheetProps) {
+export const InvestigatorSheet = memo(function InvestigatorSheet({ investigator: inv, actionsRemaining, selectedCardUids, playableUids, onCardClick, dock, tray, watching = false }: InvestigatorSheetProps) {
   const [preview, setPreview] = useState(false);
   const def = INVESTIGATORS[inv.id];
   const rules = sideRules(inv);
@@ -339,4 +339,4 @@ export function InvestigatorSheet({ investigator: inv, actionsRemaining, selecte
       </div>
     </section>
   );
-}
+});

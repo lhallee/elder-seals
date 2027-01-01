@@ -1,5 +1,5 @@
 import { Crosshair, Megaphone, Minus, Plus, X } from 'lucide-react';
-import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react';
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type FocusEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
 import {
   BusStopBadgeSvg, CultistTokenSvg, GateSigilSvg, InvestigatorPawnSvg, LOCATION_GLYPH, MaineNauticalBackdropSvg,
   SanctuaryBadgeSvg, ShoggothMoveIconSvg, ShoggothTokenSvg, StartStationBadgeSvg, TOWN_SECONDARY, TownEmblemSvg, type GateSigilStatus,
@@ -8,6 +8,7 @@ import { BOARD_EDGES, BOARD_TOPOLOGY, INVESTIGATORS, LOCATION_IDS, LOCATIONS, TO
 import { computeShortestDistance } from '../engine/board';
 import type { BoardEdge, GateState, InvestigatorId, InvestigatorState, LocationId, LocationState, TownId } from '../engine/types';
 import type { BoardPing } from '../net';
+import { CalloutChart, type CalloutFeed } from './FunCallouts';
 import { LABEL_HEIGHT, NODE_LAYOUT, TOWN_TITLE_OFFSET, edgePath, findEdge, labelWidth, nodeRadius, routePath } from './boardLayout';
 import { chartFrame } from './mobileViewport';
 import { entryRisk, shoggothRoute, walkActions, type RouteStep, type ShoggothRoute, type ThreatLens } from './tacticalCues';
@@ -66,6 +67,8 @@ export interface BoardMapProps {
   readonly coveredLeft?: number;
   /** Set on a phone, where the chart pans and zooms. */
   readonly touch?: TouchBoard | null;
+  /** What may earn a slash on the chart. */
+  readonly callouts?: CalloutFeed | null;
 }
 
 /** The chart cropped to its content, so the board fills as much of its fixed slot as it can. */
@@ -142,7 +145,7 @@ const StaticEdges = memo(function StaticEdges() {
   return <g pointerEvents="none">{BOARD_EDGES.map((edge, i) => <EdgeInk key={`${edge.from}-${edge.to}`} edge={edge} index={i} />)}</g>;
 });
 
-const Medallion = memo(function Medallion({ id, gate }: { id: LocationId; gate: GateState | undefined }) {
+const Medallion = memo(function Medallion({ id, status }: { id: LocationId; status: GateSigilStatus | null }) {
   const loc = LOCATIONS[id];
   const town = TOWNS[loc.town];
   const r = nodeRadius(id);
@@ -150,8 +153,8 @@ const Medallion = memo(function Medallion({ id, gate }: { id: LocationId; gate: 
   return (
     <g>
       <circle cx={x + 1.500} cy={y + 3} r={r + 1.500} fill="#120b05" opacity=".5" />
-      {gate ? (
-        <GateSigilSvg status={gateStatus(gate)} cx={x} cy={y} size={r * 2.100} />
+      {status ? (
+        <GateSigilSvg status={status} cx={x} cy={y} size={r * 2.100} />
       ) : (
         <g transform={`translate(${x} ${y})`}>
           <circle r={r} fill="url(#es-brass)" stroke="#1b1206" strokeWidth="1.200" /><circle r={r - 2.600} fill={town.accentHex} stroke="#1b1206" strokeWidth=".9" />
@@ -167,14 +170,14 @@ const Medallion = memo(function Medallion({ id, gate }: { id: LocationId; gate: 
   );
 });
 
-const LabelPill = memo(function LabelPill({ id, hot, keep = false }: { id: LocationId; hot: boolean; keep?: boolean }) {
+const LabelPill = memo(function LabelPill({ id, hot, keep = false, echo = false }: { id: LocationId; hot: boolean; keep?: boolean; /** Drawn a second time over the first, so it goes unnamed. */ echo?: boolean }) {
   const loc = LOCATIONS[id];
   const [dx, dy] = NODE_LAYOUT[id].label;
   const w = labelWidth(loc.name);
   const [x, y] = [loc.coords.x + dx, loc.coords.y + dy];
   const h = LABEL_HEIGHT;
   return (
-    <g transform={`translate(${x} ${y})`} data-label={id} data-keep={keep || undefined}><g className="map-label">
+    <g transform={`translate(${x} ${y})`} {...(echo ? {} : { 'data-label': id, 'data-keep': keep || undefined })}><g className="map-label">
       <path d={`M${-w / 2} ${-h / 2}H${w / 2}L${w / 2 - 4} 0 ${w / 2} ${h / 2}H${-w / 2}L${-w / 2 + 4} 0Z`} fill={hot ? '#fff3cf' : '#f1e6cb'} stroke="#241b13" strokeWidth="1.100" />
       <path d={`M${-w / 2 + 6} ${h / 2 - 2.200}H${w / 2 - 6}`} stroke={TOWNS[loc.town].accentHex} strokeWidth="1.700" />
       <text y="3.300" textAnchor="middle" fontSize="12.400" fontWeight="600" fill="#1c130b" fontFamily="var(--font-body)">{loc.name}</text>
@@ -425,7 +428,7 @@ function LensLegend({ left }: { left: number }) {
 }
 
 /** Bus arcs, Gate ley lines and road traces from the traveller to every legal destination. */
-function TravelLines({ from, to, mode, via, hovered }: { from: LocationId; to: readonly LocationId[]; mode: TravelMode; via: NonNullable<BoardMapProps['travelVia']>; hovered: LocationId | null }) {
+const TravelLines = memo(function TravelLines({ from, to, mode, via, hovered }: { from: LocationId; to: readonly LocationId[]; mode: TravelMode; via: NonNullable<BoardMapProps['travelVia']>; hovered: LocationId | null }) {
   const a = LOCATIONS[from].coords;
   const crowded = to.length > 7;
   const aimed = hovered !== null && to.includes(hovered);
@@ -465,24 +468,225 @@ function TravelLines({ from, to, mode, via, hovered }: { from: LocationId; to: r
       })}
     </g>
   );
-}
+});
 
 const MODE_INK: Readonly<Record<TravelMode, string>> = { walk: '#ffe08a', bus: '#ffcf62', gate: '#d98bff', target: '#7fffd0' };
 
 const NOWHERE: readonly LocationId[] = [];
 const DIRECT: NonNullable<BoardMapProps['travelVia']> = {};
 const SILENT: readonly BoardPing[] = [];
+const VIEW_BOX = `0 ${VIEW.y} ${VIEW.width} ${VIEW.height}`;
 
 /** The engraved sheet, a picture of its own beneath the play, so nothing that happens on the board redraws it. */
 const Paper = memo(function Paper() {
-  return <div className="chart-paper absolute inset-0"><svg viewBox={`0 ${VIEW.y} ${VIEW.width} ${VIEW.height}`} preserveAspectRatio="xMidYMid meet" className="block h-full w-full" style={{ overflow: 'visible' }} aria-hidden><MaineNauticalBackdropSvg /></svg></div>;
+  return <div className="chart-paper absolute inset-0"><svg viewBox={VIEW_BOX} preserveAspectRatio="xMidYMid meet" className="block h-full w-full" style={{ overflow: 'visible' }} aria-hidden><MaineNauticalBackdropSvg /></svg></div>;
+});
+
+/* ------------------------------------- The pointer ------------------------------------- */
+
+/** Where the pointer rests. It lives outside React's tree of state, so only what answers to it is drawn again. */
+interface Hover {
+  readonly get: () => LocationId | null;
+  readonly set: (id: LocationId | null) => void;
+  readonly subscribe: (tell: () => void) => () => void;
+}
+
+function createHover(): Hover {
+  let now: LocationId | null = null;
+  const listeners = new Set<() => void>();
+  return {
+    get: () => now,
+    set: (id) => { if (id === now) return; now = id; for (const tell of listeners) tell(); },
+    subscribe: (tell) => { listeners.add(tell); return () => { listeners.delete(tell); }; },
+  };
+}
+
+const useHovered = (hover: Hover) => useSyncExternalStore(hover.subscribe, hover.get);
+
+const nodeOf = (target: EventTarget | null) => ((target as Element | null)?.closest?.('[data-node]')?.getAttribute('data-node') ?? null) as LocationId | null;
+
+/** Routes already worked out for one set of Gates, since three parts of the board ask about the same place at once. */
+const routesKnown = new WeakMap<BoardMapProps['gates'], Map<LocationId, ShoggothRoute>>();
+
+function huntFrom(id: LocationId | null, locations: BoardMapProps['locations'], gates: BoardMapProps['gates']): ShoggothRoute | null {
+  if (id === null || locations[id].shoggoths === 0) return null;
+  const known = routesKnown.get(gates) ?? new Map<LocationId, ShoggothRoute>();
+  routesKnown.set(gates, known);
+  const route = known.get(id) ?? shoggothRoute(id, gates);
+  known.set(id, route);
+  return route;
+}
+
+interface Pointed {
+  readonly hover: Hover;
+  readonly focus: LocationId | null;
+  readonly locations: BoardMapProps['locations'];
+  readonly gates: BoardMapProps['gates'];
+  readonly hot: ReadonlySet<LocationId>;
+  readonly mode: TravelMode | null;
+  readonly lens: ThreatLens | null;
+}
+
+/** The place being looked at, and the roads a Shoggoth there would take. */
+function usePointed({ hover, focus, locations, gates, hot, mode }: Pointed) {
+  const hovered = useHovered(hover);
+  const inspected = hovered ?? focus;
+  // While aiming, a lit destination shows its own arc, and its card shrinks to the one line that matters.
+  const brief = hovered !== null && mode !== null && hot.has(hovered);
+  return { hovered, inspected, brief, hunting: brief ? null : huntFrom(inspected, locations, gates) };
+}
+
+/** Roads that answer to the pointer, laid beneath the places they join. */
+function HoverRoads({ from, to, via, ...at }: Pointed & { readonly from: LocationId | null; readonly to: readonly LocationId[]; readonly via: NonNullable<BoardMapProps['travelVia']> }) {
+  const { hovered, hunting } = usePointed(at);
+  const { lens, mode, hot } = at;
+  const paths = useMemo(() => {
+    const own = hunting?.steps ?? [];
+    const drawn = new Set(own.map((s) => `${s.from}|${s.to}`));
+    return [...own, ...(lens?.routes.flatMap((r) => r.steps.filter((s) => s.depth === 0 && !drawn.has(`${s.from}|${s.to}`))) ?? [])];
+  }, [hunting, lens]);
+  return (
+    <>
+      {from && mode && <TravelLines from={from} to={to} mode={mode} via={via} hovered={hovered !== null && hot.has(hovered) ? hovered : null} />}
+      {paths.length > 0 && <ShoggothPaths steps={paths} live={hunting?.steps.length ?? 0} />}
+    </>
+  );
+}
+
+/** Rings and the lit name on the place being looked at. It lies over the places and under the tokens. */
+function HoverMarks({ pawns, named, ...at }: Pointed & { readonly pawns: readonly BoardPawn[]; /** A phone's own labels already light up. */ readonly named: boolean }) {
+  const { hovered, inspected, hunting } = usePointed(at);
+  if (inspected === null) return null;
+  const { x, y } = LOCATIONS[inspected].coords;
+  const r = nodeRadius(inspected);
+  const marked = new Set(at.lens?.routes.flatMap((route) => route.next));
+  return (
+    <g pointerEvents="none" data-inspected={inspected}>
+      {hovered !== null && at.hot.has(hovered) && <g transform={`translate(${x} ${y})`}><circle r={r + 5} fill="none" stroke={MODE_INK[at.mode ?? 'walk']} strokeWidth="3.4" className="a-pulse" /></g>}
+      {hunting?.onGate && <circle r={r + 12} cx={x} cy={y} fill="none" stroke="#ff4f7d" strokeWidth="4" strokeDasharray="10 6" className="a-glow" />}
+      <circle cx={x} cy={y} r={r + 4} fill="none" stroke="#fff3c9" strokeWidth="2.400" />
+      {named && <LabelPill id={inspected} hot echo />}
+      {hunting?.next.filter((id) => !marked.has(id)).flatMap((id) => pawns.filter((p) => p.locationId === id).map((p, i, here) => <StalkedRing key={p.id} pawn={p} at={pawnSpot(id, i, here.length)} />))}
+    </g>
+  );
+}
+
+/** The hover card. Moving along the coast rewrites it where it stands. */
+function HoverCard({ props, box, ...at }: Pointed & { readonly props: BoardMapProps; readonly box: { readonly w: number; readonly h: number } }) {
+  const { inspected, brief, hunting } = usePointed(at);
+  return inspected && <Inspector id={inspected} props={props} route={hunting} box={box} brief={brief} />;
+}
+
+/* ------------------------------------ Places and tokens ------------------------------------ */
+
+interface BoardNodeProps {
+  readonly id: LocationId;
+  readonly status: GateSigilStatus | null;
+  readonly cultists: number;
+  readonly shoggoths: number;
+  readonly hot: boolean;
+  readonly mode: TravelMode | null;
+  readonly lit: 'alarm' | 'plan' | null;
+  /** The reshuffled wave its card sits in, while the lens is up. */
+  readonly wave: number | undefined;
+  readonly waves: number;
+  readonly mover: boolean;
+  readonly lensed: boolean;
+  readonly dim: boolean;
+  readonly touched: boolean;
+  /** Last tapped, on a phone. */
+  readonly focused: boolean;
+}
+
+const BoardNode = memo(function BoardNode({ id, status, cultists, shoggoths, hot, mode, lit, wave, waves, mover, lensed, dim, touched, focused }: BoardNodeProps) {
+  const loc = LOCATIONS[id];
+  const { x, y } = loc.coords;
+  const r = nodeRadius(id);
+  const ink = MODE_INK[mode ?? 'walk'];
+  const planning = lit === 'plan';
+  return (
+    <g data-node={id} tabIndex={0} role="button" aria-label={`${loc.name}, ${TOWNS[loc.town].name}. ${cultists} Cultists, ${shoggoths} Shoggoths.`} style={{ cursor: 'pointer', outline: 'none' }} opacity={dim ? 0.4 : undefined}>
+      {touched && <g transform={`translate(${x} ${y})`}><circle r="1" className="map-hit" data-hit={id} fill="transparent" /></g>}
+      {hot && <g transform={`translate(${x} ${y})`} data-hot={id}><circle r={r + 8} fill={ink} opacity={mode ? 0.34 : 0.2} /><circle r={r + 5} fill="none" stroke="#241204" strokeWidth="5" opacity=".55" /><circle r={r + 5} fill="none" stroke={ink} strokeWidth={mode ? 3.4 : 2.4} /></g>}
+      {lit && <g transform={`translate(${x} ${y})`} data-lit={id}><circle r={r + 26} fill={planning ? 'url(#es-halo-plan)' : 'url(#es-halo-red)'} opacity=".9" /><circle r={r + 9} fill="none" stroke={planning ? '#ffe08a' : '#ff5f8d'} strokeWidth="4" className="a-pulse" /><circle r={r + 14} fill="none" stroke={planning ? '#8d6d30' : '#c79bff'} strokeWidth="2" strokeDasharray="12 7" className="a-spin-fast" /></g>}
+      {wave !== undefined && <g transform={`translate(${x} ${y})`} data-lens-hot={wave}><circle r={r + 12} fill="#ffb02e" opacity=".26" /><circle r={r + 9} fill="none" stroke="#2a1603" strokeWidth="6" opacity=".7" /><circle r={r + 9} fill="none" stroke="#ffb02e" strokeWidth="3.4" opacity={wave === 1 ? 1 : 0.6} /></g>}
+      {cultists === 3 && <g transform={`translate(${x} ${y})`} data-flashpoint={id}><circle r={r + 4.5} fill="none" stroke="#ff5a5f" strokeWidth={lensed ? 5 : 3} className="a-flash" /></g>}
+      <Medallion id={id} status={status} />
+      {mover && <g data-lens-mover={id}><circle cx={x - r * 0.78} cy={y - r * 0.78} r="12" fill="#0b1f19" stroke="#7fe0a8" strokeWidth="2" /><ShoggothMoveIconSvg cx={x - r * 0.78} cy={y - r * 0.78} size={19} /></g>}
+      {wave !== undefined && waves > 1 && <g transform={`translate(${x + r * 0.82} ${y - r * 0.82})`}><circle r="9.5" fill="#3a1d02" stroke="#ffb02e" strokeWidth="2" /><text y="4.400" textAnchor="middle" fontSize="12.500" fontWeight="700" fill="#ffe3a0" fontFamily="var(--font-mono)">{wave}</text></g>}
+      <LabelPill id={id} hot={hot || focused} keep={focused || lit !== null} />
+    </g>
+  );
+});
+
+interface BoardNodesLayerProps extends Pick<BoardMapProps, 'locations' | 'gates'> {
+  readonly hot: ReadonlySet<LocationId>;
+  readonly mode: TravelMode | null;
+  readonly spotlight: BoardSpotlight | null;
+  readonly lens: ThreatLens | null;
+  readonly touched: boolean;
+  readonly focus: LocationId | null;
+}
+
+/** All 24 places. The pointer never redraws them, and an event redraws only the ones it changed. */
+const BoardNodesLayer = memo(function BoardNodesLayer({ locations, gates, hot, mode, spotlight, lens, touched, focus }: BoardNodesLayerProps) {
+  return LOCATION_IDS.map((id) => {
+    const loc = LOCATIONS[id];
+    return (
+      <BoardNode
+        key={id} id={id} status={loc.isGate ? gateStatus(gates[loc.town]) : null} cultists={locations[id].cultists} shoggoths={locations[id].shoggoths} hot={hot.has(id)} mode={hot.has(id) ? mode : null}
+        lit={spotlight?.locations.includes(id) ? spotlight.tone ?? 'alarm' : null} wave={lens?.hot.get(id)} waves={lens?.waves ?? 0} mover={lens?.movers.has(id) ?? false} lensed={lens !== null} dim={lens !== null && !lens.marked.has(id)} touched={touched} focused={focus === id}
+      />
+    );
+  });
+});
+
+/** Where the pawn standing `i`th of `count` in a place is set down. */
+function pawnSpot(id: LocationId, i: number, count: number): readonly [number, number] {
+  const { pawns, pawnDir } = NODE_LAYOUT[id];
+  return [LOCATIONS[id].coords.x + pawns[0] + i * (count > 2 ? 15 : 21) * pawnDir, LOCATIONS[id].coords.y + pawns[1]];
+}
+
+function StalkedRing({ pawn, at: [cx, cy] }: { pawn: BoardPawn; at: readonly [number, number] }) {
+  return <g transform={`translate(${cx} ${cy})`} data-stalked={pawn.id}><circle r="20" fill="#ff4f7d" opacity=".3" /><circle r="20" fill="none" stroke="#ff4f7d" strokeWidth="3" /></g>;
+}
+
+interface TokenStackProps { readonly id: LocationId; readonly cultists: number; readonly shoggoths: number; readonly dim: boolean; readonly stalked: boolean; readonly activeId: InvestigatorId | null; readonly here: readonly BoardPawn[] }
+
+const samePawns = (a: readonly BoardPawn[], b: readonly BoardPawn[]) => a.length === b.length && a.every((p, i) => p.id === b[i]!.id && p.isInsane === b[i]!.isInsane);
+
+const TokenStack = memo(function TokenStack({ id, cultists, shoggoths, dim, stalked, activeId, here }: TokenStackProps) {
+  const { x, y } = LOCATIONS[id].coords;
+  const slot = NODE_LAYOUT[id];
+  return (
+    <g>
+      {cultists > 0 && <g data-token={`${id}:cultist`} opacity={dim ? 0.45 : undefined}><CultistTokenSvg count={cultists} cx={x + slot.cultists[0]} cy={y + slot.cultists[1]} size={cultists === 1 ? 33 : 38} /></g>}
+      {shoggoths > 0 && <g data-token={`${id}:shoggoth`}><ShoggothTokenSvg count={shoggoths} cx={x + slot.shoggoth[0]} cy={y + slot.shoggoth[1]} size={43} /></g>}
+      {here.map((p, i) => {
+        const [cx, cy] = pawnSpot(id, i, here.length);
+        return <g key={p.id} data-token={`${id}:${p.id}`}>{stalked && <StalkedRing pawn={p} at={[cx, cy]} />}<InvestigatorPawnSvg id={p.id} isInsane={p.isInsane} isActive={p.id === activeId} cx={cx} cy={cy} size={31} /></g>;
+      })}
+    </g>
+  );
+}, (a, b) => a.cultists === b.cultists && a.shoggoths === b.shoggoths && a.dim === b.dim && a.stalked === b.stalked && a.activeId === b.activeId && samePawns(a.here, b.here));
+
+const BoardTokensLayer = memo(function BoardTokensLayer({ locations, pawns, activeId, lens }: { locations: BoardMapProps['locations']; pawns: readonly BoardPawn[]; activeId: InvestigatorId | null; lens: ThreatLens | null }) {
+  const stalked = new Set(lens?.routes.flatMap((r) => r.next));
+  return (
+    <g pointerEvents="none">
+      {LOCATION_IDS.map((id) => {
+        const here = pawns.filter((p) => p.locationId === id);
+        return <TokenStack key={id} id={id} cultists={locations[id].cultists} shoggoths={locations[id].shoggoths} dim={lens !== null && !lens.marked.has(id)} stalked={stalked.has(id)} activeId={here.some((p) => p.id === activeId) ? activeId : null} here={here} />;
+      })}
+    </g>
+  );
 });
 
 const CHART_NAME = 'Chart of the Maine coast with 24 locations';
 
 export const BoardMap = memo(function BoardMap(props: BoardMapProps) {
-  const { locations, gates, pawns, activeInvestigatorId, reachable = NOWHERE, travelMode = null, travelFrom = null, travelVia = DIRECT, spotlight = null, focusLocation = null, onLocationClick, lens = null, pings = SILENT, onPing, touch = null } = props;
-  const [hovered, setHovered] = useState<LocationId | null>(null);
+  const { locations, gates, pawns, activeInvestigatorId = null, reachable = NOWHERE, travelMode = null, travelFrom = null, travelVia = DIRECT, spotlight = null, focusLocation = null, onLocationClick, lens = null, pings = SILENT, onPing, touch = null, callouts = null } = props;
+  const [hover] = useState(createHover);
   const frame = useRef<HTMLDivElement>(null);
   const [box, setBox] = useState<{ readonly w: number; readonly h: number } | null>(null);
   useEffect(() => {
@@ -505,24 +709,27 @@ export const BoardMap = memo(function BoardMap(props: BoardMapProps) {
   useEffect(() => { if (aimKey) reveal(travelFrom ? [travelFrom, ...reachable] : reachable); }, [aimKey, reveal]);
   useEffect(() => { if (touched && focusLocation) reveal([focusLocation], 130); }, [touched, focusLocation, reveal]);
   const hot = useMemo(() => new Set(reachable), [reachable]);
-  const lit = new Set(spotlight?.locations ?? []);
   const planning = spotlight?.tone === 'plan';
-  const ink = MODE_INK[travelMode ?? 'walk'];
   const route = spotlight?.route && spotlight.route.length > 1 ? routePath(spotlight.route) : '';
-  const inspected = hovered ?? focusLocation;
-  // While aiming, a lit destination shows its own arc, and its card shrinks to the one line that matters.
-  const brief = hovered !== null && travelMode !== null && hot.has(hovered);
-  const hunting = useMemo(() => (inspected !== null && !brief && locations[inspected].shoggoths > 0 ? shoggothRoute(inspected, gates) : null), [inspected, brief, locations, gates]);
-  const paths = useMemo(() => {
-    const own = hunting?.steps ?? [];
-    const drawn = new Set(own.map((s) => `${s.from}|${s.to}`));
-    return [...own, ...(lens?.routes.flatMap((r) => r.steps.filter((s) => s.depth === 0 && !drawn.has(`${s.from}|${s.to}`))) ?? [])];
-  }, [hunting, lens]);
-  const stalked = new Set([...(hunting?.next ?? []), ...(lens?.routes.flatMap((r) => r.next) ?? [])]);
+  const pointed: Pointed = { hover, focus: focusLocation, locations, gates, hot, mode: travelMode, lens };
+
+  // One listener of each kind for the whole chart. On a phone the gestures above read every touch instead.
+  const listeners = useMemo(() => ({
+    onKeyDown: (e: KeyboardEvent) => { const id = nodeOf(e.target); if (id && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); onLocationClick?.(id); } },
+    ...(touched ? {} : {
+      onMouseOver: (e: MouseEvent) => hover.set(nodeOf(e.target)),
+      onMouseOut: (e: MouseEvent) => { if (!nodeOf(e.relatedTarget)) hover.set(null); },
+      onFocus: (e: FocusEvent) => hover.set(nodeOf(e.target)),
+      onBlur: () => hover.set(null),
+      onMouseDown: (e: MouseEvent) => { if (e.shiftKey && nodeOf(e.target)) e.preventDefault(); },
+      onClick: (e: MouseEvent) => { const id = nodeOf(e.target); if (!id) return; if (e.shiftKey && onPing) onPing(id); else onLocationClick?.(id); },
+      onContextMenu: (e: MouseEvent) => { const id = nodeOf(e.target); if (id && onPing) { e.preventDefault(); onPing(id); } },
+    }),
+  }), [touched, hover, onLocationClick, onPing]);
 
   const play = (
       <svg
-        ref={gestures.svg} viewBox={`0 ${VIEW.y} ${VIEW.width} ${VIEW.height}`} preserveAspectRatio="xMidYMid meet" className={`relative block h-full w-full ${touch ? 'touch-chart' : ''}`} style={{ overflow: 'visible' }} role="group"
+        ref={gestures.svg} viewBox={VIEW_BOX} preserveAspectRatio="xMidYMid meet" className={`relative block h-full w-full ${touch ? 'touch-chart' : ''}`} style={{ overflow: 'visible' }} role="group" {...listeners}
         {...(touch ? { 'aria-label': 'Places on the chart' } : { 'aria-label': CHART_NAME, 'data-board': true, 'data-board-map': true })}
       >
         <defs><radialGradient id="es-halo-plan"><stop offset="0" stopColor="#ffe9a8" stopOpacity=".85" /><stop offset=".55" stopColor="#f0b84a" stopOpacity=".38" /><stop offset="1" stopColor="#f0b84a" stopOpacity="0" /></radialGradient><marker id="es-arrow" viewBox="0 0 12 12" refX="7" refY="6" markerWidth="4.200" markerHeight="4.200" orient="auto-start-reverse"><path d="M0 0L12 6 0 12 3 6Z" fill="#ffd6e6" stroke="#5a0f3a" strokeWidth=".8" /></marker></defs>
@@ -533,82 +740,26 @@ export const BoardMap = memo(function BoardMap(props: BoardMapProps) {
           return <ellipse key={t} cx={cx} cy={cy + 6} rx="205" ry="138" fill="rgb(84 200 160 / .1)" stroke="#dffff2" strokeWidth="1.800" strokeDasharray="2 7" opacity=".85" pointerEvents="none" />;
         })}
         {(spotlight?.towns ?? []).map((t) => <ellipse key={t} cx={LOCATIONS[TOWNS[t].gateLocationId].coords.x} cy={LOCATIONS[TOWNS[t].gateLocationId].coords.y} rx="150" ry="110" {...(planning ? { fill: 'url(#es-halo-plan)' } : { fill: 'url(#es-halo-red)', opacity: 0.45 })} pointerEvents="none" />)}
-  
+
         <StaticEdges />
-        <rect x="-420" y="-80" width="1840" height="860" fill="#0a0610" pointerEvents="none" style={{ opacity: lens ? 0.42 : 0, transition: 'opacity .25s' }} />
-        {travelFrom && travelMode && <TravelLines from={travelFrom} to={reachable} mode={travelMode} via={travelVia} hovered={hovered} />}
-        {paths.length > 0 && <ShoggothPaths steps={paths} live={hunting?.steps.length ?? 0} />}
+        <rect x="-420" y="-80" width="1840" height="860" fill="#0a0610" pointerEvents="none" className="lens-veil" style={{ opacity: lens ? 0.42 : 0 }} />
+        <HoverRoads {...pointed} from={travelFrom} to={reachable} via={travelVia} />
         <g pointerEvents="none">{TOWN_IDS.map((id) => <TownTitle key={id} id={id} warded={gates[id].warded} />)}</g>
-  
+
         {route && (
           <g fill="none" pointerEvents="none">
             <path d={route} stroke="#4b1f86" strokeWidth="15" opacity=".5" className="a-glow" /><path d={route} stroke="#ff4f7d" strokeWidth="7" />
             <path d={route} stroke="#ffe0ec" strokeWidth="2.800" strokeDasharray="10 6" markerEnd="url(#es-arrow)" />
           </g>
         )}
-  
-        {LOCATION_IDS.map((id) => {
-          const loc = LOCATIONS[id];
-          const { x, y } = loc.coords;
-          const r = nodeRadius(id);
-          const gate = loc.isGate ? gates[loc.town] : undefined;
-          const wave = lens?.hot.get(id);
-          return (
-            <g
-              key={id}
-              data-node={id}
-              tabIndex={0}
-              role="button"
-              aria-label={`${loc.name}, ${TOWNS[loc.town].name}. ${locations[id].cultists} Cultists, ${locations[id].shoggoths} Shoggoths.`}
-              style={{ cursor: 'pointer', outline: 'none', opacity: lens && !lens.marked.has(id) ? 0.4 : 1, transition: 'opacity .25s' }}
-              {...(touch ? {} : {
-                onMouseEnter: () => setHovered(id),
-                onMouseLeave: () => setHovered(null),
-                onFocus: () => setHovered(id),
-                onBlur: () => setHovered(null),
-                onMouseDown: (e: MouseEvent) => { if (e.shiftKey) e.preventDefault(); },
-                onClick: (e: MouseEvent) => { if (e.shiftKey && onPing) onPing(id); else onLocationClick?.(id); },
-                onContextMenu: (e: MouseEvent) => { if (onPing) { e.preventDefault(); onPing(id); } },
-              })}
-              onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onLocationClick?.(id); } }}
-            >
-              {touch && <g transform={`translate(${x} ${y})`}><circle r="1" className="map-hit" data-hit={id} fill="transparent" /></g>}
-              {hot.has(id) && <g transform={`translate(${x} ${y})`} data-hot={id}><circle r={r + 8} fill={ink} opacity={travelMode ? 0.34 : 0.2} /><circle r={r + 5} fill="none" stroke="#241204" strokeWidth="5" opacity=".55" /><circle r={r + 5} fill="none" stroke={ink} strokeWidth={travelMode || hovered === id ? 3.4 : 2.4} className={hovered === id ? 'a-pulse' : undefined} /></g>}
-              {lit.has(id) && <g transform={`translate(${x} ${y})`} data-lit={id}><circle r={r + 26} fill={planning ? 'url(#es-halo-plan)' : 'url(#es-halo-red)'} opacity=".9" /><circle r={r + 9} fill="none" stroke={planning ? '#ffe08a' : '#ff5f8d'} strokeWidth="4" className="a-pulse" /><circle r={r + 14} fill="none" stroke={planning ? '#8d6d30' : '#c79bff'} strokeWidth="2" strokeDasharray="12 7" className="a-spin-fast" /></g>}
-              {wave !== undefined && <g transform={`translate(${x} ${y})`} data-lens-hot={wave}><circle r={r + 12} fill="#ffb02e" opacity=".26" /><circle r={r + 9} fill="none" stroke="#2a1603" strokeWidth="6" opacity=".7" /><circle r={r + 9} fill="none" stroke="#ffb02e" strokeWidth="3.4" opacity={wave === 1 ? 1 : 0.6} /></g>}
-              {locations[id].cultists === 3 && <g transform={`translate(${x} ${y})`} data-flashpoint={id}><circle r={r + 4.5} fill="none" stroke="#ff5a5f" strokeWidth={lens ? 5 : 3} className="a-flash" /></g>}
-              {hunting?.onGate && inspected === id && <circle r={r + 12} cx={x} cy={y} fill="none" stroke="#ff4f7d" strokeWidth="4" strokeDasharray="10 6" className="a-glow" />}
-              {inspected === id && <circle cx={x} cy={y} r={r + 4} fill="none" stroke="#fff3c9" strokeWidth="2.400" />}
-              <Medallion id={id} gate={gate} />
-              {lens?.movers.has(id) && <g data-lens-mover={id}><circle cx={x - r * 0.78} cy={y - r * 0.78} r="12" fill="#0b1f19" stroke="#7fe0a8" strokeWidth="2" /><ShoggothMoveIconSvg cx={x - r * 0.78} cy={y - r * 0.78} size={19} /></g>}
-              {wave !== undefined && lens!.waves > 1 && <g transform={`translate(${x + r * 0.82} ${y - r * 0.82})`}><circle r="9.5" fill="#3a1d02" stroke="#ffb02e" strokeWidth="2" /><text y="4.400" textAnchor="middle" fontSize="12.500" fontWeight="700" fill="#ffe3a0" fontFamily="var(--font-mono)">{wave}</text></g>}
-              <LabelPill id={id} hot={hot.has(id) || inspected === id || hovered === id} keep={inspected === id || lit.has(id)} />
-            </g>
-          );
-        })}
-  
-        <g pointerEvents="none">
-          {LOCATION_IDS.map((id) => {
-            const { cultists, shoggoths } = locations[id];
-            const { x, y } = LOCATIONS[id].coords;
-            const slot = NODE_LAYOUT[id];
-            const here = pawns.filter((p) => p.locationId === id);
-            const step = here.length > 2 ? 15 : 21;
-            return (
-              <g key={id}>
-                {cultists > 0 && <g data-token={`${id}:cultist`} style={{ opacity: lens && !lens.marked.has(id) ? 0.45 : 1, transition: 'opacity .25s' }}><CultistTokenSvg count={cultists} cx={x + slot.cultists[0]} cy={y + slot.cultists[1]} size={cultists === 1 ? 33 : 38} /></g>}
-                {shoggoths > 0 && <g data-token={`${id}:shoggoth`}><ShoggothTokenSvg count={shoggoths} cx={x + slot.shoggoth[0]} cy={y + slot.shoggoth[1]} size={43} /></g>}
-                {here.map((p, i) => {
-                  const [cx, cy] = [x + slot.pawns[0] + i * step * slot.pawnDir, y + slot.pawns[1]];
-                  return <g key={p.id} data-token={`${id}:${p.id}`}>{stalked.has(id) && <g transform={`translate(${cx} ${cy})`} data-stalked={p.id}><circle r="20" fill="#ff4f7d" opacity=".3" /><circle r="20" fill="none" stroke="#ff4f7d" strokeWidth="3" /></g>}<InvestigatorPawnSvg id={p.id} isInsane={p.isInsane} isActive={p.id === activeInvestigatorId} cx={cx} cy={cy} size={31} /></g>;
-                })}
-              </g>
-            );
-          })}
-        </g>
+
+        <BoardNodesLayer locations={locations} gates={gates} hot={hot} mode={travelMode} spotlight={spotlight} lens={lens} touched={touched} focus={touched ? focusLocation : null} />
+        <HoverMarks {...pointed} pawns={pawns} named={!touched} />
+        <BoardTokensLayer locations={locations} pawns={pawns} activeId={activeInvestigatorId} lens={lens} />
         {pings.map((p) => (p.isSpectator ? <WatcherRipple key={p.id} ping={p} /> : <PingRipple key={p.id} ping={p} />))}
       </svg>
   );
+  const strikes = callouts && <CalloutChart feed={callouts} viewBox={VIEW_BOX} />;
 
   return (
     <div ref={frame} className="relative h-full w-full">
@@ -616,13 +767,13 @@ export const BoardMap = memo(function BoardMap(props: BoardMapProps) {
         <div ref={gestures.surface} className="touch-surface absolute inset-0" {...gestures.handlers}>
           {/* Names the chart and holds its frame, while the stage beneath travels under the finger. */}
           <svg ref={gestures.gauge} data-board data-board-map role="img" aria-label={CHART_NAME} className="pointer-events-none absolute inset-0 block h-full w-full" />
-          <div ref={gestures.stage} className="chart-stage absolute inset-0"><Paper />{play}</div>
+          <div ref={gestures.stage} className="chart-stage absolute inset-0"><Paper />{play}{strikes}</div>
         </div>
-      ) : <><Paper />{play}</>}
+      ) : <><Paper />{play}{strikes}</>}
       {lens && <LensLegend left={(props.coveredLeft ?? 0) + 8} />}
       {touch && <ZoomPills landscape={touch.landscape} onZoom={gestures.zoomBy} onFit={gestures.fit} onMe={gestures.toMe} />}
-      {touch && focusLocation && <LocationPeek id={focusLocation} props={props} touch={touch} route={hunting} />}
-      {!touch && inspected && box && <Inspector key={`${inspected}-${brief}`} id={inspected} props={props} route={hunting} box={box} brief={brief} />}
+      {touch && focusLocation && <LocationPeek id={focusLocation} props={props} touch={touch} route={huntFrom(focusLocation, locations, gates)} />}
+      {!touch && box && <HoverCard {...pointed} props={props} box={box} />}
     </div>
   );
 });

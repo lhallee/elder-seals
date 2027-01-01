@@ -10,13 +10,14 @@ import { tradeInvolves, tradesOf } from './ActionModals';
 import type { LedgerTab } from './DeckLedgerModal';
 import { ChronicleEntries } from './EventTheater';
 import { HandCardView, HandCount, MindPill, RoleSideCard, SanityRow, sideRules } from './InvestigatorSheet';
-import { useEscape, type RuleTab } from './RulesModal';
-import { CONNECTION, RoomCard, SeatsPanel, SessionItems, isOnline } from './SessionMenu';
+import type { RuleTab } from './RulesModal';
+import { CONNECTION, RoomCard, SeatsPanel, SessionItems, TablePreferences, isOnline } from './SessionMenu';
 import { WatcherNote } from './Spectators';
-import { Whereabouts } from './TeamInventoryModal';
 import { DreadPiles } from './TopAltarBar';
+import { Whereabouts } from './Whereabouts';
 import { dreadForecast, type DreadOutlook } from './tacticalCues';
 import { SEAL_STRIP_ORDER, TOWN_SHORT, clueGroups, relicsIn, sealModifiers, sealReadiness, type SealReadiness } from './teamInventory';
+import { useEscape } from './useEscape';
 
 interface SheetProps {
   readonly name: string;
@@ -244,6 +245,7 @@ export function MenuSheet({ controller: c, landscape, onOpenArchive, onOpenKeepe
       {room && <div className="mt-2.5"><RoomCard controller={c} /></div>}
       <SeatsPanel controller={c} />
       <WatcherNote spectators={c.spectators} localPlayerId={c.localPlayerId} />
+      <TablePreferences controller={c} />
       <div className="mt-2 grid gap-2 lying:grid-cols-2"><SessionItems controller={c} onOpenArchive={onOpenArchive} onOpenKeeper={onOpenKeeper} onClose={onClose} /></div>
     </BottomSheet>
   );

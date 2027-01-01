@@ -1,6 +1,7 @@
 import { createRoot } from 'react-dom/client';
 import './styles/index.css';
 import { App } from './App';
+import { ErrorBoundary } from './ui/ErrorBoundary';
 
 const rootEl = document.getElementById('root');
 if (!rootEl) {
@@ -9,4 +10,4 @@ if (!rootEl) {
 
 // No StrictMode: its rehearsal unmount disposes the controller's live transport,
 // which would drop an invited guest from the room they had just joined.
-createRoot(rootEl).render(<App />);
+createRoot(rootEl).render(<ErrorBoundary><App /></ErrorBoundary>);

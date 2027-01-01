@@ -3,7 +3,7 @@ import type { CSSProperties } from 'react';
 import { RelicArtworkSvg, ShoggothMoveIconSvg, TownEmblemSvg } from '../assets/svgArtwork';
 import { LOCATION_IDS, RELICS, SUMMONING_CARDS, TOWN_IDS, TOWNS } from '../engine/catalog';
 import type { GameState, LocationId, RelicId } from '../engine/types';
-import { useEscape } from './RulesModal';
+import { useEscape } from './useEscape';
 import { DreadPiles } from './TopAltarBar';
 import { clueAccounts, dreadForecast, type DreadOutlook, type SummoningLedger } from './tacticalCues';
 

@@ -1,10 +1,11 @@
-import { Anchor, Check, Copy, Download, Eye, KeyRound, LibraryBig, LockKeyhole, LogOut, RefreshCw, Share2, TriangleAlert, X } from 'lucide-react';
+import { Anchor, Check, Copy, Download, Eye, Info, KeyRound, LibraryBig, LockKeyhole, LogOut, RefreshCw, Share2, TriangleAlert, Users, Volume2, VolumeX, X } from 'lucide-react';
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { InvestigatorPawnSvg } from '../assets/svgArtwork';
 import { INVESTIGATORS } from '../engine/catalog';
 import { buildWatchInviteUrl, isSeatOpenForClaim, type LobbyPlayer, type LobbyState, type RoomConnectionInfo } from '../net';
-import type { GameControllerViewModel } from '../state/useGameController';
-import { useEscape } from './RulesModal';
+import type { GameControllerViewModel, GameNotice, GameNoticeKind } from '../state/useGameController';
+import { setFunCallouts, useFunCallouts } from './FunCallouts';
+import { useEscape } from './useEscape';
 import { WatcherNote, shortName } from './Spectators';
 import { downloadText } from './telemetryUi';
 
@@ -75,6 +76,13 @@ export function useInvite(roomCode: string | null, url: string | null): Invite {
 }
 
 export const isOnline = (c: Pick<GameControllerViewModel, 'mode'>): boolean => c.mode === 'online_host' || c.mode === 'online_guest';
+
+/** Past this, a tap is felt to wait. */
+const SLOW_LINE_MS = 400;
+
+/** Worth offering a fresh copy of the board: the line is being sought again, or has gone slow. */
+export const lineIsPoor = (c: Pick<GameControllerViewModel, 'mode' | 'roomStatus'>): boolean =>
+  isOnline(c) && (c.roomStatus.status === 'reconnecting' || (c.roomStatus.latencyMs !== null && c.roomStatus.latencyMs > SLOW_LINE_MS));
 
 /** The room's code, which never changes while the expedition lasts, with both of its links beside it. */
 export function RoomCard({ controller: c }: { controller: GameControllerViewModel }) {
@@ -185,6 +193,44 @@ export function KeeperLamp({ gm }: { gm: GameControllerViewModel['gm'] }) {
   return <span role="img" data-keeper-lamp={gm.controlAllSeats ? 'all' : 'unlocked'} aria-label={gm.controlAllSeats ? 'Playing every seat' : 'Unlocked'} className="h-[10px] w-[10px] flex-none rounded-full" style={{ background: 'radial-gradient(circle at 35% 30%,#fff6d0,#ffc845 55%,#a8741f)', boxShadow: gm.controlAllSeats ? '0 0 0 1.5px #241b13, 0 0 0 3px #ffe08a, 0 0 12px 3px rgb(255 214 110 / .8)' : '0 0 0 1.5px #241b13' }} />;
 }
 
+/** A whole row that is one switch. */
+function PreferenceSwitch({ on, label, note, state, disabled = false, onToggle, ...data }: { on: boolean; label: string; note: string; /** Said beside the switch when On or Off is not the whole story. */ state?: string; disabled?: boolean; onToggle: () => void } & Readonly<Record<`data-${string}`, string | boolean>>) {
+  return (
+    <button type="button" role="switch" aria-checked={on} aria-disabled={disabled || undefined} onClick={() => { if (!disabled) onToggle(); }} {...data} className="flex w-full items-center gap-2.5 rounded-[3px] px-2 py-1 text-left hover:bg-white/[.07] phone:min-h-[48px]" style={disabled ? { opacity: 0.6, cursor: 'not-allowed' } : undefined}>
+      <span className="min-w-0 flex-1 leading-tight"><span className="block text-[14.5px] font-semibold text-[#f8e9c4]">{label}</span><span className="block text-[13px] leading-[15px] text-[#cdb98c]">{note}</span></span>
+      <span className="flex-none text-[12.5px] font-semibold" style={{ color: on ? '#a8ecc9' : '#b8a67d' }} aria-hidden>{state ?? (on ? 'On' : 'Off')}</span>
+      <span className="relative h-[20px] w-[38px] flex-none rounded-full transition-colors" style={{ background: on ? 'linear-gradient(180deg,#1f6a55,#2c8c6e)' : '#14100a', boxShadow: `inset 0 0 0 1.5px ${on ? '#d9b563' : '#785c26'}` }} aria-hidden><span className="absolute left-[3px] top-[3px] h-[14px] w-[14px] rounded-full transition-transform" style={{ transform: on ? 'translateX(18px)' : 'none', background: on ? 'linear-gradient(180deg,#fff3c9,#d0a850)' : 'linear-gradient(180deg,#b8a67d,#785c26)' }} /></span>
+    </button>
+  );
+}
+
+/** How this player likes the table, on this device alone. */
+export function TablePreferences({ controller: c }: { controller: GameControllerViewModel }) {
+  const fun = useFunCallouts();
+  const { sound } = c;
+  const volume = Math.round(sound.volume * 100);
+  const heard = sound.muted ? 0 : volume;
+  return (
+    <section data-table-preferences aria-label="Table Preferences" className="my-2.5 rounded-[4px] p-1.5" style={{ background: 'rgb(0 0 0 / .26)', boxShadow: 'inset 0 0 0 1px #5d4b26' }}>
+      <h3 className="px-2 pb-0.5 pt-0.5 font-display text-[14px] font-bold text-[#f3dda0]">Table Preferences</h3>
+      <div className="lying:grid lying:grid-cols-2 lying:gap-x-2">
+        <PreferenceSwitch data-fun-animations={String(fun)} on={fun} label="Fun Animations" note="Combat slashes & event callouts" onToggle={() => setFunCallouts(!fun)} />
+        <PreferenceSwitch
+          data-wake-lock={!c.wakeLockSupported ? 'unsupported' : c.wakeLockActive ? 'active' : c.wakeLockEnabled ? 'on' : 'off'} on={c.wakeLockSupported && c.wakeLockEnabled} disabled={!c.wakeLockSupported}
+          label="Keep Screen Awake" note={c.wakeLockSupported ? 'While a table is open' : 'This browser cannot hold it'} state={!c.wakeLockSupported ? 'Not supported' : c.wakeLockActive ? 'Active' : c.wakeLockEnabled ? 'On' : 'Off'} onToggle={c.toggleWakeLock}
+        />
+        <PreferenceSwitch data-haptics-toggle={String(sound.hapticsEnabled)} on={sound.hapticsEnabled} label="Haptics" note="A tap you can feel, on a phone" onToggle={sound.toggleHaptics} />
+        <label className="flex items-center gap-2.5 px-2 py-1 phone:min-h-[48px]">
+          <span className="flex flex-none items-center gap-1.5 text-[14.5px] font-semibold text-[#f8e9c4]">{sound.muted ? <VolumeX size={16} className="text-[#ff9ba3]" /> : <Volume2 size={16} className="text-[#f3dda0]" />}Volume</span>
+          {/* Moving the slider is asking to hear it, so it also lifts a mute. */}
+          <input type="range" min={0} max={100} step={5} value={heard} data-sound-volume aria-label="Sound volume" aria-valuetext={sound.muted ? 'Muted' : `${volume}%`} onChange={(e) => { const next = Number(e.target.value); sound.setVolume(next / 100); if (sound.muted && next > 0) sound.setMuted(false); }} className="brass-range min-w-0 flex-1" style={{ '--fill': `${heard}%` } as CSSProperties} />
+          <span className="num w-[42px] flex-none text-right text-[12.5px] text-[#f3e6c6]">{sound.muted ? 'Muted' : `${volume}%`}</span>
+        </label>
+      </div>
+    </section>
+  );
+}
+
 /** Everything to do with this table as a session, for the desktop menu and the phone's sheet alike. */
 export function SessionItems({ controller: c, onOpenArchive, onOpenKeeper, onClose }: { controller: GameControllerViewModel; onOpenArchive: () => void; onOpenKeeper: () => void; onClose: () => void }) {
   const { roomCode, inviteUrl } = c.roomStatus;
@@ -226,6 +272,7 @@ export function SessionMenu({ controller: c, onOpenArchive, onOpenKeeper, onClos
         )}
         <SeatsPanel controller={c} />
         <WatcherNote spectators={c.spectators} localPlayerId={c.localPlayerId} />
+        <TablePreferences controller={c} />
         <div className="space-y-1.5"><SessionItems controller={c} onOpenArchive={onOpenArchive} onOpenKeeper={onOpenKeeper} onClose={onClose} /></div>
       </section>
     </>
@@ -257,5 +304,27 @@ export function ErrorToast({ message, onDismiss, bottom }: { message: string; on
       <TriangleAlert size={18} className="flex-none text-[#ffb765]" /><span>{message}</span>
       <button type="button" onClick={onDismiss} aria-label="Dismiss" className="flex-none rounded p-1 hover:bg-white/15"><X size={17} /></button>
     </div>
+  );
+}
+
+const NOTICE_LOOK: Readonly<Record<GameNoticeKind, { readonly ink: string; readonly Icon: typeof Info }>> = {
+  presence: { ink: '#d9b6ff', Icon: Users }, sync: { ink: '#8fe8c4', Icon: RefreshCw }, warning: { ink: '#ffb765', Icon: TriangleAlert }, info: { ink: '#f3dda0', Icon: Info },
+};
+
+/** The latest two comings and goings, one line each in the corner of the board. They lie over the sea and move nothing. */
+export function NoticeStack({ notices, onDismiss, top, left }: { notices: readonly GameNotice[]; onDismiss: (id: string) => void; top: number; left: number }) {
+  return (
+    <ul role="status" aria-label="Table notices" data-notices className="pointer-events-none absolute z-[41] flex max-w-[300px] flex-col items-start gap-1.5 phone:max-w-[calc(100%-198px)] phone:gap-0 lying:max-w-[calc(100%-70px)]" style={{ top, left }}>
+      {notices.slice(-2).map((n) => {
+        const { ink, Icon } = NOTICE_LOOK[n.kind];
+        return (
+          <li key={n.id} className="a-stage max-w-full">
+            <button type="button" data-notice={n.id} data-notice-kind={n.kind} title={n.text} aria-label={`${n.text}. Dismiss`} onClick={() => onDismiss(n.id)} className="pointer-events-auto flex max-w-full items-center phone:h-11">
+              <span className="flex h-[28px] min-w-0 items-center gap-1.5 rounded-full pl-2 pr-3 text-[13.5px] font-semibold leading-none text-[#f8ecd0] phone:h-[30px] phone:text-[13px]" style={{ background: 'linear-gradient(180deg,rgb(58 46 24 / .9),rgb(28 22 12 / .9))', boxShadow: 'inset 0 0 0 1.5px rgb(217 181 99 / .75), 0 3px 9px rgb(0 0 0 / .5)' }}><Icon size={14} className="flex-none" style={{ color: ink }} /><span className="truncate leading-[18px]">{n.text}</span></span>
+            </button>
+          </li>
+        );
+      })}
+    </ul>
   );
 }
