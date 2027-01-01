@@ -9,6 +9,7 @@ import type {
   GameAction,
   GameState,
   InvestigatorId,
+  LocationId,
   PlayerCount,
   ResolutionEvent,
 } from '../engine/types';
@@ -39,6 +40,21 @@ export type ActionRejectionCode =
   | 'engine_error'
   | 'disconnected';
 
+export interface UndoStatus {
+  readonly canUndo: boolean;
+  readonly undoBlockedReason: string | null;
+  readonly depth: number;
+}
+
+export interface BoardPing {
+  readonly id: string;
+  readonly locationId: LocationId;
+  readonly investigatorId: InvestigatorId;
+  readonly senderName: string;
+  readonly senderPlayerId?: string;
+  readonly timestampMs: number;
+}
+
 export interface LobbyPlayer {
   readonly playerId: string;
   readonly peerId: string | null;
@@ -61,6 +77,8 @@ export interface LobbyState {
   readonly difficulty: Difficulty;
   readonly targetPlayerCount: PlayerCount;
   readonly seed: number | null;
+  /** Whether rule-safe Undo (before RNG or card reveal) is enabled in this room. Defaults to true. */
+  readonly allowUndo?: boolean;
   readonly players: readonly LobbyPlayer[];
   readonly updatedAt: number;
 }
@@ -96,6 +114,24 @@ export interface ActionRequestMessage {
   readonly action: GameAction;
 }
 
+export interface UndoRequestMessage {
+  readonly protocolVersion: typeof PROTOCOL_VERSION;
+  readonly type: 'UNDO_REQUEST';
+  readonly seq?: number;
+  readonly requestId?: string;
+  readonly playerId: string;
+}
+
+export interface BoardPingMessage {
+  readonly protocolVersion: typeof PROTOCOL_VERSION;
+  readonly type: 'BOARD_PING';
+  readonly locationId: LocationId;
+  readonly investigatorId: InvestigatorId;
+  readonly senderName: string;
+  readonly senderPlayerId?: string;
+  readonly timestampMs: number;
+}
+
 export interface ResyncRequestMessage {
   readonly protocolVersion: typeof PROTOCOL_VERSION;
   readonly type: 'RESYNC_REQUEST';
@@ -127,6 +163,7 @@ export interface WelcomeMessage {
   readonly stateSeq: number;
   readonly state: GameState | null;
   readonly eventHistory: readonly ResolutionEvent[];
+  readonly undoStatus?: UndoStatus;
 }
 
 export interface LobbyStateMessage {
@@ -142,6 +179,9 @@ export interface StateUpdateMessage {
   readonly state: GameState;
   readonly events: readonly ResolutionEvent[];
   readonly appliedAction?: GameAction;
+  readonly undoApplied?: boolean;
+  readonly eventHistoryLength?: number;
+  readonly undoStatus?: UndoStatus;
   readonly lastRequestId?: string;
   readonly actedByPlayerId?: string;
 }
@@ -183,6 +223,8 @@ export type GuestToHostMessage =
   | JoinRequestMessage
   | LobbyUpdateRequestMessage
   | ActionRequestMessage
+  | UndoRequestMessage
+  | BoardPingMessage
   | ResyncRequestMessage
   | PingMessage
   | LeaveNoticeMessage;
@@ -192,6 +234,7 @@ export type HostToGuestMessage =
   | LobbyStateMessage
   | StateUpdateMessage
   | ActionRejectedMessage
+  | BoardPingMessage
   | PongMessage
   | HostMigrationNoticeMessage
   | ErrorNoticeMessage;
@@ -219,6 +262,7 @@ export interface SavedGameBundle {
 // ---------------------------------------------------------------------------
 
 const VALID_INVESTIGATORS = new Set<string>(INVESTIGATOR_IDS);
+const VALID_LOCATIONS = new Set<string>(LOCATION_IDS);
 const VALID_DIFFICULTIES = new Set<string>(Object.keys(DIFFICULTIES));
 const VALID_MODES = new Set<string>(['solo', 'local', 'online_host', 'online_guest']);
 
@@ -228,6 +272,10 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 export function isValidInvestigatorId(value: unknown): value is InvestigatorId {
   return typeof value === 'string' && VALID_INVESTIGATORS.has(value);
+}
+
+export function isValidLocationId(value: unknown): value is LocationId {
+  return typeof value === 'string' && VALID_LOCATIONS.has(value);
 }
 
 export function isValidDifficulty(value: unknown): value is Difficulty {
@@ -379,6 +427,19 @@ export function isNetMessage(raw: unknown): raw is NetMessage {
         typeof raw.playerId === 'string' &&
         isRecord(raw.action) &&
         typeof raw.action.type === 'string'
+      );
+    case 'UNDO_REQUEST':
+      return (
+        typeof raw.playerId === 'string' &&
+        (raw.seq === undefined || typeof raw.seq === 'number') &&
+        (raw.requestId === undefined || typeof raw.requestId === 'string')
+      );
+    case 'BOARD_PING':
+      return (
+        isValidLocationId(raw.locationId) &&
+        isValidInvestigatorId(raw.investigatorId) &&
+        typeof raw.senderName === 'string' &&
+        typeof raw.timestampMs === 'number'
       );
     case 'RESYNC_REQUEST':
       return typeof raw.playerId === 'string' && typeof raw.lastStateSeq === 'number';

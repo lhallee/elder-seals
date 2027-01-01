@@ -121,6 +121,7 @@ export interface BeginTelemetryParams {
   readonly mode: GameMode;
   readonly initialState: GameState;
   readonly setup?: SetupConfig;
+  readonly allowUndo?: boolean;
   readonly startedAtMs?: number;
 }
 
@@ -134,6 +135,7 @@ export interface RecordActionParams {
 export class GameTelemetryRecorder {
   private gameId: string | null = null;
   private mode: GameMode = 'solo';
+  private allowUndo = true;
   private startedAtMs = 0;
   private finishedAtMs: number | null = null;
   private setup: SetupConfig | null = null;
@@ -162,6 +164,7 @@ export class GameTelemetryRecorder {
     const startMs = params.startedAtMs ?? Date.now();
     this.gameId = params.gameId ?? generateGameId(startMs);
     this.mode = params.mode;
+    this.allowUndo = params.allowUndo ?? true;
     this.startedAtMs = startMs;
     this.finishedAtMs = null;
     this.setup = params.setup ?? deriveSetupFromState(params.initialState);
@@ -240,6 +243,7 @@ export class GameTelemetryRecorder {
       difficulty: state.difficulty,
       playerCount: clampPlayerCount(state.investigators.length),
       seed: state.seed,
+      allowUndo: this.allowUndo,
       setup: this.setup,
       investigators: state.investigators.map((inv) => inv.id),
       oldOneDeckOrder: state.oldOneTrack.map((slot) => slot.oldOneId),
@@ -267,6 +271,7 @@ export class GameTelemetryRecorder {
   restoreFromRecord(record: GameTelemetryRecord, latestState: GameState): void {
     this.gameId = record.gameId;
     this.mode = record.mode;
+    this.allowUndo = record.allowUndo ?? true;
     const parsedStart = Date.parse(record.startedAt);
     this.startedAtMs = Number.isFinite(parsedStart) ? parsedStart : Date.now();
     const parsedEnd = record.finishedAt ? Date.parse(record.finishedAt) : Number.NaN;

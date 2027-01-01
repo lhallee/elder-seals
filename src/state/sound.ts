@@ -19,7 +19,9 @@ export type SoundEffectId =
   | 'cultist_spawn'
   | 'insanity_sting'
   | 'defeat_toll'
-  | 'ward_unlock';
+  | 'ward_unlock'
+  | 'map_ping'
+  | 'turn_ready';
 
 export const SOUND_MUTED_KEY = 'elder_seals.sound_muted.v1';
 export const SOUND_VOLUME_KEY = 'elder_seals.sound_volume.v1';
@@ -242,6 +244,12 @@ export class SoundEngine {
         case 'ward_unlock':
           this.playWardUnlock(ctx, now, gainScale);
           break;
+        case 'map_ping':
+          this.playMapPing(ctx, now, gainScale);
+          break;
+        case 'turn_ready':
+          this.playTurnReady(ctx, now, gainScale);
+          break;
       }
       return true;
     } catch {
@@ -451,6 +459,56 @@ export class SoundEngine {
     gain.connect(ctx.destination);
     osc.start(now + 0.05);
     osc.stop(now + 0.6);
+  }
+
+  private playMapPing(ctx: AudioContext, now: number, vol: number): void {
+    // Subtle resonant wooden compass-tap on collaborative map ping
+    const taps = [
+      { offset: 0, freq: 620, endFreq: 290, amp: 0.16, dur: 0.048 },
+      { offset: 0.042, freq: 760, endFreq: 420, amp: 0.09, dur: 0.036 },
+    ];
+    for (const tap of taps) {
+      const t = now + tap.offset;
+      const osc = ctx.createOscillator();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(tap.freq, t);
+      osc.frequency.exponentialRampToValueAtTime(tap.endFreq, t + tap.dur);
+
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.0001, t);
+      gain.gain.linearRampToValueAtTime(tap.amp * vol, t + 0.004);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t + tap.dur + 0.01);
+
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + tap.dur + 0.02);
+    }
+  }
+
+  private playTurnReady(ctx: AudioContext, now: number, vol: number): void {
+    // Soft 1920s brass ship's bell / desk chime for online "[Your Turn]" handoff
+    const tones = [
+      { offset: 0, freq: 659.25, amp: 0.14, decay: 0.65 },
+      { offset: 0.11, freq: 987.77, amp: 0.12, decay: 0.75 },
+      { offset: 0.11, freq: 1975.53, amp: 0.035, decay: 0.45 },
+    ];
+    for (const tone of tones) {
+      const t = now + tone.offset;
+      const osc = ctx.createOscillator();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(tone.freq, t);
+
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.0001, t);
+      gain.gain.linearRampToValueAtTime(tone.amp * vol, t + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t + tone.decay);
+
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + tone.decay + 0.04);
+    }
   }
 
   dispose(): void {

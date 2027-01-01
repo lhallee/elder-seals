@@ -68,6 +68,9 @@ import {
   PeerJsHostTransport,
   savePlayerProfile,
   serializeSavedGameBundle,
+  UNDO_BLOCKED_DISABLED,
+  UNDO_BLOCKED_EMPTY,
+  type BoardPing,
   type EngineAdapter,
   type GameMode,
   type GameTransport,
@@ -77,6 +80,7 @@ import {
   type RoomConnectionInfo,
   type SavedGameBundle,
   type SendActionResult,
+  type UndoStatus,
 } from '../net';
 import {
   arePlaybackInputsLocked,
@@ -163,6 +167,8 @@ export type ImportSaveResult =
   | { readonly ok: true; readonly mode: 'solo' | 'local' | 'online_host'; readonly roomCode: string | null }
   | { readonly ok: false; readonly error: string };
 
+export const BOARD_PING_TTL_MS = 3200;
+
 export interface UseGameControllerOptions {
   readonly engine?: EngineAdapter;
   readonly storage?: StoragePair;
@@ -178,6 +184,7 @@ export interface UseGameControllerOptions {
     readonly roomCode?: string;
     readonly difficulty?: Difficulty;
     readonly targetPlayerCount?: PlayerCount;
+    readonly allowUndo?: boolean;
   }) => GameTransport;
 }
 
@@ -214,25 +221,37 @@ export interface GameControllerViewModel {
   readonly blockedReasons: readonly BlockedActionReason[];
   readonly dispatchAction: (action: GameAction) => Promise<SendActionResult>;
 
+  // Rule-Safe Undo & Collaborative Map Pings
+  readonly allowUndo: boolean;
+  readonly canUndo: boolean;
+  readonly undoBlockedReason: string | null;
+  readonly undoLastAction: () => Promise<SendActionResult>;
+  readonly activePings: readonly BoardPing[];
+  readonly sendBoardPing: (locationId: LocationId) => void;
+
   // Lobby & Session Controls
   readonly openSoloLobby: (options?: {
     readonly difficulty?: Difficulty;
     readonly targetPlayerCount?: PlayerCount;
+    readonly allowUndo?: boolean;
   }) => void;
   readonly startQuickSoloGame: (options?: {
     readonly difficulty?: Difficulty;
     readonly targetPlayerCount?: PlayerCount;
+    readonly allowUndo?: boolean;
     readonly seats?: readonly LocalSeatDraft[];
     readonly seed?: number;
   }) => { readonly ok: true } | { readonly ok: false; readonly reason: string };
   readonly openLocalLobby: (options?: {
     readonly difficulty?: Difficulty;
     readonly targetPlayerCount?: PlayerCount;
+    readonly allowUndo?: boolean;
   }) => void;
   readonly hostOnlineRoom: (options?: {
     readonly playerName?: string;
     readonly difficulty?: Difficulty;
     readonly roomCode?: string;
+    readonly allowUndo?: boolean;
   }) => void;
   readonly joinOnlineRoom: (roomCode: string, options?: { readonly playerName?: string }) => {
     readonly ok: boolean;
@@ -248,6 +267,7 @@ export interface GameControllerViewModel {
     readonly difficulty?: Difficulty;
     readonly targetPlayerCount?: PlayerCount;
     readonly seed?: number | null;
+    readonly allowUndo?: boolean;
   }) => void;
   readonly setLocalSeats: (seats: readonly LocalSeatDraft[]) => void;
   readonly setSoloPartyCount: (count: PlayerCount) => void;
@@ -365,6 +385,14 @@ export function useGameController(
     makeIdleConnectionInfo(profile.playerId),
   );
   const [lastError, setLastError] = useState<string | null>(null);
+  const [undoStatusState, setUndoStatusState] = useState<UndoStatus>({
+    canUndo: false,
+    undoBlockedReason: UNDO_BLOCKED_EMPTY,
+    depth: 0,
+  });
+  const [activePings, setActivePings] = useState<readonly BoardPing[]>([]);
+  const pingTimersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
+  const prevIsMyTurnRef = useRef<boolean>(false);
 
   // Telemetry state & recorder
   const telemetryRecorderRef = useRef<GameTelemetryRecorder | null>(null);
@@ -428,6 +456,14 @@ export function useGameController(
   const unsubsRef = useRef<(() => void)[]>([]);
   const autoJoinAttemptedRef = useRef(false);
 
+  const clearAllPings = useCallback(() => {
+    for (const timer of pingTimersRef.current.values()) {
+      clearTimeout(timer);
+    }
+    pingTimersRef.current.clear();
+    setActivePings([]);
+  }, []);
+
   const detachTransport = useCallback(() => {
     for (const unsub of unsubsRef.current) {
       unsub();
@@ -438,9 +474,16 @@ export function useGameController(
       transportRef.current = null;
     }
     prevLiveStateRef.current = null;
+    prevIsMyTurnRef.current = false;
     telemetryRecorderRef.current?.reset();
     setCurrentActionCount(0);
-  }, []);
+    setUndoStatusState({
+      canUndo: false,
+      undoBlockedReason: UNDO_BLOCKED_EMPTY,
+      depth: 0,
+    });
+    clearAllPings();
+  }, [clearAllPings]);
 
   const attachTransport = useCallback(
     (transport: GameTransport) => {
@@ -458,16 +501,38 @@ export function useGameController(
         if (transport.getLocalSeats) {
           setLocalSeatsState([...transport.getLocalSeats()]);
         }
+        if (transport.getUndoStatus) {
+          setUndoStatusState(transport.getUndoStatus());
+        }
       });
 
       const unsubState = transport.subscribe('stateUpdated', (payload) => {
         const prevState = prevLiveStateRef.current;
         const recorder = telemetryRecorderRef.current!;
 
-        if (payload.stateSeq === 1 && !payload.appliedAction) {
+        if (payload.undoApplied) {
+          const snapshot = recorder.buildRecord();
+          if (snapshot && snapshot.actions.length > 0) {
+            const trimmedActions = snapshot.actions.slice(0, snapshot.actions.length - 1);
+            const nextCounts: Record<string, number> = {};
+            for (const step of trimmedActions) {
+              nextCounts[step.action.type] = (nextCounts[step.action.type] ?? 0) + 1;
+            }
+            recorder.restoreFromRecord(
+              {
+                ...snapshot,
+                actions: trimmedActions,
+                totalActions: trimmedActions.length,
+                actionCountsByType: nextCounts,
+              },
+              payload.state,
+            );
+          }
+        } else if (payload.stateSeq === 1 && !payload.appliedAction) {
           recorder.beginGame({
             mode: transport.mode,
             initialState: payload.state,
+            allowUndo: transport.getLobby()?.allowUndo ?? true,
           });
           finalizedGameIdRef.current = null;
           setUploadStatus('idle');
@@ -478,6 +543,7 @@ export function useGameController(
             recorder.beginGame({
               mode: transport.mode,
               initialState: prevState,
+              allowUndo: transport.getLobby()?.allowUndo ?? true,
             });
           }
           if (prevState) {
@@ -491,11 +557,18 @@ export function useGameController(
           recorder.beginGame({
             mode: transport.mode,
             initialState: payload.state,
+            allowUndo: transport.getLobby()?.allowUndo ?? true,
           });
         }
 
         prevLiveStateRef.current = payload.state;
         setCurrentActionCount(recorder.getActionCount());
+
+        if (payload.undoStatus) {
+          setUndoStatusState(payload.undoStatus);
+        } else if (transport.getUndoStatus) {
+          setUndoStatusState(transport.getUndoStatus());
+        }
 
         if (
           payload.state.outcome.status !== 'ongoing' &&
@@ -542,7 +615,7 @@ export function useGameController(
         setLiveState(payload.state);
         setStateSeq(payload.stateSeq);
         const latestSnapshot = createBoardVisualSnapshot(payload.state);
-        if (payload.isInitialSync) {
+        if (payload.isInitialSync || payload.undoApplied) {
           playbackRunnerRef.current?.hydrate(
             latestSnapshot,
             payload.eventHistory ?? transport.getEventHistory(),
@@ -551,6 +624,20 @@ export function useGameController(
           playbackRunnerRef.current?.enqueue(payload.events, latestSnapshot);
         }
         setMirroredSnapshot(loadMirroredSnapshot(undefined, storage.local));
+      });
+
+      const unsubPing = transport.subscribe('boardPing', (ping) => {
+        setActivePings((prev) => [...prev.filter((p) => p.id !== ping.id), ping]);
+        soundRef.current?.play('map_ping');
+        const existingTimer = pingTimersRef.current.get(ping.id);
+        if (existingTimer !== undefined) {
+          clearTimeout(existingTimer);
+        }
+        const timer = setTimeout(() => {
+          pingTimersRef.current.delete(ping.id);
+          setActivePings((prev) => prev.filter((p) => p.id !== ping.id));
+        }, BOARD_PING_TTL_MS);
+        pingTimersRef.current.set(ping.id, timer);
       });
 
       const unsubRejected = transport.subscribe('actionRejected', (payload) => {
@@ -577,6 +664,7 @@ export function useGameController(
       unsubsRef.current = [
         unsubLobby,
         unsubState,
+        unsubPing,
         unsubRejected,
         unsubConn,
         unsubError,
@@ -642,7 +730,11 @@ export function useGameController(
   );
 
   const openSoloLobby = useCallback(
-    (opts?: { readonly difficulty?: Difficulty; readonly targetPlayerCount?: PlayerCount }) => {
+    (opts?: {
+      readonly difficulty?: Difficulty;
+      readonly targetPlayerCount?: PlayerCount;
+      readonly allowUndo?: boolean;
+    }) => {
       playbackRunnerRef.current?.reset();
       setLiveState(null);
       setStateSeq(0);
@@ -653,6 +745,7 @@ export function useGameController(
             playerName: profile.name,
             difficulty: opts?.difficulty,
             targetPlayerCount: opts?.targetPlayerCount,
+            allowUndo: opts?.allowUndo,
           })
         : new LocalGameTransport({
             mode: 'solo',
@@ -661,6 +754,7 @@ export function useGameController(
             engine,
             difficulty: opts?.difficulty,
             targetPlayerCount: opts?.targetPlayerCount,
+            allowUndo: opts?.allowUndo,
             storage: storage.local,
           });
       attachTransport(transport);
@@ -672,6 +766,7 @@ export function useGameController(
     (opts?: {
       readonly difficulty?: Difficulty;
       readonly targetPlayerCount?: PlayerCount;
+      readonly allowUndo?: boolean;
       readonly seats?: readonly LocalSeatDraft[];
       readonly seed?: number;
     }): { readonly ok: true } | { readonly ok: false; readonly reason: string } => {
@@ -685,6 +780,7 @@ export function useGameController(
             playerName: profile.name,
             difficulty: opts?.difficulty,
             targetPlayerCount: opts?.targetPlayerCount,
+            allowUndo: opts?.allowUndo,
           })
         : new LocalGameTransport({
             mode: 'solo',
@@ -693,6 +789,7 @@ export function useGameController(
             engine,
             difficulty: opts?.difficulty,
             targetPlayerCount: opts?.targetPlayerCount,
+            allowUndo: opts?.allowUndo,
             storage: storage.local,
           });
       attachTransport(transport);
@@ -709,7 +806,11 @@ export function useGameController(
   );
 
   const openLocalLobby = useCallback(
-    (opts?: { readonly difficulty?: Difficulty; readonly targetPlayerCount?: PlayerCount }) => {
+    (opts?: {
+      readonly difficulty?: Difficulty;
+      readonly targetPlayerCount?: PlayerCount;
+      readonly allowUndo?: boolean;
+    }) => {
       playbackRunnerRef.current?.reset();
       setLiveState(null);
       setStateSeq(0);
@@ -720,6 +821,7 @@ export function useGameController(
             playerName: profile.name,
             difficulty: opts?.difficulty,
             targetPlayerCount: opts?.targetPlayerCount,
+            allowUndo: opts?.allowUndo,
           })
         : new LocalGameTransport({
             mode: 'local',
@@ -728,6 +830,7 @@ export function useGameController(
             engine,
             difficulty: opts?.difficulty,
             targetPlayerCount: opts?.targetPlayerCount,
+            allowUndo: opts?.allowUndo,
             storage: storage.local,
           });
       attachTransport(transport);
@@ -740,6 +843,7 @@ export function useGameController(
       readonly playerName?: string;
       readonly difficulty?: Difficulty;
       readonly roomCode?: string;
+      readonly allowUndo?: boolean;
     }) => {
       const effectiveName = opts?.playerName?.trim() || profile.name;
       if (effectiveName !== profile.name) {
@@ -758,6 +862,7 @@ export function useGameController(
             playerName: effectiveName,
             roomCode: code,
             difficulty: opts?.difficulty,
+            allowUndo: opts?.allowUndo,
           })
         : new PeerJsHostTransport({
             playerId: profile.playerId,
@@ -765,6 +870,7 @@ export function useGameController(
             engine,
             roomCode: code,
             difficulty: opts?.difficulty,
+            allowUndo: opts?.allowUndo,
             peerConfig,
             storage: storage.local,
           });
@@ -873,6 +979,7 @@ export function useGameController(
       readonly difficulty?: Difficulty;
       readonly targetPlayerCount?: PlayerCount;
       readonly seed?: number | null;
+      readonly allowUndo?: boolean;
     }) => {
       transportRef.current?.updateLobbySettings(patch);
     },
@@ -1184,6 +1291,84 @@ export function useGameController(
     [],
   );
 
+  // Online "[Your Turn]" brass chime on false -> true transition
+  useEffect(() => {
+    const isOnline = mode === 'online_host' || mode === 'online_guest';
+    const isOngoing = liveState !== null && liveState.outcome.status === 'ongoing';
+    if (isOnline && isOngoing) {
+      if (!prevIsMyTurnRef.current && isMyTurn) {
+        soundRef.current?.play('turn_ready');
+      }
+      prevIsMyTurnRef.current = isMyTurn;
+    } else {
+      prevIsMyTurnRef.current = false;
+    }
+  }, [isMyTurn, mode, liveState]);
+
+  const allowUndo = lobby?.allowUndo ?? true;
+
+  const isOnlineNonActive =
+    (mode === 'online_host' || mode === 'online_guest') && !isMyTurn;
+
+  const canUndo =
+    allowUndo &&
+    liveState !== null &&
+    liveState.outcome.status === 'ongoing' &&
+    !inputsLocked &&
+    !isOnlineNonActive &&
+    undoStatusState.canUndo;
+
+  const undoBlockedReason: string | null = useMemo(() => {
+    if (canUndo) return null;
+    if (!allowUndo) return UNDO_BLOCKED_DISABLED;
+    if (!liveState || liveState.outcome.status !== 'ongoing') return UNDO_BLOCKED_EMPTY;
+    if (inputsLocked) return 'Wait for current events to finish';
+    if (isOnlineNonActive) return 'Only the active investigator can undo';
+    return undoStatusState.undoBlockedReason ?? UNDO_BLOCKED_EMPTY;
+  }, [canUndo, allowUndo, liveState, inputsLocked, isOnlineNonActive, undoStatusState.undoBlockedReason]);
+
+  const undoLastAction = useCallback(async (): Promise<SendActionResult> => {
+    const transport = transportRef.current;
+    if (!transport || !transport.sendUndo) {
+      return {
+        ok: false,
+        requestId: 'undo_none',
+        code: 'not_in_game',
+        reason: 'Undo is not available in this session.',
+      };
+    }
+    if (arePlaybackInputsLocked(playbackRunnerRef.current!.getState())) {
+      return {
+        ok: false,
+        requestId: 'undo_locked',
+        code: 'illegal_action',
+        reason: 'Wait for current events to finish before undoing.',
+      };
+    }
+    const res = await transport.sendUndo();
+    if (!res.ok) {
+      setLastError(res.reason);
+    } else {
+      setLastError(null);
+    }
+    return res;
+  }, []);
+
+  const sendBoardPing = useCallback(
+    (locationId: LocationId) => {
+      const transport = transportRef.current;
+      if (!transport || !transport.sendBoardPing) return;
+      const investigatorId: InvestigatorId =
+        (mode === 'solo' || mode === 'local'
+          ? activeInvestigatorId ?? localInvestigatorIds[0]
+          : localInvestigatorIds[0] ?? activeInvestigatorId) ??
+        liveState?.investigators[0]?.id ??
+        'investigator';
+      transport.sendBoardPing(locationId, investigatorId, profile.name);
+    },
+    [mode, activeInvestigatorId, localInvestigatorIds, liveState, profile.name],
+  );
+
   // -------------------------------------------------------------------------
   // Data-Science Telemetry & GitHub DB Submission Controls
   // -------------------------------------------------------------------------
@@ -1436,6 +1621,12 @@ export function useGameController(
     legalActions,
     blockedReasons,
     dispatchAction,
+    allowUndo,
+    canUndo,
+    undoBlockedReason,
+    undoLastAction,
+    activePings,
+    sendBoardPing,
     openSoloLobby,
     startQuickSoloGame,
     openLocalLobby,

@@ -12,20 +12,23 @@ import type {
   GameAction,
   GameState,
   InvestigatorId,
+  LocationId,
   PlayerCount,
   ResolutionEvent,
 } from '../engine/types';
 import type { EngineAdapter } from './engineAdapter';
-import { HostAuthority } from './hostAuthority';
+import { HostAuthority, UNDO_BLOCKED_EMPTY } from './hostAuthority';
 import {
   createSavedGameBundle,
   parseNetMessage,
   PROTOCOL_VERSION,
   serializeNetMessage,
+  type BoardPingMessage,
   type ConnectionStatus,
   type LobbyState,
   type NetMessage,
   type SavedGameBundle,
+  type UndoStatus,
 } from './protocol';
 import { buildInviteUrl, normalizeRoomCode } from './roomCodes';
 import { saveMirroredSnapshot } from './storage';
@@ -113,6 +116,7 @@ export interface MockHostOptions {
   readonly engine: EngineAdapter;
   readonly difficulty?: Difficulty;
   readonly targetPlayerCount?: PlayerCount;
+  readonly allowUndo?: boolean;
   readonly storage?: StorageLike | null;
   readonly now?: () => number;
 }
@@ -149,6 +153,7 @@ export class MockHostTransport implements GameTransport {
       engine: options.engine,
       difficulty: options.difficulty,
       targetPlayerCount: options.targetPlayerCount,
+      allowUndo: options.allowUndo,
       now: this.now,
     });
 
@@ -194,7 +199,42 @@ export class MockHostTransport implements GameTransport {
           eventHistory: this.authority.getEventHistory(),
           isInitialSync: false,
           appliedAction: result.stateUpdate.appliedAction,
+          undoStatus: result.stateUpdate.undoStatus,
           actedByPlayerId: result.stateUpdate.actedByPlayerId,
+        });
+        break;
+      }
+      case 'UNDO_REQUEST': {
+        const result = this.authority.handleUndoRequest(msg);
+        if (!result.ok) {
+          this.bus.sendToGuest(this.roomCode, fromPeerId, result.rejected);
+          return;
+        }
+        this.lastSyncedAt = this.now();
+        this.mirrorSnapshot();
+        this.broadcast(result.stateUpdate);
+        this.emitter.emit('stateUpdated', {
+          stateSeq: result.stateUpdate.stateSeq,
+          state: result.stateUpdate.state,
+          events: [],
+          eventHistory: this.authority.getEventHistory(),
+          isInitialSync: false,
+          undoApplied: true,
+          undoStatus: result.stateUpdate.undoStatus,
+          actedByPlayerId: result.stateUpdate.actedByPlayerId,
+        });
+        break;
+      }
+      case 'BOARD_PING': {
+        this.broadcast(msg, fromPeerId);
+        this.requestCounter += 1;
+        this.emitter.emit('boardPing', {
+          id: `ping_mh_${msg.timestampMs}_${this.requestCounter}`,
+          locationId: msg.locationId,
+          investigatorId: msg.investigatorId,
+          senderName: msg.senderName,
+          senderPlayerId: msg.senderPlayerId,
+          timestampMs: msg.timestampMs,
         });
         break;
       }
@@ -267,6 +307,10 @@ export class MockHostTransport implements GameTransport {
     return this.authority.getEventHistory();
   }
 
+  getUndoStatus(): UndoStatus {
+    return this.authority.getUndoStatus();
+  }
+
   subscribe<K extends keyof TransportEventMap>(
     event: K,
     listener: TransportEventMap[K],
@@ -295,6 +339,7 @@ export class MockHostTransport implements GameTransport {
     readonly difficulty?: Difficulty;
     readonly targetPlayerCount?: PlayerCount;
     readonly seed?: number | null;
+    readonly allowUndo?: boolean;
   }): void {
     const msg = this.authority.updateSettings(this.localPlayerId, patch);
     if (msg) {
@@ -322,6 +367,7 @@ export class MockHostTransport implements GameTransport {
       eventHistory: this.authority.getEventHistory(),
       isInitialSync: false,
       appliedAction: result.stateUpdate.appliedAction,
+      undoStatus: result.stateUpdate.undoStatus,
       actedByPlayerId: this.localPlayerId,
     });
     return { ok: true };
@@ -362,9 +408,73 @@ export class MockHostTransport implements GameTransport {
       eventHistory: this.authority.getEventHistory(),
       isInitialSync: false,
       appliedAction: result.stateUpdate.appliedAction,
+      undoStatus: result.stateUpdate.undoStatus,
       actedByPlayerId: this.localPlayerId,
     });
     return { ok: true, requestId };
+  }
+
+  async sendUndo(): Promise<SendActionResult> {
+    this.requestCounter += 1;
+    const requestId = `mhost_undo_${this.requestCounter}`;
+    const result = this.authority.handleUndoRequest({
+      protocolVersion: PROTOCOL_VERSION,
+      type: 'UNDO_REQUEST',
+      seq: this.authority.getStateSeq(),
+      requestId,
+      playerId: this.localPlayerId,
+    });
+    if (!result.ok) {
+      this.emitter.emit('actionRejected', {
+        requestId: result.rejected.requestId,
+        code: result.rejected.code,
+        reason: result.rejected.reason,
+        authoritativeStateSeq: result.rejected.authoritativeStateSeq,
+      });
+      return {
+        ok: false,
+        requestId,
+        code: result.rejected.code,
+        reason: result.rejected.reason,
+      };
+    }
+    this.lastSyncedAt = this.now();
+    this.mirrorSnapshot();
+    this.broadcast(result.stateUpdate);
+    this.emitter.emit('stateUpdated', {
+      stateSeq: result.stateUpdate.stateSeq,
+      state: result.stateUpdate.state,
+      events: [],
+      eventHistory: this.authority.getEventHistory(),
+      isInitialSync: false,
+      undoApplied: true,
+      undoStatus: result.stateUpdate.undoStatus,
+      actedByPlayerId: this.localPlayerId,
+    });
+    return { ok: true, requestId };
+  }
+
+  sendBoardPing(locationId: LocationId, investigatorId: InvestigatorId, senderName: string): void {
+    const timestampMs = this.now();
+    const msg: BoardPingMessage = {
+      protocolVersion: PROTOCOL_VERSION,
+      type: 'BOARD_PING',
+      locationId,
+      investigatorId,
+      senderName,
+      senderPlayerId: this.localPlayerId,
+      timestampMs,
+    };
+    this.broadcast(msg);
+    this.requestCounter += 1;
+    this.emitter.emit('boardPing', {
+      id: `ping_mhloc_${timestampMs}_${this.requestCounter}`,
+      locationId,
+      investigatorId,
+      senderName,
+      senderPlayerId: this.localPlayerId,
+      timestampMs,
+    });
   }
 
   requestResync(): void {
@@ -446,6 +556,11 @@ export class MockGuestTransport implements GameTransport {
   private stateSeq = 0;
   private state: GameState | null = null;
   private eventHistory: ResolutionEvent[] = [];
+  private undoStatus: UndoStatus = {
+    canUndo: false,
+    undoBlockedReason: UNDO_BLOCKED_EMPTY,
+    depth: 0,
+  };
   private status: ConnectionStatus = 'connecting';
   private latencyMs: number | null = null;
   private lastSyncedAt: number | null = null;
@@ -508,6 +623,9 @@ export class MockGuestTransport implements GameTransport {
         this.lobby = msg.lobby;
         this.emitter.emit('connectionChanged', this.getConnectionInfo());
         this.emitter.emit('lobbyChanged', msg.lobby);
+        if (msg.undoStatus) {
+          this.undoStatus = msg.undoStatus;
+        }
         if (msg.state !== null) {
           this.state = msg.state;
           this.stateSeq = msg.stateSeq;
@@ -519,6 +637,7 @@ export class MockGuestTransport implements GameTransport {
             events: [],
             eventHistory: this.eventHistory,
             isInitialSync: true,
+            undoStatus: this.undoStatus,
           });
         }
         break;
@@ -531,8 +650,13 @@ export class MockGuestTransport implements GameTransport {
       case 'STATE_UPDATE': {
         this.state = msg.state;
         this.stateSeq = msg.stateSeq;
-        if (msg.events.length > 0) {
+        if (msg.undoApplied && typeof msg.eventHistoryLength === 'number') {
+          this.eventHistory = this.eventHistory.slice(0, msg.eventHistoryLength);
+        } else if (msg.events.length > 0) {
           this.eventHistory.push(...msg.events);
+        }
+        if (msg.undoStatus) {
+          this.undoStatus = msg.undoStatus;
         }
         this.lastSyncedAt = now;
         this.mirrorSnapshot();
@@ -550,7 +674,21 @@ export class MockGuestTransport implements GameTransport {
           eventHistory: this.eventHistory,
           isInitialSync: false,
           appliedAction: msg.appliedAction,
+          undoApplied: msg.undoApplied,
+          undoStatus: this.undoStatus,
           actedByPlayerId: msg.actedByPlayerId,
+        });
+        break;
+      }
+      case 'BOARD_PING': {
+        this.requestCounter += 1;
+        this.emitter.emit('boardPing', {
+          id: `ping_mg_${msg.timestampMs}_${this.requestCounter}`,
+          locationId: msg.locationId,
+          investigatorId: msg.investigatorId,
+          senderName: msg.senderName,
+          senderPlayerId: msg.senderPlayerId,
+          timestampMs: msg.timestampMs,
         });
         break;
       }
@@ -616,6 +754,10 @@ export class MockGuestTransport implements GameTransport {
     return this.eventHistory;
   }
 
+  getUndoStatus(): UndoStatus {
+    return this.undoStatus;
+  }
+
   subscribe<K extends keyof TransportEventMap>(
     event: K,
     listener: TransportEventMap[K],
@@ -678,6 +820,63 @@ export class MockGuestTransport implements GameTransport {
 
     return new Promise<SendActionResult>((resolve) => {
       this.pending.set(requestId, resolve);
+    });
+  }
+
+  sendUndo(overrideSeq?: number): Promise<SendActionResult> {
+    this.requestCounter += 1;
+    const requestId = `mgst_undo_${this.localPlayerId}_${this.requestCounter}`;
+    let immediateResult: SendActionResult | null = null;
+    this.pending.set(requestId, (res) => {
+      immediateResult = res;
+    });
+
+    const sent = this.bus.sendToHost(this.roomCode, this.peerId, {
+      protocolVersion: PROTOCOL_VERSION,
+      type: 'UNDO_REQUEST',
+      seq: overrideSeq ?? this.stateSeq,
+      requestId,
+      playerId: this.localPlayerId,
+    });
+
+    if (!sent) {
+      this.pending.delete(requestId);
+      return Promise.resolve({
+        ok: false,
+        requestId,
+        code: 'disconnected',
+        reason: 'Host unreachable.',
+      });
+    }
+
+    if (immediateResult !== null) {
+      return Promise.resolve(immediateResult);
+    }
+
+    return new Promise<SendActionResult>((resolve) => {
+      this.pending.set(requestId, resolve);
+    });
+  }
+
+  sendBoardPing(locationId: LocationId, investigatorId: InvestigatorId, senderName: string): void {
+    const timestampMs = this.now();
+    this.bus.sendToHost(this.roomCode, this.peerId, {
+      protocolVersion: PROTOCOL_VERSION,
+      type: 'BOARD_PING',
+      locationId,
+      investigatorId,
+      senderName,
+      senderPlayerId: this.localPlayerId,
+      timestampMs,
+    });
+    this.requestCounter += 1;
+    this.emitter.emit('boardPing', {
+      id: `ping_mgloc_${timestampMs}_${this.requestCounter}`,
+      locationId,
+      investigatorId,
+      senderName,
+      senderPlayerId: this.localPlayerId,
+      timestampMs,
     });
   }
 

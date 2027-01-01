@@ -16,20 +16,23 @@ import type {
   GameAction,
   GameState,
   InvestigatorId,
+  LocationId,
   PlayerCount,
   ResolutionEvent,
 } from '../engine/types';
 import type { EngineAdapter } from './engineAdapter';
-import { HostAuthority } from './hostAuthority';
+import { HostAuthority, UNDO_BLOCKED_EMPTY } from './hostAuthority';
 import {
   createSavedGameBundle,
   parseNetMessage,
   PROTOCOL_VERSION,
   type ActionRejectionCode,
+  type BoardPingMessage,
   type ConnectionStatus,
   type LobbyState,
   type NetMessage,
   type SavedGameBundle,
+  type UndoStatus,
 } from './protocol';
 import { buildInviteUrl, generateRoomCode, normalizeRoomCode, roomCodeToPeerId } from './roomCodes';
 import { saveMirroredSnapshot } from './storage';
@@ -85,6 +88,7 @@ export interface PeerHostTransportOptions {
   readonly roomCode?: string;
   readonly difficulty?: Difficulty;
   readonly targetPlayerCount?: PlayerCount;
+  readonly allowUndo?: boolean;
   readonly peerConfig?: PeerJsConfigOptions;
   readonly baseUrl?: string;
   readonly storage?: StorageLike | null;
@@ -130,6 +134,7 @@ export class PeerJsHostTransport implements GameTransport {
       engine: options.engine,
       difficulty: options.difficulty,
       targetPlayerCount: options.targetPlayerCount,
+      allowUndo: options.allowUndo,
       now: this.now,
     });
 
@@ -293,7 +298,42 @@ export class PeerJsHostTransport implements GameTransport {
           eventHistory: this.authority.getEventHistory(),
           isInitialSync: false,
           appliedAction: result.stateUpdate.appliedAction,
+          undoStatus: result.stateUpdate.undoStatus,
           actedByPlayerId: result.stateUpdate.actedByPlayerId,
+        });
+        break;
+      }
+      case 'UNDO_REQUEST': {
+        const result = this.authority.handleUndoRequest(msg);
+        if (!result.ok) {
+          this.sendTo(conn, result.rejected);
+          return;
+        }
+        this.lastSyncedAt = this.now();
+        this.mirrorSnapshot();
+        this.broadcast(result.stateUpdate);
+        this.emitter.emit('stateUpdated', {
+          stateSeq: result.stateUpdate.stateSeq,
+          state: result.stateUpdate.state,
+          events: [],
+          eventHistory: this.authority.getEventHistory(),
+          isInitialSync: false,
+          undoApplied: true,
+          undoStatus: result.stateUpdate.undoStatus,
+          actedByPlayerId: result.stateUpdate.actedByPlayerId,
+        });
+        break;
+      }
+      case 'BOARD_PING': {
+        this.broadcast(msg, conn.peer);
+        this.requestCounter += 1;
+        this.emitter.emit('boardPing', {
+          id: `ping_p_${msg.timestampMs}_${this.requestCounter}`,
+          locationId: msg.locationId,
+          investigatorId: msg.investigatorId,
+          senderName: msg.senderName,
+          senderPlayerId: msg.senderPlayerId,
+          timestampMs: msg.timestampMs,
         });
         break;
       }
@@ -378,6 +418,10 @@ export class PeerJsHostTransport implements GameTransport {
     return this.authority.getEventHistory();
   }
 
+  getUndoStatus(): UndoStatus {
+    return this.authority.getUndoStatus();
+  }
+
   subscribe<K extends keyof TransportEventMap>(
     event: K,
     listener: TransportEventMap[K],
@@ -407,6 +451,7 @@ export class PeerJsHostTransport implements GameTransport {
     readonly difficulty?: Difficulty;
     readonly targetPlayerCount?: PlayerCount;
     readonly seed?: number | null;
+    readonly allowUndo?: boolean;
   }): void {
     if (this.disposed) return;
     const msg = this.authority.updateSettings(this.localPlayerId, patch);
@@ -437,6 +482,7 @@ export class PeerJsHostTransport implements GameTransport {
       events: result.stateUpdate.events,
       eventHistory: this.authority.getEventHistory(),
       isInitialSync: false,
+      undoStatus: result.stateUpdate.undoStatus,
       actedByPlayerId: this.localPlayerId,
     });
     return { ok: true };
@@ -488,9 +534,82 @@ export class PeerJsHostTransport implements GameTransport {
       eventHistory: this.authority.getEventHistory(),
       isInitialSync: false,
       appliedAction: handled.stateUpdate.appliedAction,
+      undoStatus: handled.stateUpdate.undoStatus,
       actedByPlayerId: this.localPlayerId,
     });
     return { ok: true, requestId };
+  }
+
+  async sendUndo(): Promise<SendActionResult> {
+    this.requestCounter += 1;
+    const requestId = `host_undo_${this.requestCounter}`;
+    if (this.disposed) {
+      return {
+        ok: false,
+        requestId,
+        code: 'disconnected',
+        reason: 'Host transport is closed.',
+      };
+    }
+    const handled = this.authority.handleUndoRequest({
+      protocolVersion: PROTOCOL_VERSION,
+      type: 'UNDO_REQUEST',
+      seq: this.authority.getStateSeq(),
+      requestId,
+      playerId: this.localPlayerId,
+    });
+    if (!handled.ok) {
+      this.emitter.emit('actionRejected', {
+        requestId: handled.rejected.requestId,
+        code: handled.rejected.code,
+        reason: handled.rejected.reason,
+        authoritativeStateSeq: handled.rejected.authoritativeStateSeq,
+      });
+      return {
+        ok: false,
+        requestId,
+        code: handled.rejected.code,
+        reason: handled.rejected.reason,
+      };
+    }
+    this.lastSyncedAt = this.now();
+    this.mirrorSnapshot();
+    this.broadcast(handled.stateUpdate);
+    this.emitter.emit('stateUpdated', {
+      stateSeq: handled.stateUpdate.stateSeq,
+      state: handled.stateUpdate.state,
+      events: [],
+      eventHistory: this.authority.getEventHistory(),
+      isInitialSync: false,
+      undoApplied: true,
+      undoStatus: handled.stateUpdate.undoStatus,
+      actedByPlayerId: this.localPlayerId,
+    });
+    return { ok: true, requestId };
+  }
+
+  sendBoardPing(locationId: LocationId, investigatorId: InvestigatorId, senderName: string): void {
+    if (this.disposed) return;
+    const timestampMs = this.now();
+    const msg: BoardPingMessage = {
+      protocolVersion: PROTOCOL_VERSION,
+      type: 'BOARD_PING',
+      locationId,
+      investigatorId,
+      senderName,
+      senderPlayerId: this.localPlayerId,
+      timestampMs,
+    };
+    this.broadcast(msg);
+    this.requestCounter += 1;
+    this.emitter.emit('boardPing', {
+      id: `ping_h_${timestampMs}_${this.requestCounter}`,
+      locationId,
+      investigatorId,
+      senderName,
+      senderPlayerId: this.localPlayerId,
+      timestampMs,
+    });
   }
 
   requestResync(): void {
@@ -619,6 +738,11 @@ export class PeerJsGuestTransport implements GameTransport {
   private stateSeq = 0;
   private state: GameState | null = null;
   private eventHistory: ResolutionEvent[] = [];
+  private undoStatus: UndoStatus = {
+    canUndo: false,
+    undoBlockedReason: UNDO_BLOCKED_EMPTY,
+    depth: 0,
+  };
   private status: ConnectionStatus = 'connecting';
   private latencyMs: number | null = null;
   private reconnectAttempt = 0;
@@ -817,6 +941,9 @@ export class PeerJsGuestTransport implements GameTransport {
         this.lobby = msg.lobby;
         this.emitConnectionChanged();
         this.emitter.emit('lobbyChanged', msg.lobby);
+        if (msg.undoStatus) {
+          this.undoStatus = msg.undoStatus;
+        }
         if (msg.state !== null) {
           this.state = msg.state;
           this.stateSeq = msg.stateSeq;
@@ -828,6 +955,7 @@ export class PeerJsGuestTransport implements GameTransport {
             events: [],
             eventHistory: this.eventHistory,
             isInitialSync: true,
+            undoStatus: this.undoStatus,
           });
         }
         break;
@@ -843,8 +971,13 @@ export class PeerJsGuestTransport implements GameTransport {
         }
         this.state = msg.state;
         this.stateSeq = msg.stateSeq;
-        if (msg.events.length > 0) {
+        if (msg.undoApplied && typeof msg.eventHistoryLength === 'number') {
+          this.eventHistory = this.eventHistory.slice(0, msg.eventHistoryLength);
+        } else if (msg.events.length > 0) {
           this.eventHistory.push(...msg.events);
+        }
+        if (msg.undoStatus) {
+          this.undoStatus = msg.undoStatus;
         }
         this.lastSyncedAt = now;
         this.mirrorSnapshot();
@@ -858,7 +991,21 @@ export class PeerJsGuestTransport implements GameTransport {
           eventHistory: this.eventHistory,
           isInitialSync: false,
           appliedAction: msg.appliedAction,
+          undoApplied: msg.undoApplied,
+          undoStatus: this.undoStatus,
           actedByPlayerId: msg.actedByPlayerId,
+        });
+        break;
+      }
+      case 'BOARD_PING': {
+        this.requestCounter += 1;
+        this.emitter.emit('boardPing', {
+          id: `ping_g_${msg.timestampMs}_${this.requestCounter}`,
+          locationId: msg.locationId,
+          investigatorId: msg.investigatorId,
+          senderName: msg.senderName,
+          senderPlayerId: msg.senderPlayerId,
+          timestampMs: msg.timestampMs,
         });
         break;
       }
@@ -968,6 +1115,10 @@ export class PeerJsGuestTransport implements GameTransport {
     return this.eventHistory;
   }
 
+  getUndoStatus(): UndoStatus {
+    return this.undoStatus;
+  }
+
   subscribe<K extends keyof TransportEventMap>(
     event: K,
     listener: TransportEventMap[K],
@@ -995,6 +1146,7 @@ export class PeerJsGuestTransport implements GameTransport {
     readonly difficulty?: Difficulty;
     readonly targetPlayerCount?: PlayerCount;
     readonly seed?: number | null;
+    readonly allowUndo?: boolean;
   }): void {
     // Only the host may mutate lobby settings; guests ignore cleanly.
   }
@@ -1044,6 +1196,69 @@ export class PeerJsGuestTransport implements GameTransport {
         });
       }, DEFAULT_ACTION_TIMEOUT_MS);
       this.pendingRequests.set(requestId, { resolve, timer });
+    });
+  }
+
+  sendUndo(): Promise<SendActionResult> {
+    this.requestCounter += 1;
+    const requestId = `gst_undo_${this.localPlayerId}_${this.requestCounter}`;
+    if (this.disposed || this.status !== 'connected') {
+      return Promise.resolve({
+        ok: false,
+        requestId,
+        code: 'disconnected',
+        reason: 'Not connected to the room host.',
+      });
+    }
+    const sent = this.send({
+      protocolVersion: PROTOCOL_VERSION,
+      type: 'UNDO_REQUEST',
+      seq: this.stateSeq,
+      requestId,
+      playerId: this.localPlayerId,
+    });
+    if (!sent) {
+      return Promise.resolve({
+        ok: false,
+        requestId,
+        code: 'disconnected',
+        reason: 'Failed to transmit undo request to host.',
+      });
+    }
+    return new Promise<SendActionResult>((resolve) => {
+      const timer = setTimeout(() => {
+        this.pendingRequests.delete(requestId);
+        resolve({
+          ok: false,
+          requestId,
+          code: 'disconnected',
+          reason: 'Timed out waiting for host undo confirmation.',
+        });
+      }, DEFAULT_ACTION_TIMEOUT_MS);
+      this.pendingRequests.set(requestId, { resolve, timer });
+    });
+  }
+
+  sendBoardPing(locationId: LocationId, investigatorId: InvestigatorId, senderName: string): void {
+    if (this.disposed) return;
+    const timestampMs = this.now();
+    this.send({
+      protocolVersion: PROTOCOL_VERSION,
+      type: 'BOARD_PING',
+      locationId,
+      investigatorId,
+      senderName,
+      senderPlayerId: this.localPlayerId,
+      timestampMs,
+    });
+    this.requestCounter += 1;
+    this.emitter.emit('boardPing', {
+      id: `ping_gloc_${timestampMs}_${this.requestCounter}`,
+      locationId,
+      investigatorId,
+      senderName,
+      senderPlayerId: this.localPlayerId,
+      timestampMs,
     });
   }
 

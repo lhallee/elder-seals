@@ -9,6 +9,7 @@ import type {
   GameAction,
   GameState,
   InvestigatorId,
+  LocationId,
   PlayerCount,
   ResolutionEvent,
 } from '../engine/types';
@@ -18,10 +19,12 @@ import {
   createSavedGameBundle,
   PROTOCOL_VERSION,
   type ActionRejectionCode,
+  type BoardPing,
   type ConnectionStatus,
   type GameMode,
   type LobbyState,
   type SavedGameBundle,
+  type UndoStatus,
 } from './protocol';
 import { saveMirroredSnapshot } from './storage';
 
@@ -45,6 +48,8 @@ export interface StateUpdatedEvent {
   readonly eventHistory?: readonly ResolutionEvent[];
   readonly isInitialSync: boolean;
   readonly appliedAction?: GameAction;
+  readonly undoApplied?: boolean;
+  readonly undoStatus?: UndoStatus;
   readonly actedByPlayerId?: string;
 }
 
@@ -59,6 +64,7 @@ export interface TransportEventMap {
   lobbyChanged: (lobby: LobbyState) => void;
   stateUpdated: (payload: StateUpdatedEvent) => void;
   actionRejected: (payload: ActionRejectedEvent) => void;
+  boardPing: (ping: BoardPing) => void;
   connectionChanged: (status: RoomConnectionInfo) => void;
   hostMigrated: (payload: {
     readonly newRoomCode: string;
@@ -83,6 +89,7 @@ export interface GameTransport {
   getLobby(): LobbyState | null;
   getLatestState(): { readonly stateSeq: number; readonly state: GameState } | null;
   getEventHistory(): readonly ResolutionEvent[];
+  getUndoStatus?(): UndoStatus;
   subscribe<K extends keyof TransportEventMap>(
     event: K,
     listener: TransportEventMap[K],
@@ -98,6 +105,7 @@ export interface GameTransport {
     readonly difficulty?: Difficulty;
     readonly targetPlayerCount?: PlayerCount;
     readonly seed?: number | null;
+    readonly allowUndo?: boolean;
   }): void;
 
   setLocalSeats?(seats: readonly LocalSeatDraft[]): void;
@@ -108,6 +116,8 @@ export interface GameTransport {
     | { readonly ok: false; readonly reason: string };
 
   sendAction(action: GameAction): Promise<SendActionResult>;
+  sendUndo?(): Promise<SendActionResult>;
+  sendBoardPing?(locationId: LocationId, investigatorId: InvestigatorId, senderName: string): void;
   requestResync(): void;
   restoreFromBundle(bundle: SavedGameBundle):
     | { readonly ok: true }
@@ -170,6 +180,7 @@ export interface LocalTransportOptions {
   readonly engine: EngineAdapter;
   readonly difficulty?: Difficulty;
   readonly targetPlayerCount?: PlayerCount;
+  readonly allowUndo?: boolean;
   readonly storage?: StorageLike | null;
   readonly now?: () => number;
 }
@@ -200,6 +211,7 @@ export class LocalGameTransport implements GameTransport {
       engine: options.engine,
       difficulty: options.difficulty,
       targetPlayerCount: options.targetPlayerCount,
+      allowUndo: options.allowUndo,
       now: this.now,
     });
   }
@@ -235,6 +247,10 @@ export class LocalGameTransport implements GameTransport {
     return this.authority.getEventHistory();
   }
 
+  getUndoStatus(): UndoStatus {
+    return this.authority.getUndoStatus();
+  }
+
   getLocalSeats(): readonly LocalSeatDraft[] {
     return this.authority.getLocalSeats();
   }
@@ -267,6 +283,7 @@ export class LocalGameTransport implements GameTransport {
     readonly difficulty?: Difficulty;
     readonly targetPlayerCount?: PlayerCount;
     readonly seed?: number | null;
+    readonly allowUndo?: boolean;
   }): void {
     if (this.disposed) return;
     const msg = this.authority.updateSettings(this.localPlayerId, patch);
@@ -302,6 +319,7 @@ export class LocalGameTransport implements GameTransport {
       events: result.stateUpdate.events,
       eventHistory: this.authority.getEventHistory(),
       isInitialSync: false,
+      undoStatus: result.stateUpdate.undoStatus,
       actedByPlayerId: this.localPlayerId,
     });
     return { ok: true };
@@ -352,9 +370,71 @@ export class LocalGameTransport implements GameTransport {
       eventHistory: this.authority.getEventHistory(),
       isInitialSync: false,
       appliedAction: handled.stateUpdate.appliedAction,
+      undoStatus: handled.stateUpdate.undoStatus,
       actedByPlayerId: this.localPlayerId,
     });
     return { ok: true, requestId };
+  }
+
+  async sendUndo(): Promise<SendActionResult> {
+    this.requestCounter += 1;
+    const requestId = `loc_undo_${this.requestCounter}`;
+    if (this.disposed) {
+      return {
+        ok: false,
+        requestId,
+        code: 'disconnected',
+        reason: 'Local session is closed.',
+      };
+    }
+    const handled = this.authority.handleUndoRequest({
+      protocolVersion: PROTOCOL_VERSION,
+      type: 'UNDO_REQUEST',
+      seq: this.authority.getStateSeq(),
+      requestId,
+      playerId: this.localPlayerId,
+    });
+    if (!handled.ok) {
+      this.emitter.emit('actionRejected', {
+        requestId: handled.rejected.requestId,
+        code: handled.rejected.code,
+        reason: handled.rejected.reason,
+        authoritativeStateSeq: handled.rejected.authoritativeStateSeq,
+      });
+      return {
+        ok: false,
+        requestId,
+        code: handled.rejected.code,
+        reason: handled.rejected.reason,
+      };
+    }
+    this.lastSyncedAt = this.now();
+    this.mirrorSnapshot();
+    this.emitter.emit('stateUpdated', {
+      stateSeq: handled.stateUpdate.stateSeq,
+      state: handled.stateUpdate.state,
+      events: [],
+      eventHistory: this.authority.getEventHistory(),
+      isInitialSync: false,
+      undoApplied: true,
+      undoStatus: handled.stateUpdate.undoStatus,
+      actedByPlayerId: this.localPlayerId,
+    });
+    return { ok: true, requestId };
+  }
+
+  sendBoardPing(locationId: LocationId, investigatorId: InvestigatorId, senderName: string): void {
+    if (this.disposed) return;
+    const timestampMs = this.now();
+    this.requestCounter += 1;
+    this.emitter.emit('boardPing', {
+      id: `ping_loc_${timestampMs}_${this.requestCounter}`,
+      locationId,
+      investigatorId,
+      senderName,
+      senderPlayerId: this.localPlayerId,
+      timestampMs,
+    });
   }
 
   requestResync(): void {
@@ -367,6 +447,7 @@ export class LocalGameTransport implements GameTransport {
         events: [],
         eventHistory: this.authority.getEventHistory(),
         isInitialSync: true,
+        undoStatus: this.authority.getUndoStatus(),
       });
     }
   }
@@ -393,6 +474,7 @@ export class LocalGameTransport implements GameTransport {
       events: [],
       eventHistory: this.authority.getEventHistory(),
       isInitialSync: true,
+      undoStatus: restored.stateUpdate.undoStatus,
     });
     return { ok: true };
   }

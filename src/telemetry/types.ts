@@ -64,6 +64,8 @@ export interface GameTelemetryRecord {
   readonly difficulty: Difficulty;
   readonly playerCount: PlayerCount;
   readonly seed: number;
+  /** Whether rule-safe Undo was enabled in room settings for this run. */
+  readonly allowUndo?: boolean;
   /** Exact SetupConfig passed to `createGame(setup)` for deterministic CI replay. */
   readonly setup: SetupConfig;
   readonly investigators: readonly InvestigatorId[];

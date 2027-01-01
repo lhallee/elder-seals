@@ -12,6 +12,9 @@ export {
 
 export {
   HostAuthority,
+  UNDO_BLOCKED_AFTER_REVEAL,
+  UNDO_BLOCKED_DISABLED,
+  UNDO_BLOCKED_EMPTY,
   type ActionHandlingResult,
   type HostAuthorityOptions,
   type JoinHandlingResult,
@@ -46,6 +49,7 @@ export {
   isNetMessage,
   isValidDifficulty,
   isValidInvestigatorId,
+  isValidLocationId,
   parseNetMessage,
   parseSavedGameBundle,
   PROTOCOL_VERSION,
@@ -58,6 +62,8 @@ export {
   type ActionRejectedMessage,
   type ActionRejectionCode,
   type ActionRequestMessage,
+  type BoardPing,
+  type BoardPingMessage,
   type ConnectionStatus,
   type ErrorNoticeMessage,
   type GameMode,
@@ -79,6 +85,8 @@ export {
   type ResyncRequestMessage,
   type SavedGameBundle,
   type StateUpdateMessage,
+  type UndoRequestMessage,
+  type UndoStatus,
   type WelcomeMessage,
 } from './protocol';
 

@@ -38,6 +38,7 @@ export {
 } from './sound';
 
 export {
+  BOARD_PING_TTL_MS,
   useGameController,
   type GameControllerViewModel,
   type ImportSaveResult,
