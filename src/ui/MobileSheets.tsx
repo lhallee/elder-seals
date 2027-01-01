@@ -233,11 +233,11 @@ export function OldOnesSheet({ track, rate, cultists, shoggoths, deckCount, drea
 
 /* -------------------------------------- Menu -------------------------------------- */
 
-export function MenuSheet({ controller: c, landscape, onOpenArchive, onOpenKeeper, onOpenRules, onClose }: { controller: GameControllerViewModel; landscape: boolean; onOpenArchive: () => void; onOpenKeeper: () => void; onOpenRules: (tab: RuleTab) => void; onClose: () => void }) {
+export function MenuSheet({ controller: c, landscape, onOpenArchive, onOpenKeeper, onOpenRules, onOpenTutorial, onLeaveLesson, onClose }: { controller: GameControllerViewModel; landscape: boolean; onOpenArchive: () => void; onOpenKeeper: () => void; onOpenRules: (tab: RuleTab) => void; onOpenTutorial?: () => void; /** Set inside a lesson, whose board has no session of its own. */ onLeaveLesson?: () => void; onClose: () => void }) {
   const room = isOnline(c) && c.roomStatus.roomCode !== null;
   const line = CONNECTION[c.roomStatus.status];
   return (
-    <BottomSheet name="menu" title="Menu" landscape={landscape} reach={78} onClose={onClose} aside={isOnline(c) ? <span className="truncate font-semibold" style={{ color: line.ink }}>{line.label}</span> : <span className="font-semibold text-[#f3e6c6]">{c.mode === 'local' ? 'Pass-and-Play' : 'Solo'}</span>}>
+    <BottomSheet name="menu" title="Menu" landscape={landscape} reach={78} onClose={onClose} aside={isOnline(c) ? <span className="truncate font-semibold" style={{ color: line.ink }}>{line.label}</span> : <span className="font-semibold text-[#f3e6c6]">{onLeaveLesson ? 'Tutorial' : c.mode === 'local' ? 'Pass-and-Play' : 'Solo'}</span>}>
       <div className="grid grid-cols-3 gap-2 pt-1">
         <button type="button" data-mute aria-pressed={c.sound.muted} onClick={c.sound.toggleMute} className={`brass-btn ${wide} !text-[14px]`}>{c.sound.muted ? <VolumeX size={18} /> : <Volume2 size={18} />}{c.sound.muted ? 'Muted' : 'Sound'}</button>
         <button type="button" data-open-rules onClick={() => onOpenRules('Turn Flow')} className={`brass-btn ${wide} !text-[14px]`}><BookOpen size={18} />Rules</button>
@@ -247,7 +247,7 @@ export function MenuSheet({ controller: c, landscape, onOpenArchive, onOpenKeepe
       <SeatsPanel controller={c} />
       <WatcherNote spectators={c.spectators} localPlayerId={c.localPlayerId} />
       <TablePreferences controller={c} />
-      <div className="mt-2 grid gap-2 lying:grid-cols-2"><SessionItems controller={c} onOpenArchive={onOpenArchive} onOpenKeeper={onOpenKeeper} onClose={onClose} /></div>
+      <div className="mt-2 grid gap-2 lying:grid-cols-2"><SessionItems controller={c} onOpenArchive={onOpenArchive} onOpenKeeper={onOpenKeeper} onOpenTutorial={onOpenTutorial} onLeaveLesson={onLeaveLesson} onClose={onClose} /></div>
     </BottomSheet>
   );
 }

@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, lazy, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { LOCATION_IDS } from '../engine/catalog';
 import { FIXTURE_IDS, type FixtureId } from '../engine/fixtures';
 import type { ActionCategory } from '../engine/types';
 import { useGameController, type GameNotice, type UseGameControllerOptions } from '../state/useGameController';
+import type { TutorialSessionRequest } from '../tutorial/types';
 import { CALLOUT_IDS } from './FunCallouts';
 import { LiveTabletop } from './LiveTabletop';
 import { RoomLobby } from './RoomLobby';
@@ -14,6 +15,18 @@ import type { View } from './views';
 const VIEW_FIXTURE: Readonly<Partial<Record<View, FixtureId>>> = {
   tabletop: 'midgame_crisis', theater: 'dread_rising_cascade', rules: 'midgame_crisis', victory: 'victory', defeat: 'defeat',
 };
+
+const TutorialOverlay = lazy(() => import('../tutorial/TutorialOverlay'));
+
+/** The lesson an address asks for. Anything out of range falls to the nearest lesson there is. */
+function askedLesson(params: URLSearchParams): TutorialSessionRequest | null {
+  const asked = params.get('tutorial');
+  if (asked === 'hub') return { module: 'hub' };
+  if (asked === 'm1' || asked === 'm2') return { module: asked, step: Number(params.get('step') ?? 1) || 1 };
+  if (asked !== 'm3') return null;
+  const players = ([2, 3, 4] as const).find((n) => String(n) === params.get('players')) ?? 2;
+  return { module: 'm3', players, drill: (['opening', 'triage', 'endgame'] as const).find((d) => d === params.get('drill')) ?? 'opening' };
+}
 
 const NO_NOTICES: readonly GameNotice[] = [];
 const SAMPLE_NOTICES: readonly GameNotice[] = [
@@ -37,11 +50,16 @@ const SAMPLE_NOTICES: readonly GameNotice[] = [
  * `cinema=defeat` or `cinema=victory` plays that ending over the table, and `freeze=1` holds it at its fullest, or at
  * `at=<ms>`. `spawn=ambush` stops the theater on a real Ambush. `coach=1` turns the coach on, and `coachOpen=1` spreads
  * its suggestions out. `bots=N` has Bots play the last seats of a sample room, in the lobby or at the table.
+ *
+ * `tutorial=hub`, or `tutorial=m1` or `m2` at `step=N`, or `tutorial=m3` with `players=N` and `drill=<name>`, opens the
+ * tutorial over the screen. `tutorial=strategy` opens the manual at its Strategy Guide.
  */
 export default function InspectedGame({ view, params }: { view: View; params: URLSearchParams }) {
   const fixture = FIXTURE_IDS.find((id) => id === params.get('fixture')) ?? VIEW_FIXTURE[view];
   if (params.get('crash') === '1') throw new Error('This tear was asked for with ?crash=1.');
-  const step = Number(params.get('step') ?? 0);
+  const [lesson, setLesson] = useState(() => askedLesson(params));
+  // A lesson counts its own steps.
+  const step = lesson ? 0 : Number(params.get('step') ?? 0);
   const archive = params.get('archive') === '1';
   const inventory = params.get('inventory') === '1';
   const ledger = params.get('ledger') === 'player' ? 'player' : params.get('discard') === '1' || params.get('ledger') === 'summoning' ? 'summoning' : null;
@@ -94,6 +112,13 @@ export default function InspectedGame({ view, params }: { view: View; params: UR
   }, []);
 
   if (view === 'ward') return <WardGate onSubmit={c.unlockWard} inviteRoomCode={c.pendingInviteRoomCode} inviteAsSpectator={c.pendingInviteAsSpectator} />;
-  if (!fixture) return c.liveState ? <LiveTabletop controller={c} /> : <RoomLobby controller={c} initialArchive={archive} initialKeeper={keeper} />;
-  return c.liveState && <LiveTabletop controller={c} initialRules={view === 'rules'} initialLedger={ledger} initialArchive={archive} initialInventory={inventory} initialMenu={menu} initialKeeper={keeper} pinnedTooltip={params.get('pin') as ActionCategory | null} initialCallout={callout} freezeCallout={frozen} initialCinema={reel} quietEnding={!plays} initialCoachOpen={params.get('coachOpen') === '1'} />;
+  const learning = lesson !== null;
+  const under = (screen: ReactNode) => (
+    <>
+      <div className="contents" inert={learning} data-beneath={learning && lesson.module !== 'hub' ? '' : undefined}>{screen}</div>
+      {lesson && <Suspense fallback={<div className="a-late fixed inset-0 z-[60] bg-[#050302]/60" role="status" aria-label="Opening the tutorial" />}><TutorialOverlay request={lesson} onRequest={setLesson} onExit={() => setLesson(null)} live={c} /></Suspense>}
+    </>
+  );
+  if (!fixture) return under(c.liveState ? <LiveTabletop controller={c} onOpenTutorial={setLesson} asleep={learning} /> : <RoomLobby controller={c} initialArchive={archive} initialKeeper={keeper} onOpenTutorial={setLesson} learning={learning} />);
+  return under(c.liveState && <LiveTabletop controller={c} onOpenTutorial={setLesson} asleep={learning} initialRules={view === 'rules' && (params.get('tutorial') === 'strategy' ? 'Strategy Guide' : true)} initialLedger={ledger} initialArchive={archive} initialInventory={inventory} initialMenu={menu} initialKeeper={keeper} pinnedTooltip={params.get('pin') as ActionCategory | null} initialCallout={callout} freezeCallout={frozen} initialCinema={reel} quietEnding={!plays} initialCoachOpen={params.get('coachOpen') === '1'} />);
 }

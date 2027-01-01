@@ -2,6 +2,7 @@ import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import { ElderCrestSvg, SharedSvgDefs } from './assets/svgArtwork';
 import { isWardUnlocked } from './auth/wardGate';
 import { useGameController } from './state/useGameController';
+import type { TutorialSessionRequest } from './tutorial/types';
 import { WardGate } from './ui/WardGate';
 import { VIEWS, type View } from './ui/views';
 import { whenIdle } from './ui/whenIdle';
@@ -10,6 +11,8 @@ const loadTabletop = () => import('./ui/LiveTabletop');
 const loadLobby = () => import('./ui/RoomLobby');
 const LiveTabletop = lazy(() => loadTabletop().then((m) => ({ default: m.LiveTabletop })));
 const RoomLobby = lazy(() => loadLobby().then((m) => ({ default: m.RoomLobby })));
+/** The lessons and their boards. Nobody who does not ask for them ever fetches them. */
+const TutorialOverlay = lazy(() => import('./tutorial/TutorialOverlay'));
 /** Brings the sample games with it, so it is fetched only when a screen is asked for by name. */
 const InspectedGame = lazy(() => import('./ui/InspectedGame'));
 
@@ -28,6 +31,7 @@ function LayingTheTable() {
 function LiveGame() {
   const c = useGameController();
   const { wardUnlocked, mode, lobby, pendingInviteRoomCode, openSoloLobby } = c;
+  const [lesson, setLesson] = useState<TutorialSessionRequest | null>(null);
   // Leaving a table reopens the lobby with the party size, difficulty, undo and deal settings it was played at.
   const lastTable = useRef(lobby);
   useEffect(() => { if (lobby) lastTable.current = lobby; }, [lobby]);
@@ -39,7 +43,14 @@ function LiveGame() {
   useEffect(() => whenIdle(() => { void loadLobby(); void loadTabletop(); }), []);
 
   if (!wardUnlocked) return <WardGate onSubmit={c.unlockWard} inviteRoomCode={pendingInviteRoomCode} inviteAsSpectator={c.pendingInviteAsSpectator} />;
-  return c.liveState ? <LiveTabletop controller={c} /> : <RoomLobby controller={c} />;
+  const learning = lesson !== null;
+  // The table stays mounted and connected under a lesson. It only stops answering, and holds still while it cannot be seen.
+  return (
+    <>
+      <div className="contents" inert={learning} data-beneath={learning && lesson.module !== 'hub' ? '' : undefined}>{c.liveState ? <LiveTabletop controller={c} onOpenTutorial={setLesson} asleep={learning} /> : <RoomLobby controller={c} onOpenTutorial={setLesson} learning={learning} />}</div>
+      {lesson && <Suspense fallback={<div className="a-late fixed inset-0 z-[60] bg-[#050302]/60" role="status" aria-label="Opening the tutorial" />}><TutorialOverlay request={lesson} onRequest={setLesson} onExit={() => setLesson(null)} live={c} /></Suspense>}
+    </>
+  );
 }
 
 /** The screen an address asks to look over, by its own name or by something only one screen shows. */
@@ -47,6 +58,7 @@ function inspectedView(params: URLSearchParams): View | null {
   const named = VIEWS.find((v) => v === params.get('view'));
   if (named) return named;
   if (params.has('fixture') || params.has('spawn')) return 'tabletop';
+  if (params.has('tutorial')) return params.get('tutorial') === 'strategy' ? 'rules' : 'lobby';
   return (['victory', 'defeat'] as const).find((v) => v === params.get('cinema')) ?? null;
 }
 

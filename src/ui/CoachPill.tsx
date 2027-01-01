@@ -12,6 +12,8 @@ export interface CoachPillProps {
   readonly layout: 'desktop' | 'portrait' | 'landscape';
   readonly initialOpen?: boolean;
   readonly onApply: (action: GameAction) => void;
+  /** Keeps every suggestion back until it is asked for, and again after each move, so the player thinks first. The odds still show. */
+  readonly hideAdviceByDefault?: boolean;
 }
 
 /** Always clear of the chart's own controls: beneath the row of them upright, and beside the column of them on its side. */
@@ -27,8 +29,12 @@ const percent = (p: number): number => Math.round(Math.max(0, Math.min(1, p)) * 
 const hope = (p: number): string => (p >= 0.6 ? '#6fe0b0' : p >= 0.3 ? '#ffcf5e' : '#ff8d7a');
 
 /** The advice for this turn, on a brass plate over the chart. It moves nothing beneath it, and with the coach off it is not there at all. */
-export function CoachPill({ coach, canApply, unfolding, layout, initialOpen = false, onApply }: CoachPillProps) {
-  const [open, setOpen] = useState(initialOpen);
+export function CoachPill({ coach, canApply, unfolding, layout, initialOpen = false, onApply, hideAdviceByDefault = false }: CoachPillProps) {
+  const [wanted, setOpen] = useState(initialOpen);
+  /** The advice the player has asked to see. The next move brings fresh advice, which is veiled in its turn. */
+  const [asked, setAsked] = useState<CoachViewModel['suggestions'] | null>(null);
+  const veiled = hideAdviceByDefault && coach.suggestions.length > 0 && asked !== coach.suggestions;
+  const open = wanted && !veiled && !(hideAdviceByDefault && coach.suggestions.length === 0);
   // The last reading stands while events play, so the plate does not blink between one turn and the next.
   const last = useRef<number | null>(null);
   if (coach.winProb !== null) last.current = coach.winProb;
@@ -42,20 +48,20 @@ export function CoachPill({ coach, canApply, unfolding, layout, initialOpen = fa
 
   const waking = coach.loading || !coach.ready;
   const top = coach.suggestions[0];
-  const advice = waking ? 'The coach is reading the chart' : top ? `Coach: ${top.label}` : unfolding ? 'Coach: waiting on the events' : 'Coach: nothing to advise now';
-  const ready = canApply && top !== undefined;
+  const advice = waking ? 'The coach is reading the chart' : veiled ? 'Show Coach Advice' : top ? `Coach: ${top.label}` : unfolding ? 'Coach: waiting on the events' : 'Coach: nothing to advise now';
+  const ready = canApply && top !== undefined && !veiled;
   const gilt = 'gilt-btn flex-none font-display font-bold';
   return (
-    <section data-coach-pill={layout} aria-label="AI Strategy Coach" className={`a-stage pointer-events-none absolute z-[41] flex flex-col gap-1.5 ${BERTH[layout]}`}>
+    <section data-coach-pill={layout} data-coach-veiled={veiled || undefined} aria-label="AI Strategy Coach" className={`a-stage pointer-events-none absolute z-[41] flex flex-col gap-1.5 ${BERTH[layout]}`}>
       <div className="pointer-events-auto flex flex-none items-center gap-1.5 rounded-[7px] py-1 pl-1.5 pr-1.5" style={{ background: 'linear-gradient(180deg,#4a3b1c,#241b0c 70%,#1a1308)', boxShadow: 'inset 0 0 0 1.5px #d9b563, inset 0 2px 0 rgb(255 236 180 / .28), 0 5px 16px rgb(0 0 0 / .6)' }}>
-        <button type="button" data-coach-expand aria-expanded={open} aria-label={open ? 'Hide the top suggestions' : 'Show the top suggestions'} onClick={() => setOpen((v) => !v)} className="flex min-w-0 flex-1 items-center gap-2 rounded-[5px] text-left hover:bg-white/[.06]">
+        <button type="button" data-coach-expand aria-expanded={open} aria-label={open ? 'Hide the top suggestions' : veiled ? 'Show Coach Advice' : 'Show the top suggestions'} onClick={() => { setAsked(coach.suggestions); setOpen(!open); }} className="flex min-w-0 flex-1 items-center gap-2 rounded-[5px] text-left hover:bg-white/[.06]">
           <span className="relative flex h-[38px] w-[38px] flex-none items-center justify-center rounded-full" style={{ background: winProb === null ? '#4d3f22' : `conic-gradient(${hope(winProb)} ${winProb * 360}deg, #4d3f22 0)`, boxShadow: '0 0 0 1px #120c04' }} aria-hidden>
             <span className="flex h-[29px] w-[29px] items-center justify-center rounded-full bg-[#171006] text-[#ffe08a]"><Compass size={17} /></span>
           </span>
           <span className="min-w-0 flex-1">
             <span data-coach-winprob className="block whitespace-nowrap text-[14px] font-bold leading-[17px]" style={{ color: waking || winProb === null ? '#ffe3a0' : hope(winProb) }}>{waking ? 'Loading AI…' : winProb === null ? 'Win Prob: —' : `Win Prob: ${percent(winProb)}%`}</span>
             {/* A long move gives way before its odds do. */}
-            <span className="flex gap-1 text-[13.5px] font-medium leading-[17px] text-[#f3e6c6]" title={advice}><span className="truncate">{advice}</span>{top && !waking && <span className="flex-none text-[#dcc899]">({percent(top.prob)}%)</span>}</span>
+            <span className="flex gap-1 text-[13.5px] font-medium leading-[17px] text-[#f3e6c6]" title={advice}><span className={veiled ? 'truncate font-bold text-[#ffe08a] underline decoration-[#b89347] underline-offset-[3px]' : 'truncate'}>{advice}</span>{top && !waking && !veiled && <span className="flex-none text-[#dcc899]">({percent(top.prob)}%)</span>}</span>
           </span>
           <ChevronDown size={18} className="flex-none text-[#f3dda0] transition-transform" style={{ transform: open ? 'rotate(180deg)' : undefined }} aria-hidden />
         </button>

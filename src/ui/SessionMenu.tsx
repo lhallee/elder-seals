@@ -1,4 +1,4 @@
-import { Anchor, Check, Copy, Download, Eye, Info, KeyRound, LibraryBig, LockKeyhole, LogOut, RefreshCw, Share2, TriangleAlert, Users, Volume2, VolumeX, X } from 'lucide-react';
+import { Anchor, Check, Copy, Download, Eye, GraduationCap, Info, KeyRound, LibraryBig, LockKeyhole, LogOut, RefreshCw, Share2, TriangleAlert, Users, Volume2, VolumeX, X } from 'lucide-react';
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { InvestigatorPawnSvg } from '../assets/svgArtwork';
 import { INVESTIGATORS } from '../engine/catalog';
@@ -240,7 +240,7 @@ export function TablePreferences({ controller: c }: { controller: GameController
 }
 
 /** Everything to do with this table as a session, for the desktop menu and the phone's sheet alike. */
-export function SessionItems({ controller: c, onOpenArchive, onOpenKeeper, onClose }: { controller: GameControllerViewModel; onOpenArchive: () => void; onOpenKeeper: () => void; onClose: () => void }) {
+export function SessionItems({ controller: c, onOpenArchive, onOpenKeeper, onOpenTutorial, onLeaveLesson, onClose }: { controller: GameControllerViewModel; onOpenArchive: () => void; onOpenKeeper: () => void; onOpenTutorial?: () => void; /** Set inside a lesson, whose board has no session to keep, share or lock. */ onLeaveLesson?: () => void; onClose: () => void }) {
   const { roomCode, inviteUrl } = c.roomStatus;
   const invite = useInvite(roomCode, inviteUrl);
   const online = isOnline(c);
@@ -248,6 +248,8 @@ export function SessionItems({ controller: c, onOpenArchive, onOpenKeeper, onClo
   const item = (icon: ReactNode, label: string, note: string, onClick: () => void) => (
     <button key={label} type="button" onClick={onClick} className="brass-btn flex w-full items-center gap-2.5 px-3 py-1.5 text-left"><span className="flex-none text-[#f3dda0]">{icon}</span><span className="leading-tight"><span className="block text-[15px] font-semibold">{label}</span><span className="block text-[13px] opacity-80">{note}</span></span></button>
   );
+  const tutorial = onOpenTutorial && <button type="button" data-open-tutorial onClick={onOpenTutorial} className="brass-btn flex w-full items-center gap-2.5 px-3 py-1.5 text-left"><GraduationCap size={17} className="flex-none text-[#f3dda0]" /><span className="leading-tight"><span className="block text-[15px] font-semibold">Interactive Tutorial</span><span className="block text-[13px] opacity-80">{onLeaveLesson ? 'Choose another lesson or drill' : 'This game waits where you leave it'}</span></span></button>;
+  if (onLeaveLesson) return <>{tutorial}{item(<LogOut size={17} />, 'Leave the Tutorial', 'Back to where you were', onLeaveLesson)}</>;
   return (
     <>
       <button type="button" data-open-keeper onClick={onOpenKeeper} className={`brass-btn ${gm.controlAllSeats ? 'is-on' : ''} flex w-full items-center gap-2.5 px-3 py-1.5 text-left`}>
@@ -256,6 +258,7 @@ export function SessionItems({ controller: c, onOpenArchive, onOpenKeeper, onClo
       {online && inviteUrl && item(<Share2 size={17} />, invite.outcome === 'copied' ? 'Invite Link Copied' : 'Share Invite', 'Message, mail, or any app', invite.share)}
       {item(<Download size={17} />, 'Export JSON Save', 'Keep this turn as a file', () => { const json = c.exportSave(); if (json) downloadText(`elder-seals-turn-${c.liveState?.turnNumber ?? 0}.json`, json); })}
       {item(<LibraryBig size={17} />, 'Study Archive', `${c.telemetry.archive.length} recorded, ${c.telemetry.currentActionCount} actions logged this run`, onOpenArchive)}
+      {tutorial}
       {c.mode === 'online_guest' && item(<RefreshCw size={17} />, 'Request Resync', 'Fetch the host’s latest board', c.requestResync)}
       {c.mode === 'online_guest' && !c.isSpectator && item(<Anchor size={17} />, 'Claim Host & Resume', 'Carry the game on with this room code', () => { onClose(); void c.takeOverHost(); })}
       {item(<LogOut size={17} />, 'Return to Lobby', 'The last board stays saved here', c.leaveRoom)}
@@ -264,7 +267,7 @@ export function SessionItems({ controller: c, onOpenArchive, onOpenKeeper, onClo
   );
 }
 
-export function SessionMenu({ controller: c, onOpenArchive, onOpenKeeper, onClose }: { controller: GameControllerViewModel; onOpenArchive: () => void; onOpenKeeper: () => void; onClose: () => void }) {
+export function SessionMenu({ controller: c, onOpenArchive, onOpenKeeper, onOpenTutorial, onLeaveLesson, onClose }: { controller: GameControllerViewModel; onOpenArchive: () => void; onOpenKeeper: () => void; onOpenTutorial?: () => void; onLeaveLesson?: () => void; onClose: () => void }) {
   useEscape(onClose);
   const online = isOnline(c) && c.roomStatus.roomCode !== null;
   return (
@@ -274,14 +277,14 @@ export function SessionMenu({ controller: c, onOpenArchive, onOpenKeeper, onClos
         <h2 className="mb-2.5 font-display text-[15.5px] font-bold text-[#f3dda0]">Session and Recovery</h2>
         {online ? <RoomCard controller={c} /> : (
           <div className="parchment mb-2.5 rounded-[3px] px-3 py-2">
-            <div className="num text-[18px] font-semibold">{c.mode === 'local' ? 'Pass-and-Play' : 'Solo'}</div>
-            <div className="text-[14px]">Playing on this device</div>
+            <div className="num text-[18px] font-semibold">{onLeaveLesson ? 'Tutorial' : c.mode === 'local' ? 'Pass-and-Play' : 'Solo'}</div>
+            <div className="text-[14px]">{onLeaveLesson ? 'A practice board. Nothing here is saved.' : 'Playing on this device'}</div>
           </div>
         )}
         <SeatsPanel controller={c} />
         <WatcherNote spectators={c.spectators} localPlayerId={c.localPlayerId} />
         <TablePreferences controller={c} />
-        <div className="space-y-1.5"><SessionItems controller={c} onOpenArchive={onOpenArchive} onOpenKeeper={onOpenKeeper} onClose={onClose} /></div>
+        <div className="space-y-1.5"><SessionItems controller={c} onOpenArchive={onOpenArchive} onOpenKeeper={onOpenKeeper} onOpenTutorial={onOpenTutorial} onLeaveLesson={onLeaveLesson} onClose={onClose} /></div>
       </section>
     </>
   );

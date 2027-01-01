@@ -350,6 +350,19 @@ button:disabled { cursor: not-allowed; }
 /* A cause pinned to the chart prints at one size however small the chart is drawn. */
 .map-cause { transform: scale(var(--cause, var(--label, 1))); }
 
+/* ------------------------------ The tutorial ------------------------------ */
+/* A brass ring round the thing a step speaks of. It takes no pointer, so what it marks can be pressed through it. */
+.tutorial-ring {
+  position: absolute; left: 0; top: 0; z-index: 85; pointer-events: none; border-radius: 9px;
+  box-shadow: inset 0 0 0 1px rgb(36 23 6 / .8), 0 0 0 2.5px #ffe08a, 0 0 0 4px #5d4216, 0 0 0 5.5px #d9b563;
+}
+/* The halo is painted once and only its opacity moves. Under a finger there is none, and the ring holds still. */
+@media (pointer: fine) and (min-width: 900px) and (min-height: 501px) {
+  .tutorial-ring::after { content: ''; position: absolute; inset: -6px; border-radius: 14px; box-shadow: 0 0 22px 7px rgb(255 214 110 / .62); animation: glow 2.4s ease-in-out infinite; }
+}
+/* A table wholly covered by a lesson keeps its line and its state, and stops moving until it is seen again. */
+[data-beneath] :is(*, *::before, *::after) { animation-play-state: paused !important; }
+
 /* ------------------------------ Phones ------------------------------ */
 .thumb-row { display: flex; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; }
 .thumb-row::-webkit-scrollbar { display: none; }

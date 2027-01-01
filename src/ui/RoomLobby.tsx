@@ -1,10 +1,11 @@
-import { Check, Compass, Copy, Dices, DoorOpen, Eye, FileUp, History, KeyRound, LibraryBig, LockKeyhole, LogOut, Plus, RotateCw, Scale, Share2, Shuffle, Undo2, Users, Wifi, WifiOff, X, type LucideIcon } from 'lucide-react';
-import { Suspense, lazy, useEffect, useState, type ReactNode } from 'react';
+import { Check, Compass, Copy, Dices, DoorOpen, Eye, FileUp, GraduationCap, History, KeyRound, LibraryBig, LockKeyhole, LogOut, Plus, RotateCw, Scale, Share2, Shuffle, Undo2, Users, Wifi, WifiOff, X, type LucideIcon } from 'lucide-react';
+import { Suspense, lazy, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { ElderCrestSvg, InvestigatorPawnSvg } from '../assets/svgArtwork';
 import { DIFFICULTIES, INVESTIGATOR_IDS, INVESTIGATORS } from '../engine/catalog';
 import type { InvestigatorId, PlayerCount } from '../engine/types';
 import type { LobbyPlayer, LocalSeatDraft } from '../net';
 import type { GameControllerViewModel } from '../state/useGameController';
+import type { TutorialSessionRequest } from '../tutorial/types';
 import { BotBadge, BotCrestSvg } from './BotBadge';
 import { Filigree } from './Cards';
 import { usePhoneLayout } from './mobileViewport';
@@ -228,7 +229,23 @@ function SeatRow({ seat, index, selected, onSelect, onBot, onChange }: { seat: L
   );
 }
 
-export function RoomLobby({ controller: c, initialArchive = false, initialKeeper = false }: { controller: GameControllerViewModel; initialArchive?: boolean; initialKeeper?: boolean }) {
+/** Lessons finished in this browser. Read straight from storage, so a lobby need not fetch the tutorial to count them. */
+function lessonsDone(): number {
+  try {
+    const kept = (JSON.parse(window.localStorage.getItem('elder_seals.tutorial_progress.v1') ?? '{}') as { completedModules?: unknown }).completedModules;
+    return Array.isArray(kept) ? Math.min(3, kept.length) : 0;
+  } catch {
+    return 0;
+  }
+}
+
+/** Three small seals, one for each part of the tutorial. */
+function LessonDots({ done }: { done: number }) {
+  return <span role="img" aria-label={`${done} of 3 done`} data-tutorial-dots={done} className="flex gap-[4px]">{[0, 1, 2].map((i) => <span key={i} className="h-[7px] w-[7px] rounded-full" style={i < done ? { background: '#1f6a55', boxShadow: '0 0 0 1px #d5ffec' } : { background: 'rgb(34 23 6 / .14)', boxShadow: 'inset 0 0 0 1.3px #5a4214' }} />)}</span>;
+}
+
+export function RoomLobby({ controller: c, initialArchive = false, initialKeeper = false, onOpenTutorial, learning = false }: { controller: GameControllerViewModel; initialArchive?: boolean; initialKeeper?: boolean; onOpenTutorial?: (request: TutorialSessionRequest) => void; /** The tutorial lies open over the lobby. */ learning?: boolean }) {
+  const lessons = useMemo(lessonsDone, [learning]);
   const online = c.mode === 'online_host' || c.mode === 'online_guest';
   // A room the player was called to, but has not joined, opens ready to join.
   const [wantsOnline, setWantsOnline] = useState(c.mode === null && c.pendingInviteRoomCode !== null);
@@ -339,7 +356,8 @@ export function RoomLobby({ controller: c, initialArchive = false, initialKeeper
         <header className="iron safe-top flex-none">
           <div className="flex h-[54px] items-center gap-2 pl-3 pr-2">
             <ElderCrestSvg size={38} className="flex-none" />
-            <h1 className="brass-text min-w-0 flex-1 truncate font-display text-[clamp(14px,4vw,19px)] font-bold leading-[24px]">Gather the Expedition</h1>
+            <h1 className="brass-text min-w-0 flex-1 font-display text-[clamp(14px,4vw,17px)] font-bold leading-[18px] lying:truncate lying:text-[19px] lying:leading-[24px]">Gather the Expedition</h1>
+            {onOpenTutorial && <button type="button" data-open-tutorial onClick={() => onOpenTutorial({ module: 'hub' })} aria-label="Learn to Play" className="gilt-btn flex h-11 flex-none flex-col items-center justify-center gap-[3px] px-2.5 text-[13.5px] font-bold leading-[15px]"><span className="flex items-center gap-1"><GraduationCap size={17} />Learn</span><LessonDots done={lessons} /></button>}
             <button type="button" onClick={() => setArchive(true)} aria-label="Study Archive" className="brass-btn relative flex h-11 w-11 flex-none items-center justify-center"><LibraryBig size={19} />{c.telemetry.archive.length > 0 && <span data-archive-count className="num absolute -right-1 -top-1 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-[#d9b563] px-1 text-[12px] font-semibold text-[#221706]">{c.telemetry.archive.length}</span>}</button>
             <button type="button" onClick={c.lockWard} aria-label="Lock Ward" className="brass-btn flex h-11 w-11 flex-none items-center justify-center"><LockKeyhole size={19} /></button>
           </div>
@@ -397,10 +415,11 @@ export function RoomLobby({ controller: c, initialArchive = false, initialKeeper
 
   return (
     <main className="oak app-shell relative flex w-full flex-col overflow-hidden">
-      <header className="iron flex h-[80px] flex-none items-center gap-4 px-6">
+      <header className="iron flex h-[80px] flex-none items-center gap-4 px-6 narrow:gap-2.5 narrow:px-4 narrow:[&>button]:px-2.5">
         <ElderCrestSvg size={58} />
-        <div className="flex-none whitespace-nowrap"><h1 className="brass-text font-display text-[27px] font-bold leading-none tracking-[.03em]">Gather the Expedition</h1><p className="mt-1 text-[15.500px] italic leading-none text-[#cdb98c]">Elder Seals, The Four Thresholds of Maine</p></div>
-        <p className="mx-auto min-w-0 max-w-[400px] text-center text-[15.5px] leading-[19px] text-[#eadfc8] narrow:text-[14.5px] narrow:leading-[17px]" data-reassurance>{REASSURANCE}</p>
+        <div className="flex-none whitespace-nowrap"><h1 className="brass-text font-display text-[27px] font-bold leading-none tracking-[.03em] narrow:text-[23px]">Gather the Expedition</h1><p className="mt-1 text-[15.500px] italic leading-none text-[#cdb98c]">Elder Seals, The Four Thresholds of Maine</p></div>
+        <p className="mx-auto min-w-0 max-w-[400px] text-center text-[15.5px] leading-[19px] text-[#eadfc8] narrow:text-[13.5px] narrow:leading-[16px]" data-reassurance>{REASSURANCE}</p>
+        {onOpenTutorial && <button type="button" data-open-tutorial onClick={() => onOpenTutorial({ module: 'hub' })} className="gilt-btn flex h-9 flex-none items-center gap-2 whitespace-nowrap px-3.5 text-[14.5px] font-bold"><GraduationCap size={18} />Learn to Play<LessonDots done={lessons} /></button>}
         <button type="button" onClick={() => setArchive(true)} className="brass-btn flex h-9 flex-none items-center gap-2 whitespace-nowrap px-3.5 text-[14.5px] font-semibold"><LibraryBig size={16} />Study Archive{c.telemetry.archive.length > 0 && <span className="num rounded-[2px] bg-[#d9b563] px-1.5 text-[12.5px] font-semibold text-[#221706]" data-archive-count title="Expeditions on file">{c.telemetry.archive.length}</span>}</button>
         <button type="button" data-open-keeper onClick={() => setKeeper(true)} className={`brass-btn ${c.gm.controlAllSeats ? 'is-on' : ''} flex h-9 flex-none items-center gap-2 whitespace-nowrap px-3.5 text-[14.5px] font-semibold`}><KeyRound size={16} />Keeper Console<KeeperLamp gm={c.gm} /></button>
         <button type="button" onClick={c.lockWard} className="brass-btn h-9 flex-none whitespace-nowrap px-3.5 text-[14.5px] font-semibold">Lock Ward</button>

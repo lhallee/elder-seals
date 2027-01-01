@@ -39,6 +39,8 @@ export interface GameStageBarProps {
   readonly onToggleChronicle: () => void;
   /** A watcher has nothing to take back, so Undo is not offered at all. */
   readonly watching?: boolean;
+  /** A lesson's own strip. It stands in for the guide, and gives way to everything else as the guide does. */
+  readonly tutorial?: ReactNode;
 }
 
 const tool = 'brass-btn flex h-[34px] items-center gap-1.5 whitespace-nowrap px-2.5 text-[14px] font-semibold narrow:px-2 narrow:text-[13.5px]';
@@ -61,17 +63,20 @@ function GuardStrip({ guard, onCancel }: { guard: StageGuard; onCancel: () => vo
  * everything it shows is laid over that slot, so the board beneath can never move.
  */
 export function GameStageBar(p: GameStageBarProps) {
-  const mode = p.theater ? 'theater' : p.guard ? 'guard' : p.prompt ? 'prompt' : 'guide';
-  const idle = mode === 'guide';
+  const mode = p.theater ? 'theater' : p.guard ? 'guard' : p.prompt ? 'prompt' : p.tutorial ? 'tutorial' : 'guide';
+  const taught = mode === 'tutorial';
+  const idle = mode === 'guide' || taught;
   return (
     <div data-stage={mode} className="iron relative z-20 h-[96px] w-full flex-none short:h-[88px]" style={{ boxShadow: '0 6px 16px rgb(0 0 0 / .45)' }}>
       <div inert={!idle} className="absolute inset-0 flex items-center gap-3.5 px-5 transition-opacity duration-300 narrow:gap-2.5 narrow:px-3" style={{ opacity: idle ? 1 : 0, boxShadow: 'inset 0 -2px 0 rgb(184 147 71 / .55)' }}>
-        <InvestigatorPawnSvg id={p.actorId} isInsane={p.actorInsane} size={56} className="flex-none" />
-        <div className="min-w-0 flex-1" role="status">
+        {p.tutorial}
+        {!p.tutorial && <InvestigatorPawnSvg id={p.actorId} isInsane={p.actorInsane} size={56} className="flex-none" />}
+        {!p.tutorial && <div className="min-w-0 flex-1" role="status">
           <div className="truncate font-display text-[17.5px] font-bold leading-[22px] text-[#f8e9c4] narrow:text-[16px]">{p.heading}</div>
           <div className="line-clamp-2 text-[15.5px] leading-[18px] text-[#dcc899] narrow:text-[14.5px] narrow:leading-[17px]">{p.hint}</div>
-        </div>
-        <div className="flex flex-none items-center gap-2 narrow:gap-1.5" role="group" aria-label="Table tools">
+        </div>}
+        {/* A lesson keeps the same tools in reach, in the corner its strip leaves for them. */}
+        <div className={p.tutorial ? 'absolute right-4 top-[9px] flex items-center gap-1.5 narrow:right-3 narrow:gap-1 short:top-[7px]' : 'flex flex-none items-center gap-2 narrow:gap-1.5'} role="group" aria-label="Table tools">
           {!p.watching && <div className="has-pop relative">
             {/* aria-disabled, so the button can still be focused to say why it is locked. */}
             <button type="button" data-undo aria-disabled={!p.canUndo} aria-describedby={p.canUndo ? undefined : 'undo-why'} title={p.canUndo ? 'Take back the last action (Ctrl+Z)' : undefined} onClick={() => { if (p.canUndo) p.onUndo(); }} className={tool} style={p.canUndo ? undefined : { background: 'linear-gradient(180deg,#26231d,#191713)', color: '#8f8570', cursor: 'help' }}><Undo2 size={16} />Undo</button>

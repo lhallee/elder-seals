@@ -4,6 +4,7 @@ import { INVESTIGATORS, INVESTIGATOR_IDS, LOCATIONS, LOCATION_IDS, RELICS, TOWNS
 import type { ActionCategory, BoardVisualSnapshot, GameAction, GameState, HandCard, InvestigatorId, InvestigatorState, LegalAction, LocationId, OldOneTrackSlot, PlayerCount, RelicCard, ResolutionEvent, TownId } from '../engine/types';
 import { getPendingPromptOwner, isInvestigatorBotControlled } from '../net';
 import type { GameControllerViewModel } from '../state/useGameController';
+import type { TutorialSessionRequest, TutorialTable } from '../tutorial/types';
 import { ActionDock, type PhaseCommand } from './ActionDock';
 import { RecoverClueModal, SealModal, ShareModal, tradesOf } from './ActionModals';
 import { BoardMap, type BoardPawn, type BoardSpotlight } from './BoardMap';
@@ -51,7 +52,8 @@ type OpenModal =
 
 export interface LiveTabletopProps {
   readonly controller: GameControllerViewModel;
-  readonly initialRules?: boolean;
+  /** Opens with the manual down, at its first page or at the one named. */
+  readonly initialRules?: boolean | RuleTab;
   readonly initialLedger?: LedgerTab | null;
   readonly initialArchive?: boolean;
   readonly initialInventory?: boolean;
@@ -68,6 +70,12 @@ export interface LiveTabletopProps {
   readonly quietEnding?: boolean;
   /** Opens with the coach's suggestions already spread out. */
   readonly initialCoachOpen?: boolean;
+  /** Opens the tutorial over this table, at its hub or at one drill. */
+  readonly onOpenTutorial?: (request: TutorialSessionRequest) => void;
+  /** Set when this table is a lesson's own sandbox. */
+  readonly lesson?: TutorialTable | null;
+  /** Something lies over the whole table, so it answers to no key. */
+  readonly asleep?: boolean;
 }
 
 /** Real totals for the epilogue, read from the board change each event recorded. */
@@ -138,7 +146,7 @@ function landing(action: GameAction): LocationId | null {
   return action.type === 'play_relic' && action.payload.relicId === 'silver_harbor_key' ? action.payload.to : null;
 }
 
-export function LiveTabletop({ controller: c, initialRules = false, initialLedger = null, initialArchive = false, initialInventory = false, initialMenu = false, initialKeeper = false, pinnedTooltip = null, initialCallout = null, freezeCallout = false, initialCinema = null, quietEnding = false, initialCoachOpen = false }: LiveTabletopProps) {
+export function LiveTabletop({ controller: c, initialRules = false, initialLedger = null, initialArchive = false, initialInventory = false, initialMenu = false, initialKeeper = false, pinnedTooltip = null, initialCallout = null, freezeCallout = false, initialCinema = null, quietEnding = false, initialCoachOpen = false, onOpenTutorial, lesson = null, asleep = false }: LiveTabletopProps) {
   const state = c.liveState!;
   const snapshot = c.displaySnapshot!;
   const gates = useSame(snapshot.gates, sameGates);
@@ -156,7 +164,7 @@ export function LiveTabletop({ controller: c, initialRules = false, initialLedge
   const [hoverTown, setHoverTown] = useState<TownId | null>(null);
   const [focus, setFocus] = useState<LocationId | null>(null);
   const [chronicle, setChronicle] = useState(false);
-  const [rules, setRules] = useState<RuleTab | null>(initialRules ? 'Turn Flow' : null);
+  const [rules, setRules] = useState<RuleTab | null>(initialRules === true ? 'Turn Flow' : initialRules || null);
   const [ledgerTab, setLedgerTab] = useState<LedgerTab | null>(initialLedger);
   const [session, setSession] = useState(initialMenu && !isPhone);
   const [keeper, setKeeper] = useState(initialKeeper);
@@ -180,6 +188,8 @@ export function LiveTabletop({ controller: c, initialRules = false, initialLedge
   useEffect(() => { setMode(null); setModal(null); setPeeking(false); setGuard(null); }, [state]);
   // On a phone the card for a tapped place covers chart, so it gives way to whatever happens next.
   useEffect(() => { if (isPhone) setFocus(null); }, [state, mode, isPhone]);
+  const stepId = lesson?.stepId;
+  useEffect(() => { if (stepId) setFocus(null); }, [stepId]);
 
   const locked = playback.inputsLocked;
   /** An action is on its way to the host. What was on offer stays in sight, dimmed, and answers to nothing until word comes back. */
@@ -190,7 +200,7 @@ export function LiveTabletop({ controller: c, initialRules = false, initialLedge
   const over = state.outcome.status !== 'ongoing';
   const ended = over && !playback.isPlayingSequence;
   const fun = useFunCallouts();
-  const finale = useFinale({ runKey: c.lobby?.gameId ?? `seed-${state.seed}`, outcome: state.outcome, ended, enabled: fun && !quietEnding, preview: initialCinema });
+  const finale = useFinale({ runKey: c.lobby?.gameId ?? `seed-${state.seed}`, outcome: state.outcome, ended, enabled: fun && !quietEnding && !lesson, preview: initialCinema });
   const botIds = state.investigators.filter((i) => isInvestigatorBotControlled(c.lobby, i.id)).map((i) => i.id);
   const bots = useMemo<ReadonlySet<InvestigatorId>>(() => new Set(botIds), [botIds.join()]);
   /** An AI holds the next move, and nothing is being told over it. */
@@ -323,9 +333,10 @@ export function LiveTabletop({ controller: c, initialRules = false, initialLedge
   };
 
   const banner = prompt !== undefined && isBannerPrompt(prompt, c.isMyTurn);
-  const epilogue = ended && !reviewing && finale.settled;
+  // A lesson ends on its own strip. It has no run to record, and none to send anywhere.
+  const epilogue = ended && !reviewing && finale.settled && !lesson;
   // Anything that already covers the table keeps All Hands closed, and closes it on arrival.
-  const covered = finale.playing !== null || modal !== null || rules !== null || ledgerTab !== null || session || keeper || archive || epilogue || (prompt !== undefined && !over && !banner && !peeking);
+  const covered = asleep || finale.playing !== null || modal !== null || rules !== null || ledgerTab !== null || session || keeper || archive || epilogue || (prompt !== undefined && !over && !banner && !peeking);
   useEffect(() => { if (covered) { setInventory(null); setSheet(null); } }, [covered]);
   useEffect(() => {
     if (covered) return;
@@ -387,7 +398,8 @@ export function LiveTabletop({ controller: c, initialRules = false, initialLedge
 
   // A background tab calls its player back.
   const call = !online || over || !c.isMyTurn ? null : state.pendingPromptQueue.length > 0 ? 'Choice Needed' : 'Your Turn';
-  useEffect(() => { document.title = call ? `[${call}] Elder Seals` : TITLE; }, [call]);
+  // A lesson laid over this table sets the title too, so it is set again once the lesson is put away.
+  useEffect(() => { document.title = call ? `[${call}] Elder Seals` : TITLE; }, [call, asleep]);
   useEffect(() => () => { document.title = TITLE; }, []);
 
   // Deck facts wait for the events to finish, so no count gives away a card still to be shown, and the deck is read
@@ -534,7 +546,7 @@ export function LiveTabletop({ controller: c, initialRules = false, initialLedge
     <>
       {ribbon}
       {c.notifications.length > 0 && <NoticeStack notices={c.notifications} onDismiss={c.dismissNotice} top={10 + (ribbon ? (isPhone ? 56 : 40) : authority ? 30 : 0)} left={chronicle && !isPhone ? CHRONICLE_WIDTH + 10 : 10} />}
-      {coached && <CoachPill coach={c.coach} canApply={c.canActNow && !busy && !locked} unfolding={locked} layout={!isPhone ? 'desktop' : isLandscapePhone ? 'landscape' : 'portrait'} initialOpen={initialCoachOpen} onApply={steadyAct} />}
+      {coached && <CoachPill coach={c.coach} canApply={c.canActNow && !busy && !locked} unfolding={locked} layout={!isPhone ? 'desktop' : isLandscapePhone ? 'landscape' : 'portrait'} initialOpen={initialCoachOpen} hideAdviceByDefault={lesson?.veilAdvice} onApply={steadyAct} />}
       <CalloutStamp feed={callouts} />
     </>
   );
@@ -548,9 +560,9 @@ export function LiveTabletop({ controller: c, initialRules = false, initialLedge
       {modal?.kind === 'recover' && <RecoverClueModal {...modalProps} />}
       <Suspense fallback={null}>{modal?.kind === 'relic' && relicCard && <RelicModal key={relicCard.uid} state={state} legal={legal} actorId={modal.actorId} card={relicCard} readOnly={watching} initialTo={modal.to} onPickOnMap={() => { setMode({ kind: 'key', actorId: modal.actorId, uid: modal.uid }); setModal(null); setPeeking(true); }} onPlay={propose} onClose={() => setModal(null)} />}</Suspense>
       <Suspense fallback={null}>{keeper && <KeeperModal controller={c} onClose={() => setKeeper(false)} />}</Suspense>
-      {session && <SessionMenu controller={c} onOpenKeeper={openKeeper} onOpenArchive={() => { setSession(false); setArchive(true); }} onClose={() => setSession(false)} />}
+      {session && <SessionMenu controller={c} onOpenKeeper={openKeeper} onOpenArchive={() => { setSession(false); setArchive(true); }} onOpenTutorial={onOpenTutorial && (() => { setSession(false); onOpenTutorial({ module: 'hub' }); })} onLeaveLesson={lesson?.onLeave} onClose={() => setSession(false)} />}
       <Suspense fallback={null}>{ledgerTab && <DeckLedgerModal tab={ledgerTab} onTab={setLedgerTab} ledger={ledger} rate={board.summoningRate} table={decks} dread={dread} onClose={() => setLedgerTab(null)} />}</Suspense>
-      <Suspense fallback={null}>{rules && <RulesModal initialTab={rules} onClose={() => setRules(null)} />}</Suspense>
+      <Suspense fallback={null}>{rules && <RulesModal initialTab={rules} players={state.investigators.length as PlayerCount} onOpenTutorial={onOpenTutorial && ((to) => { setRules(null); onOpenTutorial(to); })} onClose={() => setRules(null)} />}</Suspense>
       <Suspense fallback={null}>{state.outcome.status !== 'ongoing' && epilogue && (
         <EndGameModal
           outcome={state.outcome} gates={state.gates} tally={campaignStats(playback.eventHistory, state.oldOneTrack)} telemetry={c.telemetry} github={github} onOpenArchive={() => setArchive(true)}
@@ -582,7 +594,7 @@ export function LiveTabletop({ controller: c, initialRules = false, initialLedge
             spectators={c.spectators} spectatorCount={c.spectatorCount} onResync={poorLine ? steadyResync : null}
           />
           <MobileStage
-            landscape={isLandscapePhone} theater={theater} guard={guard} onCancelGuard={cancelGuard} prompt={brief} actor={acting} heading={heading} hint={hint} canUndo={c.canUndo} onUndo={steadyUndo} lensOn={lensOn} onToggleLens={toggleLens} atWork={atWork}
+            landscape={isLandscapePhone} theater={theater} guard={guard} onCancelGuard={cancelGuard} prompt={brief} actor={acting} heading={heading} hint={hint} canUndo={c.canUndo} onUndo={steadyUndo} lensOn={lensOn} onToggleLens={toggleLens} atWork={atWork} tutorial={lesson?.strip}
           />
           <div className="vignette relative min-h-0 flex-1 overflow-hidden bg-[#0f2330]" data-board-slot>{map}{seatNotices}{notices}</div>
         </div>
@@ -602,7 +614,7 @@ export function LiveTabletop({ controller: c, initialRules = false, initialLedge
           />
         )}
         {sheet === 'old_ones' && <OldOnesSheet track={track} rate={board.summoningRate} cultists={{ supply: board.cultistSupply, board: onBoard('cultists') }} shoggoths={{ supply: board.shoggothSupply, board: onBoard('shoggoths') }} deckCount={decks.playerDeck.length} dread={dread} landscape={isLandscapePhone} onOpenLedger={(tab) => { closeSheet(); setLedgerTab(tab); }} onClose={closeSheet} />}
-        {sheet === 'menu' && <MenuSheet controller={c} onOpenKeeper={openKeeper} landscape={isLandscapePhone} onOpenArchive={() => { closeSheet(); setArchive(true); }} onOpenRules={(tab) => { closeSheet(); setRules(tab); }} onClose={closeSheet} />}
+        {sheet === 'menu' && <MenuSheet controller={c} onOpenKeeper={openKeeper} landscape={isLandscapePhone} onOpenArchive={() => { closeSheet(); setArchive(true); }} onOpenRules={(tab) => { closeSheet(); setRules(tab); }} onOpenTutorial={onOpenTutorial && (() => { closeSheet(); onOpenTutorial({ module: 'hub' }); })} onLeaveLesson={lesson?.onLeave} onClose={closeSheet} />}
         {windows}
       </div>
     );
@@ -615,7 +627,7 @@ export function LiveTabletop({ controller: c, initialRules = false, initialLedge
         cultistSupply={board.cultistSupply} shoggothSupply={board.shoggothSupply} azathothRemoved={state.azathothRemovedCultists}
         cultistsOnBoard={onBoard('cultists')} shoggothsOnBoard={onBoard('shoggoths')}
         playerDeckCount={decks.playerDeck.length} dread={dread} summoningDiscardCount={ledger.discard.length}
-        roomLabel={c.roomStatus.roomCode ?? (c.mode === 'local' ? 'Pass-and-Play' : 'Solo')} roomInk={CONNECTION[c.roomStatus.status].ink} isSessionOpen={session} onToggleSession={toggleSession}
+        roomLabel={c.roomStatus.roomCode ?? (lesson ? 'Tutorial' : c.mode === 'local' ? 'Pass-and-Play' : 'Solo')} roomInk={CONNECTION[c.roomStatus.status].ink} isSessionOpen={session} onToggleSession={toggleSession}
         isMuted={c.sound.muted} isChronicleOpen={chronicle} onToggleMute={steadyMute} onToggleChronicle={steadyChronicle}
         onOpenSummoningDiscard={openSummoning} onOpenPlayerDeck={openPlayerDeck} onOpenRules={openRules} spectators={c.spectators} spectatorCount={c.spectatorCount} onResync={poorLine ? steadyResync : null}
       />
@@ -629,7 +641,7 @@ export function LiveTabletop({ controller: c, initialRules = false, initialLedge
             prompt={prompt && !over && banner && <PendingPromptModal state={state} prompt={prompt} legal={legal} isMine={c.isMyTurn} ownerName={ownerName} watching={watching} onAct={act} onPlayRelic={openRelic} onPeek={() => setPeeking(true)} />}
             actorId={acting.id} actorInsane={acting.isInsane} heading={heading} hint={hint}
             canUndo={c.canUndo} undoBlockedReason={c.undoBlockedReason} undoNudged={undoNudged} onUndo={undo}
-            lensOn={lensOn} onToggleLens={toggleLens} speed={playback.speed} onSpeedChange={playback.setSpeed} chronicleOpen={chronicle} onToggleChronicle={toggleChronicle} watching={watching}
+            lensOn={lensOn} onToggleLens={toggleLens} speed={playback.speed} onSpeedChange={playback.setSpeed} chronicleOpen={chronicle} onToggleChronicle={toggleChronicle} watching={watching} tutorial={lesson?.strip}
           />
           <div className="vignette relative min-h-0 flex-1 overflow-hidden" data-board-slot>
             {map}

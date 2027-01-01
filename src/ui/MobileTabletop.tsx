@@ -104,6 +104,8 @@ export interface MobileStageProps {
   readonly onToggleLens: () => void;
   readonly canUndo: boolean;
   readonly onUndo: () => void;
+  /** A lesson's own strip. It stands in for the guide, and gives way to everything else as the guide does. */
+  readonly tutorial?: ReactNode;
 }
 
 function Strip({ tone, art, title, text, landscape, children }: { tone: CSSProperties; art: ReactNode; title: string; text: string; landscape: boolean; children?: ReactNode }) {
@@ -124,19 +126,21 @@ function Strip({ tone, art, title, text, landscape, children }: { tone: CSSPrope
 
 /** One height in every phase, as on the desktop, so the chart beneath never moves. */
 export const MobileStage = memo(function MobileStage(p: MobileStageProps) {
-  const mode = p.theater ? 'theater' : p.guard ? 'guard' : p.prompt ? 'prompt' : 'guide';
-  const idle = mode === 'guide';
+  const mode = p.theater ? 'theater' : p.guard ? 'guard' : p.prompt ? 'prompt' : p.tutorial ? 'tutorial' : 'guide';
+  const idle = mode === 'guide' || mode === 'tutorial';
   return (
-    <div data-stage={mode} className={`iron relative z-20 w-full flex-none ${p.landscape ? 'h-[54px]' : 'h-[72px]'}`} style={{ boxShadow: '0 5px 14px rgb(0 0 0 / .45)' }}>
+    <div data-stage={mode} className={`iron relative w-full flex-none ${mode === 'tutorial' ? 'z-[42]' : 'z-20'} ${p.landscape ? 'h-[54px]' : 'h-[72px]'}`} style={{ boxShadow: '0 5px 14px rgb(0 0 0 / .45)' }}>
       <div inert={!idle} className="absolute inset-0 flex items-center gap-2 pl-2 pr-1.5" style={{ opacity: idle ? 1 : 0, boxShadow: 'inset 0 1px 0 rgb(184 147 71 / .5), inset 0 -2px 0 rgb(184 147 71 / .55)' }}>
-        <InvestigatorPawnSvg id={p.actor.id} isInsane={p.actor.isInsane} size={p.landscape ? 42 : 50} className="flex-none" />
-        <div className="min-w-0 flex-1" role="status">
+        {!p.tutorial && <InvestigatorPawnSvg id={p.actor.id} isInsane={p.actor.isInsane} size={p.landscape ? 42 : 50} className="flex-none" />}
+        {!p.tutorial && <div className="min-w-0 flex-1" role="status">
           <div className="truncate font-display text-[15px] font-bold leading-[18px] text-[#f8e9c4]">{p.heading}</div>
           <div className={`text-[13.5px] leading-[16px] text-[#dcc899] ${p.landscape ? 'line-clamp-1' : 'line-clamp-2'}`}>{p.hint}</div>
-        </div>
-        {p.atWork.length > 0 && <div className="flex flex-none flex-col items-center gap-[2px]">{p.atWork.slice(0, p.landscape ? 1 : 2).map((w) => <span key={w.relicId} role="img" aria-label={w.label} title={w.label} className="parchment flex h-[28px] w-[28px] items-center justify-center rounded-[4px]"><RelicArtworkSvg relicId={w.relicId} size={25} /></span>)}</div>}
+        </div>}
+        {!p.tutorial && p.atWork.length > 0 && <div className="flex flex-none flex-col items-center gap-[2px]">{p.atWork.slice(0, p.landscape ? 1 : 2).map((w) => <span key={w.relicId} role="img" aria-label={w.label} title={w.label} className="parchment flex h-[28px] w-[28px] items-center justify-center rounded-[4px]"><RelicArtworkSvg relicId={w.relicId} size={25} /></span>)}</div>}
         {p.lensOn && <button type="button" data-lens-off onClick={p.onToggleLens} aria-label="Threat Lens is on. Turn it off" className="brass-btn is-on flex h-11 w-11 flex-none items-center justify-center"><Eye size={19} /></button>}
         {p.canUndo && <button type="button" data-quick-undo onClick={p.onUndo} className="brass-btn flex h-11 flex-none flex-col items-center justify-center px-1.5 text-[12px] font-semibold leading-[13px]"><Undo2 size={17} />Undo</button>}
+        {/* The lesson's own key stays at the right edge, where a thumb already is, whatever comes and goes before it. */}
+        {p.tutorial}
       </div>
       {mode === 'theater' && p.theater && <PhoneTheater {...p.theater} landscape={p.landscape} />}
       {mode === 'guard' && p.guard && (
