@@ -111,6 +111,7 @@ export class SoundEngine {
   private muted: boolean;
   private volume: number;
   private hapticsEnabled: boolean;
+  private hasUserGesture = false;
   private ctx: AudioContext | null = null;
   private noiseBuffer: AudioBuffer | null = null;
 
@@ -128,6 +129,7 @@ export class SoundEngine {
   };
 
   private readonly onFirstUserGesture = () => {
+    this.hasUserGesture = true;
     if (this.ctx && this.ctx.state === 'suspended' && typeof this.ctx.resume === 'function') {
       void this.ctx.resume().catch(() => {});
     }
@@ -229,9 +231,16 @@ export class SoundEngine {
       return false;
     }
     try {
-      if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
-        return navigator.vibrate(Array.isArray(pattern) ? [...pattern] : (pattern as number));
+      if (typeof navigator === 'undefined' || typeof navigator.vibrate !== 'function') {
+        return false;
       }
+      const userActivation = (
+        navigator as unknown as { userActivation?: { readonly hasBeenActive?: boolean } }
+      ).userActivation;
+      if (!this.hasUserGesture && userActivation?.hasBeenActive !== true) {
+        return false;
+      }
+      return navigator.vibrate(Array.isArray(pattern) ? [...pattern] : (pattern as number));
     } catch {
       // Ignore unsupported or blocked haptics errors.
     }

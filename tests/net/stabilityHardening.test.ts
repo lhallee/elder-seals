@@ -387,7 +387,21 @@ describe('Pass 9 Stability, Network Smoothness, Memory/Quota & Mobile Resilience
       }
     };
     try {
+      const vibrateSpy = vi.fn(() => true);
+      vi.stubGlobal('navigator', {
+        vibrate: vibrateSpy,
+        userActivation: { hasBeenActive: false },
+      });
       const sound = new SoundEngine({ storage: new MemoryStorage(), document: mockDoc });
+      // Before first user gesture, vibrate() cleanly bails without calling navigator.vibrate
+      expect(sound.vibrate([18, 30, 18])).toBe(false);
+      expect(vibrateSpy).not.toHaveBeenCalled();
+
+      // After first pointerdown gesture, vibrate() activates cleanly
+      for (const fn of docListeners.get('pointerdown') ?? []) fn();
+      expect(sound.vibrate([18, 30, 18])).toBe(true);
+      expect(vibrateSpy).toHaveBeenCalledTimes(1);
+
       expect(sound.play('move_click')).toBe(true);
       expect(lastOsc).not.toBeNull();
       lastOsc!.onended?.();
@@ -401,6 +415,7 @@ describe('Pass 9 Stability, Network Smoothness, Memory/Quota & Mobile Resilience
       sound.dispose();
       expect(closeSpy).toHaveBeenCalledTimes(1);
     } finally {
+      vi.unstubAllGlobals();
       (globalThis as unknown as { AudioContext?: unknown }).AudioContext = origAC;
     }
   });
