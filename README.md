@@ -17,15 +17,16 @@ Play with friends on one screen by choosing **Local Pass-and-Play** in the lobby
 
 ### 3. Online Rooms (Peer-to-Peer WebRTC, Anyone Can Host)
 No game server, account, or token is required. Anyone who unlocks the Ward Gate can host a table directly from a desktop or phone browser:
-1. Unlock the Ward Gate and select **Online Room (WebRTC)**, enter your nickname, and click **Host New Table** to open a fresh Maine room code (for example `CASCO-4821`).
-2. Share the room code via **Copy Invite Link** (`?room=CASCO-4821`) or the native **Share Invite** button on mobile.
+1. Unlock the Ward Gate and select **Online Room (WebRTC)**, enter your nickname, and click **Host New Table** to open a persistent Maine room code (for example `CASCO-4821`).
+2. Share the room code via **Copy Invite Link** (`?room=CASCO-4821`), **Copy Watch Link** (`?room=CASCO-4821&watch=1`), or the native **Share Invite** button on mobile.
 3. Guests open the invite URL (or enter the code under **Join Friend's Table**), speak the ward passphrase, automatically join the room, select an investigator, and click **Ready**.
-4. The host launches the game and remains the authoritative rules engine for all actions, while every peer sees synchronized Event Resolution Theater playback, Team Inventory / All Hands planning, collaborative Map Pings (right-click on desktop or long-press on phones), and configurable Safe Undo (before any Sanity roll or card reveal).
+4. **Unlimited Live Spectators:** Any number of friends can join via **Watch** (`?room=CASCO-4821&watch=1`) in the lobby or mid-game (and extra joiners once all 4 seats are occupied are automatically admitted as spectators). Spectators get a dedicated read-only **Spectator Lens** (switch between any investigator's live hand, view All Hands / Deck Ledger, watch lockstep Event Theater, and send brass eye-crest Map Pings) without blocking readiness or launch.
+5. The host launches the game and remains the authoritative rules engine for all actions, while every peer sees synchronized Event Resolution Theater playback, Team Inventory / All Hands planning, collaborative Map Pings (right-click on desktop or long-press on phones), and configurable Safe Undo (before any Sanity roll or card reveal).
 
 ### 4. Automatic Phone & Tablet UI
-On narrow viewports (below `900px` width, portrait or landscape), Elder Seals automatically switches to a thumb-friendly mobile layout with zero manual toggles: a compact top status bar, a fixed-height top Game Stage (zero map shift across phases), touch pan and pinch-to-zoom map controls (`+`, `-`, `Fit`, `Me`), long-press WebRTC map pings, and expandable bottom drawers for **Hand**, **Team & Seals**, and **Tools**. When a phone browser sleeps or switches apps during an online game, waking it back up automatically checks peer health and resyncs state from the host.
+On narrow viewports (below `900px` width, portrait or landscape), Elder Seals automatically switches to a thumb-friendly mobile layout with zero manual toggles: a compact top status bar, a fixed-height top Game Stage (zero map shift across phases), GPU-composited touch pan and pinch-to-zoom map controls (`+`, `-`, `Fit`, `Me`), long-press WebRTC map pings, and expandable bottom drawers for **Hand**, **Team & Seals**, and **Tools**. When a phone browser sleeps or switches apps during an online game, waking it back up automatically checks peer health and resyncs state from the host.
 
-**Disconnection Recovery & Claim Host:** Every guest browser mirrors the latest verified game snapshot locally. If the host drops, any player can open the **Session Menu** and click **Claim Host & Resume** (or export/import a `.json` save file) to spin up a new host room from the exact interrupted state.
+**Persistent Room Codes, Reload & Seat Handoff:** Each online game keeps its Maine room code in the URL (`?room=CODE`) and in saved bundles, so refreshing a browser or resuming a saved game preserves the same room code and automatically rebinds returning players to their exact investigator seat. If a host drops, any player can open the **Session Menu** and click **Claim Host & Resume** (or export/import a `.json` save file) to continue from the exact interrupted state.
 
 ---
 

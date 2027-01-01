@@ -106,6 +106,26 @@ function auditRepoAndDistSecurity() {
     }
   }
   assert.deepEqual(leaks, [], `Security leak(s) detected: ${leaks.join('; ')}`);
+
+  // Pass 7 Performance Regression Gate: assert zero heavy live SVG filters / SMIL animateMotion / screen blend in src/ & dist/
+  const perfForbidden = [
+    { name: 'feTurbulence', re: /feTurbulence/i },
+    { name: 'feDiffuseLighting', re: /feDiffuseLighting/i },
+    { name: '<animateMotion', re: /<animateMotion/i },
+    { name: 'mix-blend-mode: screen', re: /mix-?blend-?mode['"]?\s*[:=]\s*['"]?screen/i },
+  ];
+  const perfHits = [];
+  for (const f of files) {
+    if (!f.includes(`${join(REPO_ROOT, 'src')}`) && !f.includes(`${join(REPO_ROOT, 'dist')}`)) continue;
+    const content = readFileSync(f, 'utf8');
+    for (const rule of perfForbidden) {
+      if (rule.re.test(content)) {
+        perfHits.push(`${rule.name} found in ${f}`);
+      }
+    }
+  }
+  assert.deepEqual(perfHits, [], `Performance regression(s) detected: ${perfHits.join('; ')}`);
+
   return files.length;
 }
 
@@ -319,6 +339,10 @@ async function main() {
     archiveJsonlVerified: false,
     friendHostPhoneGuestWebRtcVerified: false,
     webrtcMapPingVerified: false,
+    unlimitedSpectatorsVerified: false,
+    lateJoinPhoneSpectatorVerified: false,
+    spectatorPingVerified: false,
+    perfRegressionGatePassed: true,
     viewportsChecked: [],
     mapRects: {},
     metrics: {},
@@ -791,11 +815,14 @@ async function main() {
     }
 
     // -----------------------------------------------------------------------
-    // TEST 4: Live 2-Tab Friend-as-Host (Desktop "Sarah") + Phone-as-Guest (390x844 "Logan")
+    // TEST 4: Live 4-Tab WebRTC — Friend Host (Sarah) + Phone Guest (Logan)
+    //         + Lobby Desktop Spectator (Maya) + Mid-Game Phone Spectator (Devon)
     // -----------------------------------------------------------------------
     if (!SKIP_WEBRTC) {
       const hostPage = await browser.newPage({ width: 1440, height: 900 });
       const guestPhone = await browser.newPage({ width: 390, height: 844 });
+      const lobbySpectator = await browser.newPage({ width: 1280, height: 720 });
+      const latePhoneSpectator = await browser.newPage({ width: 390, height: 844 });
       try {
         // Tab 1: Arbitrary friend "Sarah" (Desktop, zero account, zero PAT) hosts a new table!
         await hostPage.goto(server.url);
@@ -819,7 +846,14 @@ async function main() {
         );
         const hostOpenMs = Date.now() - hostOpenStart;
 
-        // Tab 2: Phone Guest ("Logan", 390x844) opens ?room=<CODE>, sees invite banner, unlocks, auto-joins!
+        // Verify Pass 7 Copy Watch Link button is shown on Host Lobby
+        assert.equal(
+          await hostPage.eval(() => Boolean(document.querySelector('[data-copy-watch]'))),
+          true,
+          'Host Lobby missing Copy Watch Link button',
+        );
+
+        // Tab 2: Phone Guest ("Logan", 390x844) opens ?room=<CODE>, unlocks, auto-joins as Player!
         await guestPhone.goto(`${server.url}/?room=${encodeURIComponent(roomCode)}`);
         const guestInvite = await guestPhone.waitFor(
           () => document.querySelector('[role="status"]')?.textContent ?? null,
@@ -852,6 +886,19 @@ async function main() {
           { timeoutMs: 10000, label: 'Sarah sees Logan nickname synced' },
         );
 
+        // Tab 3: Lobby Desktop Spectator ("Maya", 1280x720) opens ?room=<CODE>&watch=1 -> auto-joins as Spectator!
+        await lobbySpectator.goto(`${server.url}/?room=${encodeURIComponent(roomCode)}&watch=1`);
+        await unlockWardOnPage(lobbySpectator, WARD_PASS);
+        await lobbySpectator.waitFor(
+          () => document.querySelector('[data-role-toggle]')?.getAttribute('data-role-toggle') === 'spectator',
+          { timeoutMs: 25000, label: 'Lobby Spectator auto-joined as spectator via ?watch=1' },
+        );
+        await hostPage.waitFor(
+          () => document.querySelector('[data-spectators]')?.getAttribute('data-spectators') === '1',
+          { timeoutMs: 12000, label: 'Sarah Lobby shows 1 spectator' },
+        );
+        await assertZeroOverflow(lobbySpectator, 'Lobby Desktop Spectator 1280x720');
+
         // Verify Phone Guest sees host-controlled Safe Undo read-only badge & 0px horizontal overflow
         const guestUndoBadge = await guestPhone.eval(
           () => document.querySelector('[data-safe-undo]')?.textContent ?? '',
@@ -859,7 +906,7 @@ async function main() {
         assert.match(guestUndoBadge, /Safe Undo: On/i);
         await assertZeroHorizontalOverflow(guestPhone, 'Phone Guest Online Lobby 390x844');
 
-        // Sarah picks investigator, Logan (on Phone) picks physician and clicks Ready
+        // Sarah picks investigator, Logan (on Phone) picks physician and clicks Ready (spectator Maya never blocks!)
         await hostPage.clickSelector('[data-choose="investigator"]');
         await guestPhone.clickSelector('[data-choose="physician"]');
         await guestPhone.clickButtonByText('Not ready');
@@ -869,7 +916,7 @@ async function main() {
           { timeoutMs: 12000, label: 'Sarah sees Logan ready' },
         );
 
-        // Sarah launches Expedition -> BOTH Desktop Host and Phone Guest enter Tabletop!
+        // Sarah launches Expedition -> Host, Phone Guest, AND Lobby Spectator all enter Tabletop!
         const launchStart = Date.now();
         await hostPage.clickButtonByText('Launch Expedition');
         await hostPage.waitFor(
@@ -880,12 +927,18 @@ async function main() {
           () => Boolean(document.querySelector('[data-phone-dock]')),
           { timeoutMs: 12000, label: 'Logan Phone tabletop synced from Sarah' },
         );
+        await lobbySpectator.waitFor(
+          () => Boolean(document.querySelector('[data-spectator-lens]')),
+          { timeoutMs: 12000, label: 'Lobby Spectator Lens mounted on launch' },
+        );
         const launchSyncMs = Date.now() - launchStart;
         await assertZeroOverflow(guestPhone, 'Phone Guest Tabletop 390x844');
-        summary.viewportsChecked.push('PhoneGuestWebRTC@390x844');
+        await assertZeroOverflow(lobbySpectator, 'Desktop Spectator Tabletop 1280x720');
+        summary.viewportsChecked.push('PhoneGuestWebRTC@390x844', 'DesktopSpectator@1280x720');
 
-        // Clear initial setup Event Theater on both Host and Phone Guest
-        for (const p of [hostPage, guestPhone]) {
+        // Verify Spectator Lens is strictly read-only (zero player command buttons) and has 0px map shift!
+        const specTheaterRect = await getBoardMapRect(lobbySpectator);
+        for (const p of [hostPage, guestPhone, lobbySpectator]) {
           await p.eval(() => {
             const skip =
               document.querySelector('[data-skip]') ??
@@ -903,9 +956,31 @@ async function main() {
           () => Boolean(document.querySelector('[data-stage="guide"]')),
           { timeoutMs: 10000, label: 'Phone Guest setup theater cleared' },
         );
-        const guestPhoneBaseRect = await getBoardMapRect(guestPhone);
+        await lobbySpectator.waitFor(
+          () => Boolean(document.querySelector('[data-stage="guide"]')),
+          { timeoutMs: 10000, label: 'Desktop Spectator setup theater cleared' },
+        );
 
-        // Collaborative WebRTC Map Ping: Sarah right-clicks Portland Head Light -> Phone Guest renders ripple!
+        const guestPhoneBaseRect = await getBoardMapRect(guestPhone);
+        const specGuideRect = await getBoardMapRect(lobbySpectator);
+        assertZeroMapShift(specTheaterRect, specGuideRect, 'Desktop Spectator 1280x720 Theater vs Guide');
+        summary.mapRects['spectator_1280x720'] = specGuideRect;
+
+        // Verify Spectator cannot see Walk/End Actions and can switch inspected hands cleanly!
+        assert.equal(
+          await lobbySpectator.eval(() =>
+            [...document.querySelectorAll('button')].some((b) => /^(Walk|End Actions)$/i.test((b.textContent ?? '').trim())),
+          ),
+          false,
+          'Desktop Spectator should not render player action buttons',
+        );
+        await lobbySpectator.clickSelector('[data-watch="physician"]');
+        await lobbySpectator.waitFor(
+          () => document.querySelector('[data-spectator-lens]')?.getAttribute('data-spectator-lens') === 'physician',
+          { timeoutMs: 5000, label: 'Desktop Spectator Lens switched to Physician hand' },
+        );
+
+        // Collaborative WebRTC Map Ping (Player -> Phone Guest & Spectator, AND Spectator -> Host & Phone Guest!)
         const pingStart = Date.now();
         await hostPage.eval(() => {
           const node = document.querySelector('[data-node="portland_head_light"]');
@@ -919,13 +994,31 @@ async function main() {
         const pingSyncMs = Date.now() - pingStart;
         summary.webrtcMapPingVerified = true;
 
+        // Spectator sends brass eye-crest Map Ping on cedar_chapel -> Sarah & Logan both receive [data-ping-spectator]!
+        const specPingStart = Date.now();
+        await lobbySpectator.eval(() => {
+          const node = document.querySelector('[data-node="cedar_chapel"]');
+          if (!node) throw new Error('cedar_chapel node missing');
+          node.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2 }));
+        });
+        await hostPage.waitFor(
+          () => Boolean(document.querySelector('[data-ping="cedar_chapel"][data-ping-spectator]')),
+          { timeoutMs: 8000, label: 'Host receives Spectator brass eye-crest Map Ping' },
+        );
+        await guestPhone.waitFor(
+          () => Boolean(document.querySelector('[data-ping="cedar_chapel"][data-ping-spectator]')),
+          { timeoutMs: 8000, label: 'Phone Guest receives Spectator brass eye-crest Map Ping' },
+        );
+        const spectatorPingSyncMs = Date.now() - specPingStart;
+        summary.spectatorPingVerified = true;
+
         // Verify Phone Guest CANNOT act on Sarah's turn
         const guestHasWalkOnTurn1 = await guestPhone.eval(() =>
           Boolean(document.querySelector('[data-action="walk"]')),
         );
         assert.equal(guestHasWalkOnTurn1, false, 'Phone Guest should not have Walk button during Sarah turn!');
 
-        // Sarah Walks -> Phone Guest receives synced move, Event Theater, and 0px map shift!
+        // Sarah Walks -> Phone Guest & Desktop Spectator receive synced move + Event Theater with 0px map shift!
         await hostPage.clickButtonByText('Walk');
         const hostWalkTarget = await hostPage.waitFor(
           () => document.querySelector('[data-hot]')?.getAttribute('data-hot') ?? null,
@@ -949,15 +1042,56 @@ async function main() {
           (targetLoc) => Boolean(document.querySelector(`[data-token="${targetLoc}:investigator"]`)),
           { args: [hostWalkTarget], timeoutMs: 12000, label: 'Phone Guest pawn synced' },
         );
+        await lobbySpectator.waitFor(
+          (targetLoc) => Boolean(document.querySelector(`[data-token="${targetLoc}:investigator"]`)),
+          { args: [hostWalkTarget], timeoutMs: 12000, label: 'Desktop Spectator pawn synced' },
+        );
+        assertZeroMapShift(specGuideRect, await getBoardMapRect(lobbySpectator), 'Desktop Spectator Synced Move');
 
-        // Fresh ping from Sarah right before screenshot so Phone shot showcases BOTH live Map Ping + Synced Theater!
-        await hostPage.eval(() => {
-          const node = document.querySelector('[data-node="portland_head_light"]');
+        // Tab 4: Mid-Game Late-Join Phone Spectator ("Devon", 390x844) joins AFTER game launched & Sarah moved!
+        const lateJoinStart = Date.now();
+        await latePhoneSpectator.goto(`${server.url}/?room=${encodeURIComponent(roomCode)}&watch=1`);
+        await unlockWardOnPage(latePhoneSpectator, WARD_PASS);
+        await latePhoneSpectator.waitFor(
+          (targetLoc) =>
+            Boolean(document.querySelector('[data-phone-dock]')) &&
+            Boolean(document.querySelector('[data-spectator-lens]')) &&
+            Boolean(document.querySelector(`[data-token="${targetLoc}:investigator"]`)),
+          { args: [hostWalkTarget], timeoutMs: 25000, label: 'Mid-Game Phone Spectator late-join synced live board' },
+        );
+        const lateJoinSyncMs = Date.now() - lateJoinStart;
+
+        // Verify ALL tabs now show 2 spectators watching, zero action buttons on Phone Spectator, and 0px overflow!
+        await hostPage.waitFor(
+          () => document.querySelector('[data-watchers]')?.getAttribute('data-watchers') === '2',
+          { timeoutMs: 10000, label: 'Host shows 2 watching' },
+        );
+        await latePhoneSpectator.waitFor(
+          () => document.querySelector('[data-watchers]')?.getAttribute('data-watchers') === '2',
+          { timeoutMs: 10000, label: 'Phone Late Spectator shows 2 watching' },
+        );
+        assert.equal(
+          await latePhoneSpectator.eval(() => Boolean(document.querySelector('[data-action="walk"]'))),
+          false,
+          'Phone Late Spectator should not have player Walk action',
+        );
+        await assertZeroOverflow(latePhoneSpectator, 'Phone Late Spectator 390x844');
+        summary.viewportsChecked.push('PhoneLateSpectator@390x844');
+        const latePhoneBaseRect = await getBoardMapRect(latePhoneSpectator);
+        summary.mapRects['phone_spectator_390x844'] = latePhoneBaseRect;
+        summary.unlimitedSpectatorsVerified = true;
+        summary.lateJoinPhoneSpectatorVerified = true;
+
+        // Trigger fresh spectator ping before capturing Spectator screenshots!
+        await lobbySpectator.eval(() => {
+          const node = document.querySelector('[data-node="cedar_chapel"]');
           if (node) node.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2 }));
         });
-        await sleep(180);
-        const mpPhoneShot = await maybeCapture(guestPhone, 'e2e_pass6_phone_guest_webrtc_sync.png');
-        if (mpPhoneShot) summary.screenshots.phoneGuestWebRtc = mpPhoneShot;
+        await sleep(200);
+        const deskSpecShot = await maybeCapture(lobbySpectator, 'e2e_pass7_desktop_spectator_1280.png');
+        if (deskSpecShot) summary.screenshots.desktopSpectator1280 = deskSpecShot;
+        const phoneLateShot = await maybeCapture(latePhoneSpectator, 'e2e_pass7_phone_late_spectator_390.png');
+        if (phoneLateShot) summary.screenshots.phoneLateSpectator390 = phoneLateShot;
 
         // Sarah finishes Turn 1 -> Turn 2 begins on Phone Guest (Logan)!
         let reachedGuestTurn2 = false;
@@ -971,7 +1105,7 @@ async function main() {
             break;
           }
 
-          for (const p of [hostPage, guestPhone]) {
+          for (const p of [hostPage, guestPhone, lobbySpectator, latePhoneSpectator]) {
             await p.eval(() => {
               const skip =
                 document.querySelector('[data-skip]') ??
@@ -1030,8 +1164,17 @@ async function main() {
         );
         const guestToHostSyncMs = Date.now() - guestMoveStart;
 
+        // Verify BOTH Spectators also received Logan's Turn 2 move with 0px map shift on Phone Late Spectator!
+        await latePhoneSpectator.waitFor(
+          (targetLoc) => Boolean(document.querySelector(`[data-token="${targetLoc}:physician"]`)),
+          { args: [phoneDest], timeoutMs: 12000, label: 'Phone Late Spectator receives Turn 2 move' },
+        );
+        assertZeroMapShift(latePhoneBaseRect, await getBoardMapRect(latePhoneSpectator), 'Phone Late Spectator Turn 2 Event Theater');
+
         await assertZeroErrors(hostPage, 'Friend-as-Host Desktop tab (Sarah)');
         await assertZeroErrors(guestPhone, 'Phone-as-Guest tab (Logan 390x844)');
+        await assertZeroErrors(lobbySpectator, 'Lobby Desktop Spectator tab (1280x720)');
+        await assertZeroErrors(latePhoneSpectator, 'Late-Join Phone Spectator tab (390x844)');
 
         summary.friendHostPhoneGuestWebRtcVerified = true;
         summary.metrics.roomCode = roomCode;
@@ -1041,16 +1184,20 @@ async function main() {
         summary.metrics.webrtcConnectMs = webrtcConnectMs;
         summary.metrics.launchSyncMs = launchSyncMs;
         summary.metrics.pingSyncMs = pingSyncMs;
+        summary.metrics.spectatorPingSyncMs = spectatorPingSyncMs;
+        summary.metrics.lateJoinSyncMs = lateJoinSyncMs;
         summary.metrics.hostToGuestSyncMs = hostToGuestSyncMs;
         summary.metrics.guestToHostSyncMs = guestToHostSyncMs;
         summary.metrics.guestSawTheaterOnMove = guestSawSync.theater;
         summary.metrics.guestTurn2Title = guestTitle;
         console.log(
-          `[5/6] Live Friend-as-Host (Sarah) + Phone-as-Guest (Logan 390x844) WebRTC verified (room=${roomCode}, connect=${webrtcConnectMs}ms, launch=${launchSyncMs}ms, ping=${pingSyncMs}ms, H->G=${hostToGuestSyncMs}ms, G->H=${guestToHostSyncMs}ms, 0 errors).`,
+          `[5/6] Live 4-Tab WebRTC (Host Sarah + Phone Logan + Lobby Spectator + Mid-Game Phone Spectator) verified (room=${roomCode}, connect=${webrtcConnectMs}ms, launch=${launchSyncMs}ms, ping=${pingSyncMs}ms, specPing=${spectatorPingSyncMs}ms, lateJoin=${lateJoinSyncMs}ms, H->G=${hostToGuestSyncMs}ms, G->H=${guestToHostSyncMs}ms, 0 errors).`,
         );
       } finally {
         await hostPage.close();
         await guestPhone.close();
+        await lobbySpectator.close();
+        await latePhoneSpectator.close();
       }
     }
 
