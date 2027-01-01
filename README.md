@@ -39,7 +39,7 @@ Every finished game records its deterministic `seed`, exact `setup`, full ordere
 
 | Artifact | Purpose | Key Columns / Fields |
 | :--- | :--- | :--- |
-| `data/games.jsonl` | One flat JSON object per verified completed game | `gameId`, `startedAt`, `finishedAt`, `durationSeconds`, `mode`, `difficulty`, `playerCount`, `seed`, `investigators`, `oldOneDeckOrder`, `outcome`, `victory`, `lossReason`, `turnsPlayed`, `totalActions`, `avgActionsPerTurn`, `gatesSealed`, `oldOnesAwakened`, `insaneAtEnd`, `totalSanityAtEnd`, `dreadRisingDrawn`, `cultistsLeft`, `shoggothsLeft`, `playerDeckLeft`, `actionCountsByType`, `replayFile` |
+| `data/games.jsonl` | One flat JSON object per verified completed game | `gameId`, `startedAt`, `finishedAt`, `durationSeconds`, `mode`, `difficulty`, `playerCount`, `seed`, `allowUndo`, `investigators`, `oldOneDeckOrder`, `outcome`, `victory`, `lossReason`, `turnsPlayed`, `totalActions`, `avgActionsPerTurn`, `gatesSealed`, `oldOnesAwakened`, `insaneAtEnd`, `totalSanityAtEnd`, `dreadRisingDrawn`, `cultistsLeft`, `shoggothsLeft`, `playerDeckLeft`, `actionCountsByType`, `replayFile` |
 | `data/replays/<YYYY-MM-DD>_<gameId>.json` | Full deterministic replay trace for step-level modeling | Full `GameTelemetryRecord` including `setup` and `actions[]` (`stepIndex`, `turn`, `phase`, `actorId`, `action`, `timestampMs`, `preFeatures`, `postFeatures`) |
 
 ### Loading in Python / pandas

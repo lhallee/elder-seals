@@ -131,6 +131,7 @@ describe('GitHub Game-Log Verification & Ingestion Pipeline (scripts/ingest-game
     expect(row.totalActions).toBe(record.totalActions);
     expect(row.gatesSealed).toBe(record.gatesSealed);
     expect(row.oldOnesAwakened).toBe(record.oldOnesAwakened);
+    expect(row.allowUndo).toBe(true);
     expect(row.replayFile).toBe(first.replayFile);
     expect(row.issueNumber).toBe(42);
 

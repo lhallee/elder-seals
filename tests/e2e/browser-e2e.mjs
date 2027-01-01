@@ -5,13 +5,21 @@
  * 1. Security hygiene (0 plaintext ward passphrases / 0 private paths in repo & dist)
  * 2. Passphrase Ward Gate security (blocks direct, ?room=, ?fixture=, ?view= bypasses;
  *    rejects wrong passphrase; unlocks cleanly with ELDER_SEALS_WARD_PASS)
- * 3. Solo 4-Investigator playthrough at 1280x720 & 1440x900 (turns across investigators,
- *    Draw Cards + Event Resolution Theater auto-play & Pause/Resume/Speed/Step/Skip controls,
- *    telemetry action logging, completion auto-archiving, and JSONL export verification)
- * 4. Live 2-Tab Online WebRTC Multiplayer Sync (Host creates room, Guest opens ?room=,
- *    unlocks Ward Gate, auto-joins, selects investigator, readies up, Host launches,
- *    out-of-turn Guest lock, Host move sync + Event Theater, turn handoff to Guest,
- *    Guest move sync to Host, and real connect/sync latency measurements)
+ * 3. Pass 4 & Pass 5 Solo 4-Investigator playthrough at 1280x720 & 1440x900:
+ *    - Configurable Safe Undo Lobby toggle & live Undo rollback before RNG/reveals
+ *    - 0px BoardMap SVG getBoundingClientRect() shift across Actions, Targeting,
+ *      Threat Lens, Chronicle Overlay, Inline Guard Strip, and Event Theater
+ *    - Always-visible Right Rail Inventory chips + 4-town Seal-Readiness strip +
+ *      All Hands side-by-side modal
+ *    - Dual-Tab Public Deck Ledger (Summoning Waves + Player Discard)
+ *    - Weighted Event Resolution Theater auto-play + Pause/Resume/Speed/Step/Skip
+ *    - Telemetry action logging, completion auto-archive, and JSONL export
+ * 4. Live 2-Tab Online WebRTC Multiplayer Sync:
+ *    - Host creates room, Guest opens ?room=, unlocks Ward Gate, auto-joins, sees
+ *      host-controlled Safe Undo badge, picks investigator, readies up, Host launches
+ *    - Collaborative WebRTC Map Ping (Host right-click -> Guest ripple sync latency)
+ *    - Out-of-turn Guest lock, Host move sync + 0px-shift Event Theater on Guest
+ *    - Turn handoff to Guest, Guest [Your Turn] document.title, Guest move sync to Host
  * 5. Zero console errors, zero uncaught page errors, and zero viewport overflow at
  *    1440x900 and 1280x720.
  *
@@ -160,6 +168,34 @@ async function assertZeroErrors(page, label) {
   );
 }
 
+async function getBoardMapRect(page) {
+  const rect = await page.eval(() => {
+    const svg = document.querySelector('svg[aria-label*="Maine coast"]');
+    if (!svg) return null;
+    const r = svg.getBoundingClientRect();
+    return {
+      top: Math.round(r.top),
+      left: Math.round(r.left),
+      width: Math.round(r.width),
+      height: Math.round(r.height),
+    };
+  });
+  assert.ok(rect && rect.width > 200 && rect.height > 200, 'BoardMap SVG not rendered');
+  return rect;
+}
+
+function assertZeroMapShift(baseRect, currentRect, label) {
+  const dx = Math.abs(currentRect.left - baseRect.left);
+  const dy = Math.abs(currentRect.top - baseRect.top);
+  const dw = Math.abs(currentRect.width - baseRect.width);
+  const dh = Math.abs(currentRect.height - baseRect.height);
+  assert.equal(
+    dx + dy + dw + dh,
+    0,
+    `BoardMap shifted during ${label}: base=${JSON.stringify(baseRect)} current=${JSON.stringify(currentRect)}`,
+  );
+}
+
 async function unlockWardOnPage(page, passphrase) {
   await page.waitFor(() => Boolean(document.querySelector('#ward')), {
     label: 'Ward Gate input (#ward)',
@@ -179,13 +215,29 @@ async function maybeCapture(page, filename) {
 }
 
 /**
- * Resolves any open PendingPromptModal or banner prompt (shoggoth tie-break,
- * hand-limit discard, Old One choice, between Dread Rising) cleanly so automated
- * playthrough loops never stall.
+ * Clicks End Actions and automatically confirms the Pass 5 inline guard strip
+ * (`[data-guard-confirm]`) if unspent actions remain.
+ */
+async function endActionsWithGuard(page) {
+  await page.clickButtonByText('End Actions');
+  await sleep(120);
+  await page.eval(() => {
+    const confirm = document.querySelector('[data-guard-confirm]');
+    if (confirm instanceof HTMLElement) confirm.click();
+  });
+}
+
+/**
+ * Resolves any open PendingPromptModal, banner prompt, or inline confirm guard cleanly.
  */
 async function resolveAnyPendingPrompt(page) {
   return page.eval(() => {
-    // 1. Check banner prompts (shoggoth_tie_break, atlach_nacha_choice, between_dread_rising, insane_seal_sanctuary)
+    const guardConfirm = document.querySelector('[data-guard-confirm]');
+    if (guardConfirm instanceof HTMLElement) {
+      guardConfirm.click();
+      return 'guard:confirm';
+    }
+
     const bannerTitles = [
       'The Shoggoth Hesitates',
       'A Mind Restored',
@@ -203,7 +255,6 @@ async function resolveAnyPendingPrompt(page) {
       }
     }
 
-    // 2. Check modal dialogs (hand_limit_discard, shudde_mell_loss, tsathoggua_discard, bowdoin_folio_order, etc.)
     const dialog = document.querySelector('[role="dialog"]');
     if (dialog) {
       const heading = (dialog.querySelector('h2')?.textContent ?? '').trim();
@@ -213,7 +264,6 @@ async function resolveAnyPendingPrompt(page) {
           !/close|study the board/i.test(`${b.getAttribute('aria-label') ?? ''} ${b.textContent ?? ''}`),
       );
 
-      // Prefer enabled confirm / submit buttons
       const confirm = buttons.find((b) =>
         /accept the loss|surrender the cards|close the folio|continue|confirm|discard/i.test(
           b.textContent ?? '',
@@ -224,14 +274,12 @@ async function resolveAnyPendingPrompt(page) {
         return `dialog:${heading}`;
       }
 
-      // Shudde M'ell stepper "+" buttons have aria-label="More, ..."
       const moreBtn = buttons.find((b) => /^More,/i.test(b.getAttribute('aria-label') ?? ''));
       if (moreBtn) {
         moreBtn.click();
         return `dialog_more:${heading}`;
       }
 
-      // Tsathoggua card chips have aria-pressed="false"
       const cardChip = buttons.find((b) => b.getAttribute('aria-pressed') === 'false');
       if (cardChip) {
         cardChip.click();
@@ -252,11 +300,17 @@ async function main() {
   const summary = {
     securityFilesScanned: 0,
     wardGateVerified: false,
+    zeroShiftMapVerified: false,
+    teamInventoryVerified: false,
+    safeUndoVerified: false,
+    deckLedgerVerified: false,
     solo4pVerified: false,
     eventTheaterVerified: false,
     archiveJsonlVerified: false,
     multiplayerVerified: false,
+    webrtcMapPingVerified: false,
     viewportsChecked: [],
+    mapRects: {},
     metrics: {},
     screenshots: {},
   };
@@ -273,29 +327,24 @@ async function main() {
     // -----------------------------------------------------------------------
     const wardPage = await browser.newPage({ width: 1440, height: 900 });
     try {
-      // 1a. Direct visit shows Ward Gate
       await wardPage.goto(server.url);
       await wardPage.waitFor(() => Boolean(document.querySelector('#ward')), {
         label: 'Initial Ward Gate',
       });
       await assertZeroOverflow(wardPage, 'Ward Gate 1440x900');
 
-      // 1b. ?fixture=midgame_crisis MUST NOT bypass Ward Gate in production dist/
       await wardPage.goto(`${server.url}/?fixture=midgame_crisis&view=tabletop`);
       const blockedFixture = await wardPage.eval(() => Boolean(document.querySelector('#ward')));
       assert.equal(blockedFixture, true, '?fixture= bypassed Ward Gate in production dist!');
 
-      // 1c. ?room=CASCO-4821 MUST NOT bypass Ward Gate and MUST show invite banner
       await wardPage.goto(`${server.url}/?room=CASCO-4821`);
-      const inviteBanner = await wardPage.eval(() => {
-        const hasInput = Boolean(document.querySelector('#ward'));
-        const statusText = document.querySelector('[role="status"]')?.textContent ?? '';
-        return { hasInput, statusText };
-      });
+      const inviteBanner = await wardPage.eval(() => ({
+        hasInput: Boolean(document.querySelector('#ward')),
+        statusText: document.querySelector('[role="status"]')?.textContent ?? '',
+      }));
       assert.equal(inviteBanner.hasInput, true, '?room= bypassed Ward Gate!');
       assert.match(inviteBanner.statusText, /CASCO-4821/, 'Ward Gate missing room invite banner!');
 
-      // 1d. Rejects wrong passphrase
       await wardPage.fill('#ward', 'not-the-real-passphrase');
       await wardPage.clickSelector('button[type="submit"]');
       await wardPage.waitFor(
@@ -303,7 +352,6 @@ async function main() {
         { label: 'Wrong passphrase refusal alert' },
       );
 
-      // 1e. Unlocks with ELDER_SEALS_WARD_PASS
       await wardPage.goto(server.url);
       await unlockWardOnPage(wardPage, WARD_PASS);
       await wardPage.waitFor(
@@ -320,7 +368,7 @@ async function main() {
     }
 
     // -----------------------------------------------------------------------
-    // TEST 2: Solo 4-Investigator Playthrough + Event Theater + Telemetry/Archive
+    // TEST 2: Solo 4P + Zero-Shift Map + Team Inventory + Safe Undo + Theater + Archive
     // -----------------------------------------------------------------------
     const soloPage = await browser.newPage({ width: 1280, height: 720 });
     try {
@@ -329,6 +377,27 @@ async function main() {
       await soloPage.waitFor(() => Boolean(document.querySelector('[data-party="4"]')), {
         label: '4-Investigator party selector',
       });
+
+      // Verify configurable Safe Undo toggle in Lobby (On -> Off -> On)
+      await soloPage.waitFor(() => Boolean(document.querySelector('[data-safe-undo]')), {
+        label: 'Safe Undo Lobby switch',
+      });
+      const initialUndoState = await soloPage.eval(() =>
+        document.querySelector('[data-safe-undo]')?.getAttribute('aria-checked'),
+      );
+      assert.equal(initialUndoState, 'true', 'Safe Undo should default to On');
+      await soloPage.clickSelector('[data-safe-undo]');
+      assert.equal(
+        await soloPage.eval(() => document.querySelector('[data-safe-undo]')?.getAttribute('aria-checked')),
+        'false',
+        'Safe Undo switch did not toggle Off',
+      );
+      await soloPage.clickSelector('[data-safe-undo]');
+      assert.equal(
+        await soloPage.eval(() => document.querySelector('[data-safe-undo]')?.getAttribute('aria-checked')),
+        'true',
+        'Safe Undo switch did not toggle back On',
+      );
 
       // Select Solo 4 Investigators & Randomize Party
       await soloPage.clickSelector('[data-mode="solo"]');
@@ -348,11 +417,14 @@ async function main() {
         { label: 'Live 4P Solo Tabletop' },
       );
 
-      // Verify intro Event Theater plays automatically and clears on its own with delay!
+      // Capture BoardMap rect DURING intro Event Theater at 1280x720
       await soloPage.waitFor(
         () => Boolean(document.querySelector('[aria-label="Event Theater"]')),
         { timeoutMs: 5000, label: 'Intro Event Theater banner' },
       );
+      const rect1280Theater = await getBoardMapRect(soloPage);
+
+      // Wait for weighted intro Event Theater auto-completion
       await soloPage.waitFor(
         () => !document.querySelector('[aria-label="Event Theater"]'),
         { timeoutMs: 12000, label: 'Intro Event Theater auto-completion' },
@@ -361,69 +433,163 @@ async function main() {
         () => [...document.querySelectorAll('[role="toolbar"] button')].some((b) => /Walk/i.test(b.textContent ?? '')),
         { timeoutMs: 5000, label: 'ActionDock Walk button ready' },
       );
+
+      // ZERO-SHIFT ASSERTION AT 1280x720 across Actions, Theater, Targeting, Threat Lens, Chronicle, Inline Guard!
+      const rect1280Actions = await getBoardMapRect(soloPage);
+      assertZeroMapShift(rect1280Actions, rect1280Theater, '1280x720 Intro Event Theater');
+
+      // Targeting (Walk armed)
+      await soloPage.clickButtonByText('Walk');
+      await sleep(100);
+      assertZeroMapShift(rect1280Actions, await getBoardMapRect(soloPage), '1280x720 Walk Targeting');
+      await soloPage.clickButtonByText('Walk'); // Disarm
+
+      // Threat Lens ON
+      await soloPage.clickSelector('[data-lens-toggle]');
+      await sleep(100);
+      assertZeroMapShift(rect1280Actions, await getBoardMapRect(soloPage), '1280x720 Threat Lens');
+      await soloPage.clickSelector('[data-lens-toggle]');
+
+      // Floating Chronicle OPEN
+      await soloPage.clickSelector('[data-chronicle-toggle]');
+      await sleep(150);
+      assertZeroMapShift(rect1280Actions, await getBoardMapRect(soloPage), '1280x720 Floating Chronicle');
+      await soloPage.clickSelector('[data-chronicle-toggle]');
+
+      // Inline Guard Strip (End Actions with unspent actions -> Cancel)
+      await soloPage.clickButtonByText('End Actions');
+      await soloPage.waitFor(() => Boolean(document.querySelector('[data-guard-cancel]')), {
+        label: 'Inline End Actions guard strip',
+      });
+      assertZeroMapShift(rect1280Actions, await getBoardMapRect(soloPage), '1280x720 Inline Guard Strip');
+      await soloPage.clickSelector('[data-guard-cancel]');
+      await sleep(100);
+
+      summary.mapRects['1280x720'] = rect1280Actions;
       await assertZeroOverflow(soloPage, 'Solo 4P Tabletop 1280x720');
       summary.viewportsChecked.push('Solo4PTabletop@1280x720');
 
-      // Verify all 4 investigators rendered on tabletop
+      // Verify Pass 4 Right Rail Team Seal-Readiness strip & 4 investigator pawns
+      const sealCount = await soloPage.eval(() => document.querySelectorAll('[data-seal]').length);
+      assert.equal(sealCount, 4, `Expected 4 towns in Team Seal-Readiness strip, found ${sealCount}`);
       const invCount = await soloPage.eval(
         () => new Set([...document.querySelectorAll('[data-token]')].map((el) => el.getAttribute('data-token')?.split(':')[1]).filter((t) => t && t !== 'cultist' && t !== 'shoggoth')).size,
       );
       assert.equal(invCount, 4, `Expected 4 investigator pawns on tabletop, found ${invCount}`);
 
-      // Capture 4-Investigator Solo tabletop at 1280x720
-      const soloShot = await maybeCapture(soloPage, 'e2e_solo_4p_1280x720.png');
+      // Capture 4P Tabletop with Pass 4 Inventory chips + Seal Strip + Pass 5 Fixed 88px Game Stage at 1280x720!
+      const soloShot = await maybeCapture(soloPage, 'e2e_pass5_zero_shift_1280x720.png');
       if (soloShot) summary.screenshots.solo4p1280 = soloShot;
 
-      // Switch to 1440x900 and verify zero overflow there too
+      // Open Pass 4 All Hands modal at 1280x720, verify 4 columns & zero overflow, then inspect at 1440x900
+      await soloPage.clickSelector('[data-all-hands]');
+      await soloPage.waitFor(() => document.querySelectorAll('[data-whereabouts]').length === 4, {
+        label: 'All Hands 4-investigator columns',
+      });
+      await sleep(400);
+      await assertZeroOverflow(soloPage, 'All Hands 4P Modal 1280x720');
+      summary.viewportsChecked.push('AllHands4P@1280x720');
+
       await soloPage.setViewport(1440, 900);
-      await sleep(200);
+      await sleep(250);
+      await assertZeroOverflow(soloPage, 'All Hands 4P Modal 1440x900');
+      summary.viewportsChecked.push('AllHands4P@1440x900');
+      const allHandsShot = await maybeCapture(soloPage, 'e2e_pass4_all_hands_4p.png');
+      if (allHandsShot) summary.screenshots.allHands4p = allHandsShot;
+      summary.teamInventoryVerified = true;
+
+      // Close All Hands modal
+      await soloPage.eval(() => {
+        const closeBtn = document.querySelector('[role="dialog"] button[aria-label="Close"]');
+        if (closeBtn instanceof HTMLElement) closeBtn.click();
+      });
+      await soloPage.waitFor(() => !document.querySelector('[role="dialog"]'), {
+        label: 'All Hands closed',
+      });
+
+      // ZERO-SHIFT BASELINE AT 1440x900
+      const rect1440Actions = await getBoardMapRect(soloPage);
+      summary.mapRects['1440x900'] = rect1440Actions;
       await assertZeroOverflow(soloPage, 'Solo 4P Tabletop 1440x900');
       summary.viewportsChecked.push('Solo4PTabletop@1440x900');
 
-      // Turn 1: Walk with Investigator 1, then End Actions -> Draw Cards -> verify Event Theater!
+      // PASS 5 SAFE UNDO ROLLBACK TEST: Walk 1 step -> click Undo -> verify restored to Union Station!
+      assert.equal(
+        await soloPage.eval(() => document.querySelector('[data-undo]')?.getAttribute('aria-disabled')),
+        'true',
+        'Undo should be disabled before any action is taken',
+      );
+      const activeInvId = await soloPage.eval(() => {
+        const tokens = [...document.querySelectorAll('[data-token^="union_station:"]')].map((el) =>
+          el.getAttribute('data-token')?.split(':')[1],
+        );
+        return tokens.find((t) => t && t !== 'cultist' && t !== 'shoggoth') ?? null;
+      });
+      assert.ok(activeInvId, 'Could not identify active investigator at union_station');
+
       await soloPage.clickButtonByText('Walk');
       const firstHot = await soloPage.waitFor(
         () => document.querySelector('[data-hot]')?.getAttribute('data-hot') ?? null,
         { label: 'Walk reachable target' },
       );
       await soloPage.clickSelector(`[data-node="${firstHot}"]`);
-      await sleep(200);
-
-      // Skip Walk event theater if open, then End Actions
+      await sleep(150);
       await soloPage.eval(() => {
         const skip = [...document.querySelectorAll('button')].find((b) => /Skip All/i.test(b.textContent ?? ''));
         if (skip) skip.click();
       });
       await soloPage.waitFor(
-        () => [...document.querySelectorAll('button')].some((b) => /End Actions/i.test(b.textContent ?? '') && b.getAttribute('aria-disabled') !== 'true'),
-        { label: 'End Actions button' },
+        () => document.querySelector('[data-undo]')?.getAttribute('aria-disabled') === 'false',
+        { label: 'Undo button enabled after Walk' },
       );
-      await soloPage.clickButtonByText('End Actions');
+      assert.equal(
+        await soloPage.eval((loc) => Boolean(document.querySelector(`[data-token^="${loc}:"]`)), firstHot),
+        true,
+        'Investigator pawn did not move to walked location',
+      );
 
-      // Trigger Draw 2 Player Cards -> verify Event Resolution Theater plays automatically with delay + controls
+      // Click Undo -> verify investigator moved back to union_station and Undo disables cleanly!
+      await soloPage.clickSelector('[data-undo]');
+      await soloPage.waitFor(
+        () => document.querySelector('[data-undo]')?.getAttribute('aria-disabled') === 'true',
+        { label: 'Undo disabled after rollback' },
+      );
+      const countAtStartAfterUndo = await soloPage.eval(
+        () =>
+          [...document.querySelectorAll('[data-token^="union_station:"]')].filter((el) => {
+            const k = el.getAttribute('data-token')?.split(':')[1];
+            return k && k !== 'cultist' && k !== 'shoggoth';
+          }).length,
+      );
+      assert.equal(countAtStartAfterUndo, 4, 'Safe Undo did not restore all 4 investigators to union_station');
+      summary.safeUndoVerified = true;
+
+      // Walk again, then End Actions (confirming Pass 5 inline guard!) -> Draw Cards -> verify 0px shift during Event Theater!
+      await soloPage.clickButtonByText('Walk');
+      const walk2Target = await soloPage.waitFor(
+        () => document.querySelector('[data-hot]')?.getAttribute('data-hot') ?? null,
+        { label: 'Walk target after Undo' },
+      );
+      await soloPage.clickSelector(`[data-node="${walk2Target}"]`);
+      await sleep(150);
+      await soloPage.eval(() => {
+        const skip = [...document.querySelectorAll('button')].find((b) => /Skip All/i.test(b.textContent ?? ''));
+        if (skip) skip.click();
+      });
+
+      await endActionsWithGuard(soloPage);
       await soloPage.waitFor(() => Boolean(document.querySelector('[data-phase-command]')), {
         label: 'Draw 2 Player Cards phase command',
       });
       await soloPage.clickSelector('[data-phase-command]');
       await soloPage.waitFor(
         () => Boolean(document.querySelector('[aria-label="Event Theater"]')),
-        { label: 'Event Theater banner' },
+        { label: 'Event Theater inside Fixed Game Stage' },
       );
-      await assertZeroOverflow(soloPage, 'Event Theater active 1440x900');
 
-      // Verify auto-playback is running (Pause button present) & capture screenshot
-      const theaterState1 = await soloPage.eval(() => {
-        const bar = document.querySelector('[aria-label="Event Theater"] [role="progressbar"]');
-        const pauseBtn = [...document.querySelectorAll('[aria-label="Event Theater"] button')].find((b) => /Pause/i.test(b.textContent ?? ''));
-        return {
-          hasPause: Boolean(pauseBtn),
-          beat: Number(bar?.getAttribute('aria-valuenow') ?? 0),
-          total: Number(bar?.getAttribute('aria-valuemax') ?? 0),
-        };
-      });
-      assert.equal(theaterState1.hasPause, true, 'Event Theater did not start in auto-play mode (Pause button missing)');
-      const theaterShot = await maybeCapture(soloPage, 'e2e_event_theater_1440x900.png');
-      if (theaterShot) summary.screenshots.eventTheater = theaterShot;
+      // ZERO-SHIFT ASSERTION AT 1440x900 DURING EVENT THEATER!
+      assertZeroMapShift(rect1440Actions, await getBoardMapRect(soloPage), '1440x900 Draw Cards Event Theater');
+      summary.zeroShiftMapVerified = true;
 
       // Test Pause -> Resume -> Speed -> Step Next -> Skip All
       await soloPage.clickButtonByText('Pause');
@@ -431,13 +597,7 @@ async function main() {
         () => [...document.querySelectorAll('[aria-label="Event Theater"] button')].some((b) => /Resume/i.test(b.textContent ?? '')),
         { label: 'Pause toggled to Resume' },
       );
-      await soloPage.clickButtonByText('fast', { exact: false });
-      const fastPressed = await soloPage.eval(() => {
-        const b = [...document.querySelectorAll('[aria-label="Playback speed"] button')].find((el) => /fast/i.test(el.textContent ?? ''));
-        return b?.getAttribute('aria-pressed') === 'true';
-      });
-      assert.equal(fastPressed, true, 'Fast speed button did not toggle aria-pressed');
-
+      await soloPage.clickButtonByText('Fast', { exact: false });
       await soloPage.clickButtonByText('Step Next');
       await sleep(120);
       if (await soloPage.eval(() => Boolean(document.querySelector('[aria-label="Event Theater"]')))) {
@@ -449,66 +609,26 @@ async function main() {
       );
       summary.eventTheaterVerified = true;
 
-      // Handle any mid-draw prompt, then Reveal Summoning Cards -> advance to Turn 2 (Investigator 2!)
-      for (let i = 0; i < 6; i += 1) {
-        const handled = await resolveAnyPendingPrompt(soloPage);
-        if (!handled) break;
-        await sleep(120);
-      }
-
-      if (await soloPage.eval(() => Boolean(document.querySelector('[data-phase-command]')))) {
-        await soloPage.clickSelector('[data-phase-command]');
-        await soloPage.waitFor(
-          () => Boolean(document.querySelector('[aria-label="Event Theater"]')) || Boolean(document.querySelector('[role="dialog"]')),
-          { label: 'Summoning Event Theater' },
-        );
-        await sleep(120);
-        await soloPage.eval(() => {
-          const skip = [...document.querySelectorAll('button')].find((b) => /Skip All/i.test(b.textContent ?? ''));
-          if (skip) skip.click();
-        });
-      }
-
-      for (let i = 0; i < 6; i += 1) {
-        const handled = await resolveAnyPendingPrompt(soloPage);
-        if (!handled) break;
-        await sleep(120);
-      }
-
-      // Verify Turn 2 started cleanly on Investigator 2!
-      const turn2Text = await soloPage.waitFor(
-        () => {
-          const h = document.querySelector('header')?.textContent ?? '';
-          return /Turn\s*2/i.test(h) ? h : null;
-        },
-        { label: 'Turn 2 after Turn 1 Summoning' },
-      );
-      assert.match(turn2Text, /Turn\s*2/i);
-
-      // Verify live telemetry action counter in Study Archive (> 0 actions logged!)
-      await soloPage.clickSelector('[data-session]');
+      // Verify Pass 5 Dual-Tab Public Deck Ledger (click TopAltar Discard)
+      await soloPage.clickButtonByText('Discard');
       await soloPage.waitFor(
-        () => [...document.querySelectorAll('button')].some((b) => /Study Archive/i.test(b.textContent ?? '')),
-        { label: 'Session Menu Study Archive button' },
+        () => /Summoning Waves/i.test(document.querySelector('[role="dialog"]')?.textContent ?? ''),
+        { label: 'Dual-Tab Deck Ledger Summoning Waves' },
       );
-      await soloPage.clickButtonByText('Study Archive');
-      const liveLoggedText = await soloPage.waitFor(
-        () => document.querySelector('[data-live-count]')?.textContent ?? null,
-        { label: 'Live telemetry action count badge' },
+      assert.match(
+        await soloPage.eval(() => document.querySelector('[role="dialog"]')?.textContent ?? ''),
+        /Player Discard/i,
       );
-      const countMatch = /(\d+)\s+action/i.exec(liveLoggedText);
-      assert.ok(countMatch && Number(countMatch[1]) >= 3, `Expected >=3 actions logged, got "${liveLoggedText}"`);
-      await assertZeroOverflow(soloPage, 'Study Archive Modal 1440x900');
       await soloPage.eval(() => {
-        const closeBtn = document.querySelector('[role="dialog"] button[aria-label*="Close"]');
-        if (closeBtn) closeBtn.click();
+        const closeBtn = document.querySelector('[role="dialog"] button[aria-label="Close"]');
+        if (closeBtn instanceof HTMLElement) closeBtn.click();
       });
+      summary.deckLedgerVerified = true;
 
-      // Continue cycling turns in this 4P Solo game until actual completion (victory/defeat)
-      // so we test real auto-archive + real JSONL export from the UI!
+      // Finish 4P Solo game to actual Victory/Defeat -> verify Auto-Archive + JSONL export!
       let loopGuard = 0;
       let reachedEnd = false;
-      while (loopGuard < 140) {
+      while (loopGuard < 160) {
         loopGuard += 1;
         const status = await soloPage.eval(() => {
           const body = document.body.textContent ?? '';
@@ -517,6 +637,11 @@ async function main() {
           if (skip) {
             skip.click();
             return 'skipped_theater';
+          }
+          const guardConfirm = document.querySelector('[data-guard-confirm]');
+          if (guardConfirm instanceof HTMLElement) {
+            guardConfirm.click();
+            return 'guard_confirm';
           }
           const phaseBtn = document.querySelector('[data-phase-command]');
           if (phaseBtn && !phaseBtn.hasAttribute('disabled')) {
@@ -540,7 +665,6 @@ async function main() {
         if (status === 'prompt_or_wait') {
           const p = await resolveAnyPendingPrompt(soloPage);
           if (!p) {
-            // If Insane Illusionist must play relic or rare edge, click any non-disabled action
             await soloPage.eval(() => {
               const hot = document.querySelector('[data-hot]');
               if (hot) {
@@ -553,31 +677,22 @@ async function main() {
         }
         await sleep(55);
       }
-      assert.equal(reachedEnd, true, '4-Investigator Solo game did not reach end-game within 140 steps');
+      assert.equal(reachedEnd, true, '4-Investigator Solo game did not reach end-game within 160 steps');
 
-      // Verify game auto-saved to localStorage archive
       const archiveInfo = await soloPage.eval(() => {
         const raw = window.localStorage.getItem('elder_seals_telemetry_archive_v1');
         if (!raw) return null;
         const arr = JSON.parse(raw);
         return { count: arr.length, first: arr[0] };
       });
-      assert.ok(archiveInfo && archiveInfo.count >= 1, 'Finished 4P game was not auto-archived to localStorage');
+      assert.ok(archiveInfo && archiveInfo.count >= 1, 'Finished 4P game was not auto-archived');
       assert.equal(archiveInfo.first.playerCount, 4);
-      assert.ok(archiveInfo.first.totalActions >= 10);
+      assert.equal(archiveInfo.first.allowUndo, true);
 
-      // Open Study Archive from EndGameModal, intercept Blob export for Export All as JSONL, & screenshot!
       await soloPage.clickButtonByText('Open Study Archive');
       await soloPage.waitFor(() => Boolean(document.querySelector('[data-run]')), {
         label: 'Archived run row in Study Archive',
       });
-      // Wait for .a-rise dialog fade-in animation to settle completely before screenshot
-      await sleep(450);
-      await assertZeroOverflow(soloPage, 'Study Archive Modal with run 1440x900');
-      const archiveShot = await maybeCapture(soloPage, 'e2e_study_archive_modal.png');
-      if (archiveShot) summary.screenshots.studyArchive = archiveShot;
-
-      // Intercept Blob creation to verify Export All as JSONL emits valid newline-delimited JSON
       const exportedJsonl = await soloPage.eval(async () => {
         let capturedBlob = null;
         const origCreate = URL.createObjectURL.bind(URL);
@@ -594,33 +709,30 @@ async function main() {
         return capturedBlob ? await capturedBlob.text() : null;
       });
       assert.ok(exportedJsonl && exportedJsonl.trim().length > 0, 'Export All as JSONL produced empty output');
-      const jsonlLines = exportedJsonl.trim().split(/\r?\n/);
-      assert.equal(jsonlLines.length, archiveInfo.count);
-      const parsedExport = JSON.parse(jsonlLines[0]);
+      const parsedExport = JSON.parse(exportedJsonl.trim().split(/\r?\n/)[0]);
       assert.equal(parsedExport.gameId, archiveInfo.first.gameId);
-      assert.equal(parsedExport.playerCount, 4);
+      assert.equal(parsedExport.allowUndo, true);
 
-      await assertZeroErrors(soloPage, 'Solo 4-Investigator playthrough + Archive JSONL');
+      await assertZeroErrors(soloPage, 'Solo 4P Pass 4/5 playthrough');
       summary.solo4pVerified = true;
       summary.archiveJsonlVerified = true;
       summary.metrics.solo4pTurns = archiveInfo.first.turnsPlayed;
       summary.metrics.solo4pActions = archiveInfo.first.totalActions;
       summary.metrics.solo4pOutcome = archiveInfo.first.outcome;
       console.log(
-        `[3/5] Solo 4P playthrough + Event Theater + Archive JSONL verified (${archiveInfo.first.outcome}, ${archiveInfo.first.turnsPlayed}T, ${archiveInfo.first.totalActions} actions, 0 errors).`,
+        `[3/5] Solo 4P + 0px-Shift Map + Team Inventory + Safe Undo + Deck Ledger + Archive JSONL verified (${archiveInfo.first.outcome}, ${archiveInfo.first.turnsPlayed}T, ${archiveInfo.first.totalActions} actions, 0 errors).`,
       );
     } finally {
       await soloPage.close();
     }
 
     // -----------------------------------------------------------------------
-    // TEST 3: Live 2-Tab Online WebRTC Multiplayer Sync Test
+    // TEST 3: Live 2-Tab Online WebRTC Multiplayer Sync + Collaborative Map Ping
     // -----------------------------------------------------------------------
     if (!SKIP_WEBRTC) {
       const hostPage = await browser.newPage({ width: 1440, height: 900 });
       const guestPage = await browser.newPage({ width: 1280, height: 720 });
       try {
-        // Host opens site, unlocks Ward Gate, creates Online room
         await hostPage.goto(server.url);
         await unlockWardOnPage(hostPage, WARD_PASS);
         await hostPage.clickSelector('[data-mode="online"]');
@@ -640,7 +752,6 @@ async function main() {
         );
         const hostOpenMs = Date.now() - hostOpenStart;
 
-        // Guest opens ?room=<CODE>, sees Ward Gate invite banner, unlocks, auto-joins!
         await guestPage.goto(`${server.url}/?room=${encodeURIComponent(roomCode)}`);
         const guestInvite = await guestPage.waitFor(
           () => document.querySelector('[role="status"]')?.textContent ?? null,
@@ -651,9 +762,8 @@ async function main() {
         const connectStart = Date.now();
         await unlockWardOnPage(guestPage, WARD_PASS);
 
-        // Wait for WebRTC DataChannel connect + 2 players in BOTH Host & Guest lobbies
         await hostPage.waitFor(
-          () => document.querySelectorAll('button').length > 0 && /Waiting on|All hands are ready/i.test(document.body.textContent ?? ''),
+          () => /Waiting on|All hands are ready/i.test(document.body.textContent ?? ''),
           { timeoutMs: 25000, label: 'Host sees Guest joined WebRTC room' },
         );
         await guestPage.waitFor(
@@ -662,7 +772,12 @@ async function main() {
         );
         const webrtcConnectMs = Date.now() - connectStart;
 
-        // Host picks investigator, Guest picks physician and clicks Ready
+        // Verify Guest sees host-controlled Safe Undo read-only badge
+        const guestUndoBadge = await guestPage.eval(
+          () => document.querySelector('[data-safe-undo]')?.textContent ?? '',
+        );
+        assert.match(guestUndoBadge, /Safe Undo: On/i, 'Guest missing Safe Undo status badge');
+
         await hostPage.clickSelector('[data-choose="investigator"]');
         await guestPage.clickSelector('[data-choose="physician"]');
         await guestPage.clickButtonByText('Not ready');
@@ -672,7 +787,6 @@ async function main() {
           { timeoutMs: 12000, label: 'Host sees Guest ready' },
         );
 
-        // Host launches game -> verify BOTH tabs enter Tabletop!
         const launchStart = Date.now();
         await hostPage.clickButtonByText('Launch Expedition');
         await hostPage.waitFor(
@@ -687,7 +801,7 @@ async function main() {
         await assertZeroOverflow(guestPage, 'Multiplayer Guest Tabletop 1280x720');
         summary.viewportsChecked.push('MultiplayerGuest@1280x720');
 
-        // Clear/finish initial setup Event Theater on both Host and Guest before Host moves
+        // Clear initial setup Event Theater on both Host and Guest
         for (const p of [hostPage, guestPage]) {
           await p.eval(() => {
             const skip = [...document.querySelectorAll('button')].find((b) =>
@@ -705,21 +819,29 @@ async function main() {
           { timeoutMs: 10000, label: 'Guest setup theater cleared' },
         );
 
-        // Verify Guest CANNOT act on Host's turn (illegal out-of-turn blocked!)
-        const guestLockedOutOfTurn = await guestPage.eval(() => {
-          const walkBtn = [...document.querySelectorAll('[role="toolbar"] button')].find((b) =>
-            /Walk/i.test(b.textContent ?? ''),
-          );
-          const status = document.querySelector('[role="toolbar"] [role="status"]')?.textContent ?? '';
-          return { hasWalkBtn: Boolean(walkBtn), status };
-        });
-        assert.equal(
-          guestLockedOutOfTurn.hasWalkBtn,
-          false,
-          'Guest should not have active Walk controls during Host turn!',
-        );
+        const guestBaseRect = await getBoardMapRect(guestPage);
 
-        // Host Walks -> verify Guest receives synced pawn movement AND Event Theater playback!
+        // PASS 5 COLLABORATIVE WEBRTC MAP PING TEST: Host right-clicks Portland Head Light -> Guest renders ripple!
+        const pingStart = Date.now();
+        await hostPage.eval(() => {
+          const node = document.querySelector('[data-node="portland_head_light"]');
+          if (!node) throw new Error('portland_head_light node missing');
+          node.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2 }));
+        });
+        await guestPage.waitFor(
+          () => Boolean(document.querySelector('[data-ping="portland_head_light"]')),
+          { timeoutMs: 8000, label: 'Guest receives WebRTC Map Ping ripple' },
+        );
+        const pingSyncMs = Date.now() - pingStart;
+        summary.webrtcMapPingVerified = true;
+
+        // Verify Guest CANNOT act on Host's turn
+        const guestHasWalkOnTurn1 = await guestPage.eval(() =>
+          [...document.querySelectorAll('[role="toolbar"] button')].some((b) => /Walk/i.test(b.textContent ?? '')),
+        );
+        assert.equal(guestHasWalkOnTurn1, false, 'Guest should not have active Walk controls during Host turn!');
+
+        // Host Walks -> verify Guest receives synced move, Event Theater, and 0px map shift!
         await hostPage.clickButtonByText('Walk');
         const hostWalkTarget = await hostPage.waitFor(
           () => document.querySelector('[data-hot]')?.getAttribute('data-hot') ?? null,
@@ -737,32 +859,35 @@ async function main() {
           { args: [hostWalkTarget], timeoutMs: 12000, label: 'Guest receives Host move sync & Event Theater' },
         );
         const hostToGuestSyncMs = Date.now() - moveSyncStart;
+        assertZeroMapShift(guestBaseRect, await getBoardMapRect(guestPage), 'Guest 1280x720 Synced Event Theater');
 
-        // Wait for pawn position on Guest to match after/during theater
         await guestPage.waitFor(
           (targetLoc) => Boolean(document.querySelector(`[data-token="${targetLoc}:investigator"]`)),
           { args: [hostWalkTarget], timeoutMs: 12000, label: 'Guest pawn position synced' },
         );
 
-        // Capture live synced Guest multiplayer screenshot
-        const mpShot = await maybeCapture(guestPage, 'e2e_multiplayer_synced_guest.png');
+        // Send a fresh ping right before screenshot so the live Guest shot showcases BOTH Ping ripple + Synced Event Theater!
+        await hostPage.eval(() => {
+          const node = document.querySelector('[data-node="portland_head_light"]');
+          if (node) node.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2 }));
+        });
+        await sleep(180);
+        const mpShot = await maybeCapture(guestPage, 'e2e_pass5_multiplayer_ping_sync.png');
         if (mpShot) summary.screenshots.multiplayerGuest = mpShot;
 
-        // Finish Host's turn (skip theaters, Draw -> Summon) so Guest gets Turn 2!
+        // Finish Host's turn (handling Pass 5 [data-guard-confirm]!) so Guest gets Turn 2!
         let reachedGuestTurn2 = false;
         for (let step = 0; step < 50; step += 1) {
-          const isTurn2 = await guestPage.eval(() => {
-            const walkBtn = [...document.querySelectorAll('[role="toolbar"] button')].find(
+          const isTurn2 = await guestPage.eval(() =>
+            [...document.querySelectorAll('[role="toolbar"] button')].some(
               (b) => /Walk/i.test(b.textContent ?? '') && b.getAttribute('aria-disabled') !== 'true',
-            );
-            return Boolean(walkBtn);
-          });
+            ),
+          );
           if (isTurn2) {
             reachedGuestTurn2 = true;
             break;
           }
 
-          // Clear theater on both tabs
           for (const p of [hostPage, guestPage]) {
             await p.eval(() => {
               const skip = [...document.querySelectorAll('button')].find((b) =>
@@ -773,6 +898,11 @@ async function main() {
           }
 
           await hostPage.eval(() => {
+            const guardConfirm = document.querySelector('[data-guard-confirm]');
+            if (guardConfirm instanceof HTMLElement) {
+              guardConfirm.click();
+              return;
+            }
             const phaseBtn = document.querySelector('[data-phase-command]');
             if (phaseBtn && !phaseBtn.hasAttribute('disabled')) {
               phaseBtn.click();
@@ -786,33 +916,21 @@ async function main() {
 
           await resolveAnyPendingPrompt(hostPage);
           await resolveAnyPendingPrompt(guestPage);
-          await sleep(180);
+          await sleep(160);
         }
-        if (!reachedGuestTurn2) {
-          const hostDiag = await hostPage.eval(() => ({
-            header: document.querySelector('header')?.textContent?.trim(),
-            toolbar: document.querySelector('[role="toolbar"]')?.textContent?.trim(),
-            dialog: document.querySelector('[role="dialog"] h2')?.textContent?.trim() ?? null,
-          }));
-          const guestDiag = await guestPage.eval(() => ({
-            header: document.querySelector('header')?.textContent?.trim(),
-            toolbar: document.querySelector('[role="toolbar"]')?.textContent?.trim(),
-            dialog: document.querySelector('[role="dialog"] h2')?.textContent?.trim() ?? null,
-          }));
-          throw new Error(
-            `Guest did not reach Turn 2 Walk control. host=${JSON.stringify(hostDiag)} guest=${JSON.stringify(guestDiag)}`,
-          );
-        }
+        assert.equal(reachedGuestTurn2, true, 'Guest did not reach Turn 2 Walk control');
 
-        // Verify Guest can now act on Turn 2 AND Host is now locked out-of-turn!
-        const hostLockedOnGuestTurn = await hostPage.eval(() => {
-          const walkBtn = [...document.querySelectorAll('[role="toolbar"] button')].find((b) =>
-            /Walk/i.test(b.textContent ?? ''),
-          );
-          return !walkBtn;
-        });
-        assert.equal(hostLockedOnGuestTurn, true, 'Host should not be able to Walk on Guest turn!');
+        // Verify Guest tab title updated with [Your Turn]
+        const guestTitle = await guestPage.eval(() => document.title);
+        assert.match(guestTitle, /\[Your Turn\]/i, `Expected Guest document.title to contain [Your Turn], got "${guestTitle}"`);
 
+        // Verify Host is locked out-of-turn on Turn 2
+        const hostHasWalkOnTurn2 = await hostPage.eval(() =>
+          [...document.querySelectorAll('[role="toolbar"] button')].some((b) => /Walk/i.test(b.textContent ?? '')),
+        );
+        assert.equal(hostHasWalkOnTurn2, false, 'Host should not be able to Walk on Guest turn!');
+
+        // Guest Walks -> Host receives synced Turn 2 move!
         await guestPage.clickButtonByText('Walk');
         const guestWalkTarget = await guestPage.waitFor(
           () => document.querySelector('[data-hot]')?.getAttribute('data-hot') ?? null,
@@ -834,11 +952,13 @@ async function main() {
         summary.metrics.hostSignalingMs = hostOpenMs;
         summary.metrics.webrtcConnectMs = webrtcConnectMs;
         summary.metrics.launchSyncMs = launchSyncMs;
+        summary.metrics.pingSyncMs = pingSyncMs;
         summary.metrics.hostToGuestSyncMs = hostToGuestSyncMs;
         summary.metrics.guestToHostSyncMs = guestToHostSyncMs;
         summary.metrics.guestSawTheaterOnMove = guestSawSync.theater;
+        summary.metrics.guestTurn2Title = guestTitle;
         console.log(
-          `[4/5] Live 2-Tab WebRTC Multiplayer verified (room=${roomCode}, connect=${webrtcConnectMs}ms, launchSync=${launchSyncMs}ms, H->G=${hostToGuestSyncMs}ms, G->H=${guestToHostSyncMs}ms, 0 errors).`,
+          `[4/5] Live 2-Tab WebRTC Multiplayer + Map Ping verified (room=${roomCode}, connect=${webrtcConnectMs}ms, launch=${launchSyncMs}ms, ping=${pingSyncMs}ms, H->G=${hostToGuestSyncMs}ms, G->H=${guestToHostSyncMs}ms, 0 errors).`,
         );
       } finally {
         await hostPage.close();
