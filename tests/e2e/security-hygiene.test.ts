@@ -1,16 +1,21 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_WARD_PASSPHRASE_HASH, sha256HexSync } from '../../src/auth/wardGate';
+import {
+  DEFAULT_GM_PASSPHRASE_HASH,
+  DEFAULT_WARD_PASSPHRASE_HASH,
+  sha256HexSync,
+} from '../../src/auth/wardGate';
 
 /**
  * Legacy retired Ward Gate digest (kept as a one-way SHA-256 hash only so
- * neither current nor retired plaintext passphrases ever appear in tests).
+ * neither current, GM, nor retired plaintext passphrases ever appear in tests).
  */
 const LEGACY_WARD_HASH = '19542b1046e1b95a001975b11093d07d136828c1ed4530e56d69f69fa51172b4';
 
 const FORBIDDEN_DIGESTS = new Set<string>([
   DEFAULT_WARD_PASSPHRASE_HASH.toLowerCase(),
+  DEFAULT_GM_PASSPHRASE_HASH.toLowerCase(),
   LEGACY_WARD_HASH,
 ]);
 
@@ -54,14 +59,21 @@ function collectFiles(targetPath: string, out: string[]): void {
 }
 
 describe('Public-Repo Security & Isolation Hygiene', () => {
-  it('contains zero plaintext current/retired Ward Gate passphrases and zero private workspace paths', () => {
+  it('stores Ward Gate and Keeper/GM defaults strictly as 64-char hex SHA-256 digests', () => {
+    expect(DEFAULT_WARD_PASSPHRASE_HASH).toMatch(/^[0-9a-f]{64}$/);
+    expect(DEFAULT_GM_PASSPHRASE_HASH).toMatch(/^[0-9a-f]{64}$/);
+    expect(DEFAULT_GM_PASSPHRASE_HASH).not.toBe(DEFAULT_WARD_PASSPHRASE_HASH);
+  });
+
+  it('contains zero plaintext Ward/GM/retired passphrases and zero private workspace paths', () => {
     const files: string[] = [];
     for (const rel of SCAN_TARGETS) {
       collectFiles(join(REPO_ROOT, rel), files);
     }
     expect(files.length).toBeGreaterThan(10);
 
-    const envPassphrase = process.env.ELDER_SEALS_WARD_PASS?.trim().toLowerCase() ?? '';
+    const envWard = process.env.ELDER_SEALS_WARD_PASS?.trim().toLowerCase() ?? '';
+    const envGm = process.env.ELDER_SEALS_GM_PASS?.trim().toLowerCase() ?? '';
     const privateWorkspaceRe = new RegExp(['c:', '[\\\\/]', 'w', 's'].join(''), 'i');
     const tokenRe = /[A-Za-z0-9][A-Za-z0-9_-]{5,39}/g;
 
@@ -69,24 +81,37 @@ describe('Public-Repo Security & Isolation Hygiene', () => {
 
     for (const file of files) {
       const content = readFileSync(file, 'utf8');
+      const lowerContent = content.toLowerCase();
 
       if (privateWorkspaceRe.test(content)) {
         leaks.push(`Private workspace path reference found in ${file}`);
       }
 
-      if (envPassphrase.length >= 4 && content.toLowerCase().includes(envPassphrase)) {
+      if (envWard.length >= 4 && lowerContent.includes(envWard)) {
         leaks.push(`ELDER_SEALS_WARD_PASS plaintext found in ${file}`);
+      }
+
+      if (envGm.length >= 4 && lowerContent.includes(envGm)) {
+        leaks.push(`ELDER_SEALS_GM_PASS plaintext found in ${file}`);
       }
 
       const seenTokens = new Set<string>();
       let match: RegExpExecArray | null;
       tokenRe.lastIndex = 0;
       while ((match = tokenRe.exec(content)) !== null) {
-        const lower = match[0].toLowerCase();
-        if (seenTokens.has(lower)) continue;
+        const raw = match[0];
+        const lower = raw.toLowerCase();
+        if (seenTokens.has(raw) && seenTokens.has(lower)) continue;
+        seenTokens.add(raw);
         seenTokens.add(lower);
-        if (FORBIDDEN_DIGESTS.has(sha256HexSync(lower))) {
-          leaks.push(`Plaintext ward passphrase token matched forbidden SHA-256 digest in ${file}`);
+
+        const upper = raw.toUpperCase();
+        if (
+          FORBIDDEN_DIGESTS.has(sha256HexSync(raw)) ||
+          FORBIDDEN_DIGESTS.has(sha256HexSync(lower)) ||
+          FORBIDDEN_DIGESTS.has(sha256HexSync(upper))
+        ) {
+          leaks.push(`Plaintext passphrase token matched forbidden SHA-256 digest in ${file}`);
         }
       }
     }

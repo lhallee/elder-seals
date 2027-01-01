@@ -39,6 +39,7 @@ jobs:
       - name: Build production bundle
         env:
           VITE_WARD_PASSPHRASE_HASH: ${{ vars.VITE_WARD_PASSPHRASE_HASH }}
+          VITE_GM_PASSPHRASE_HASH: ${{ vars.VITE_GM_PASSPHRASE_HASH }}
         run: npm run build
 
       - name: Upload Pages artifact

@@ -35,9 +35,11 @@ import { launchBrowser } from './cdp-browser.mjs';
 
 const REPO_ROOT = resolve('.');
 const WARD_PASS = (process.env.ELDER_SEALS_WARD_PASS ?? '').trim();
+const GM_PASS = (process.env.ELDER_SEALS_GM_PASS ?? '').trim();
 const SCREENSHOT_DIR = process.env.E2E_SCREENSHOT_DIR ? resolve(process.env.E2E_SCREENSHOT_DIR) : null;
 const SKIP_WEBRTC = process.env.E2E_SKIP_WEBRTC === '1';
 const LEGACY_WARD_HASH = '19542b1046e1b95a001975b11093d07d136828c1ed4530e56d69f69fa51172b4';
+const DEFAULT_GM_HASH = 'a16e5a47f5a94dfc68ef79e60a9d3f05cea70ff2b1101be66f004bd47412613b';
 
 if (!WARD_PASS) {
   throw new Error(
@@ -83,25 +85,40 @@ function auditRepoAndDistSecurity() {
 
   for (const t of targets) walk(join(REPO_ROOT, t));
 
-  const forbiddenDigests = new Set([sha256(WARD_PASS.toLowerCase()), LEGACY_WARD_HASH]);
+  const forbiddenDigests = new Set([sha256(WARD_PASS.toLowerCase()), LEGACY_WARD_HASH, DEFAULT_GM_HASH]);
+  if (GM_PASS) {
+    forbiddenDigests.add(sha256(GM_PASS));
+    forbiddenDigests.add(sha256(GM_PASS.toLowerCase()));
+  }
   const lowerPass = WARD_PASS.toLowerCase();
+  const lowerGm = GM_PASS.toLowerCase();
   const tokenRe = /[A-Za-z0-9][A-Za-z0-9_-]{5,39}/g;
   const leaks = [];
 
   for (const f of files) {
     const content = readFileSync(f, 'utf8');
-    if (content.toLowerCase().includes(lowerPass)) {
+    const lc = content.toLowerCase();
+    if (lc.includes(lowerPass)) {
       leaks.push(`Plaintext ELDER_SEALS_WARD_PASS found in ${f}`);
+    }
+    if (lowerGm.length >= 4 && lc.includes(lowerGm)) {
+      leaks.push(`Plaintext ELDER_SEALS_GM_PASS found in ${f}`);
     }
     const seen = new Set();
     let m;
     tokenRe.lastIndex = 0;
     while ((m = tokenRe.exec(content)) !== null) {
-      const tok = m[0].toLowerCase();
-      if (seen.has(tok)) continue;
+      const raw = m[0];
+      const tok = raw.toLowerCase();
+      if (seen.has(raw) && seen.has(tok)) continue;
+      seen.add(raw);
       seen.add(tok);
-      if (forbiddenDigests.has(sha256(tok))) {
-        leaks.push(`Forbidden ward token hash match in ${f}`);
+      if (
+        forbiddenDigests.has(sha256(raw)) ||
+        forbiddenDigests.has(sha256(tok)) ||
+        forbiddenDigests.has(sha256(raw.toUpperCase()))
+      ) {
+        leaks.push(`Forbidden credential token hash match in ${f}`);
       }
     }
   }
@@ -342,6 +359,8 @@ async function main() {
     unlimitedSpectatorsVerified: false,
     lateJoinPhoneSpectatorVerified: false,
     spectatorPingVerified: false,
+    seatHandoffAndProxyVerified: false,
+    keeperGmConsoleVerified: false,
     perfRegressionGatePassed: true,
     viewportsChecked: [],
     mapRects: {},
@@ -1170,6 +1189,127 @@ async function main() {
           { args: [phoneDest], timeoutMs: 12000, label: 'Phone Late Spectator receives Turn 2 move' },
         );
         assertZeroMapShift(latePhoneBaseRect, await getBoardMapRect(latePhoneSpectator), 'Phone Late Spectator Turn 2 Event Theater');
+
+        // PASS 8: Mid-Game Step Away -> Host Proxy Toggle -> Spectator 1-Tap Claim Seat!
+        await guestPhone.clickSelector('[data-open-menu]');
+        await guestPhone.waitFor(() => Boolean(document.querySelector('[data-step-away]')), {
+          timeoutMs: 8000,
+          label: 'Phone Guest Step Away button in Menu',
+        });
+        await sleep(260);
+        await guestPhone.clickSelector('[data-step-away]');
+        await guestPhone.waitFor(() => Boolean(document.querySelector('[data-spectator-lens]')), {
+          timeoutMs: 10000,
+          label: 'Phone Guest transitioned to Spectator after Step Away',
+        });
+
+        // Host Sarah toggles Play for Logan (proxy) ON and OFF in Desktop SessionMenu
+        await hostPage.clickSelector('[data-session]');
+        await hostPage.waitFor(() => Boolean(document.querySelector('[data-proxy-seat="physician"]')), {
+          timeoutMs: 10000,
+          label: 'Host SessionMenu shows Play for physician proxy button',
+        });
+        await hostPage.clickSelector('[data-proxy-seat="physician"]');
+        await hostPage.waitFor(
+          () => document.querySelector('[data-proxy-seat="physician"]')?.getAttribute('aria-pressed') === 'true',
+          { timeoutMs: 8000, label: 'Host proxy toggled ON for away physician' },
+        );
+        await hostPage.clickSelector('[data-proxy-seat="physician"]');
+        await hostPage.waitFor(
+          () => document.querySelector('[data-proxy-seat="physician"]')?.getAttribute('aria-pressed') === 'false',
+          { timeoutMs: 8000, label: 'Host proxy toggled OFF' },
+        );
+        await hostPage.clickSelector('[data-session]'); // Close SessionMenu
+
+        // Lobby Desktop Spectator sees golden 1-click Claim Physician button and takes over the open seat!
+        await lobbySpectator.waitFor(() => Boolean(document.querySelector('[data-claim-seat="physician"]')), {
+          timeoutMs: 10000,
+          label: 'Desktop Spectator sees golden Claim Physician button',
+        });
+        await lobbySpectator.clickSelector('[data-claim-seat="physician"]');
+        await lobbySpectator.waitFor(
+          () =>
+            !document.querySelector('[data-spectator-lens]') &&
+            [...document.querySelectorAll('[role="toolbar"] button')].some((b) => /Walk/i.test(b.textContent ?? '')),
+          { timeoutMs: 10000, label: 'Desktop Spectator claimed open physician seat and gained live controls' },
+        );
+        summary.seatHandoffAndProxyVerified = true;
+
+        // PASS 8: Keeper / Game Master Global Override Console over live WebRTC (if ELDER_SEALS_GM_PASS provided)
+        if (GM_PASS) {
+          await lobbySpectator.clickSelector('[data-session]');
+          await lobbySpectator.waitFor(() => Boolean(document.querySelector('[data-open-keeper]')), {
+            timeoutMs: 8000,
+            label: 'SessionMenu Keeper Console entry',
+          });
+          await lobbySpectator.clickSelector('[data-open-keeper]');
+          await lobbySpectator.waitFor(
+            () => document.querySelector('[data-keeper-modal]')?.getAttribute('data-keeper-modal') === 'locked',
+            { timeoutMs: 8000, label: 'Keeper Console opens locked by default' },
+          );
+
+          // Wrong Keeper passphrase is rejected cleanly
+          await lobbySpectator.fill('[data-keeper-passphrase]', 'wrong-keeper-pass');
+          await lobbySpectator.clickSelector('[data-keeper-unlock]');
+          await lobbySpectator.waitFor(() => Boolean(document.querySelector('[data-keeper-refusal]')), {
+            timeoutMs: 5000,
+            label: 'Keeper Console refusal on wrong passphrase',
+          });
+
+          // Unlock with ELDER_SEALS_GM_PASS
+          await lobbySpectator.fill('[data-keeper-passphrase]', GM_PASS);
+          await lobbySpectator.clickSelector('[data-keeper-unlock]');
+          await lobbySpectator.waitFor(
+            () => document.querySelector('[data-keeper-modal]')?.getAttribute('data-keeper-modal') === 'unlocked',
+            { timeoutMs: 8000, label: 'Keeper Console unlocked' },
+          );
+          await sleep(300);
+          await assertZeroOverflow(lobbySpectator, 'Keeper Console Unlocked 1280x720');
+          const keeperShot = await maybeCapture(lobbySpectator, 'e2e_pass8_keeper_console_live.png');
+          if (keeperShot) summary.screenshots.keeperConsole1280 = keeperShot;
+
+          // Live WebRTC Swap Seats between investigator & physician
+          await lobbySpectator.clickSelector('[data-keeper-swap]');
+          await sleep(250);
+
+          // Toggle Control All Seats ON -> verify switch reflects true -> toggle back OFF
+          await lobbySpectator.clickSelector('[data-keeper-control-all]');
+          await lobbySpectator.waitFor(
+            () => document.querySelector('[data-keeper-control-all]')?.getAttribute('aria-checked') === 'true',
+            { timeoutMs: 8000, label: 'Keeper Control All Seats toggled ON' },
+          );
+
+          // Demote investigator seat to Spectator -> verify Move to Spectator works live, then promote a spectator right back!
+          const demoteBtn = await lobbySpectator.eval(() => {
+            const btn = document.querySelector('[data-keeper-demote]:not([disabled])');
+            return btn?.getAttribute('data-keeper-demote') ?? null;
+          });
+          assert.ok(demoteBtn, 'Expected an active seat with Move to Spectator enabled');
+          await lobbySpectator.clickSelector(`[data-keeper-demote="${demoteBtn}"]`);
+          await lobbySpectator.waitFor(
+            () => Boolean(document.querySelector('[data-keeper-promote]:not([disabled])')),
+            { timeoutMs: 8000, label: 'Spectator list shows promotable spectator after demote' },
+          );
+          const promoteId = await lobbySpectator.eval(() =>
+            document.querySelector('[data-keeper-promote]:not([disabled])')?.getAttribute('data-keeper-promote') ?? null,
+          );
+          assert.ok(promoteId, 'Expected promotable spectator ID');
+          await lobbySpectator.clickSelector(`[data-keeper-promote="${promoteId}"]`);
+          await sleep(250);
+
+          // Turn off Control All Seats & close Keeper modal
+          await lobbySpectator.clickSelector('[data-keeper-control-all]');
+          await lobbySpectator.waitFor(
+            () => document.querySelector('[data-keeper-control-all]')?.getAttribute('aria-checked') === 'false',
+            { timeoutMs: 8000, label: 'Keeper Control All Seats toggled OFF' },
+          );
+          await lobbySpectator.clickSelector('[data-keeper-modal] button[aria-label="Close"]');
+          await lobbySpectator.waitFor(() => !document.querySelector('[data-keeper-modal]'), {
+            timeoutMs: 5000,
+            label: 'Keeper Console closed',
+          });
+          summary.keeperGmConsoleVerified = true;
+        }
 
         await assertZeroErrors(hostPage, 'Friend-as-Host Desktop tab (Sarah)');
         await assertZeroErrors(guestPhone, 'Phone-as-Guest tab (Logan 390x844)');
