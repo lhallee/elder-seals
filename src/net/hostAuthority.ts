@@ -36,11 +36,14 @@ import {
   type LobbyState,
   type LobbyStateMessage,
   type LobbyUpdateRequestMessage,
+  type ParticipantRole,
   type PeerQuality,
   type PingMessage,
   type PongMessage,
   type ResyncRequestMessage,
   type SavedGameBundle,
+  type SetRoleRequestMessage,
+  type SpectatorPeer,
   type StateUpdateMessage,
   type UndoRequestMessage,
   type UndoStatus,
@@ -58,9 +61,11 @@ const HIDDEN_INFO_OR_RNG_EVENTS = new Set<ResolutionEventKind>([
   'summoning_discard_reshuffled',
 ]);
 
+export const MAX_SEATED_PLAYERS = 4;
 export const UNDO_BLOCKED_AFTER_REVEAL = 'Locked after Sanity roll or card reveal';
 export const UNDO_BLOCKED_EMPTY = 'Nothing to undo this turn';
 export const UNDO_BLOCKED_DISABLED = 'Undo disabled in room settings';
+export const SPECTATOR_ACTION_DENIED = 'Spectators cannot perform game actions';
 
 interface UndoCheckpoint {
   readonly state: GameState;
@@ -124,6 +129,17 @@ export type JoinHandlingResult =
   | {
       readonly ok: true;
       readonly welcome: WelcomeMessage;
+      readonly broadcastLobby: LobbyStateMessage;
+    }
+  | {
+      readonly ok: false;
+      readonly error: ErrorNoticeMessage;
+    };
+
+export type SetRoleHandlingResult =
+  | {
+      readonly ok: true;
+      readonly role: ParticipantRole;
       readonly broadcastLobby: LobbyStateMessage;
     }
   | {
@@ -252,6 +268,7 @@ export class HostAuthority {
       gameId: null,
       allowUndo: options.allowUndo ?? true,
       players: [hostPlayer],
+      spectators: [],
       updatedAt: timestamp,
     };
 
@@ -285,6 +302,24 @@ export class HostAuthority {
 
   getActionLog(): readonly ActionLogEntry[] {
     return this.actionLog;
+  }
+
+  getSpectators(): readonly SpectatorPeer[] {
+    return this.lobby.spectators ?? [];
+  }
+
+  isSpectator(playerId: string): boolean {
+    return this.getSpectators().some((s) => s.playerId === playerId);
+  }
+
+  getParticipantRole(playerId: string): ParticipantRole | null {
+    if (this.lobby.players.some((p) => p.playerId === playerId)) {
+      return 'player';
+    }
+    if (this.isSpectator(playerId)) {
+      return 'spectator';
+    }
+    return null;
   }
 
   getLocalSeats(): readonly LocalSeatDraft[] {
@@ -336,64 +371,137 @@ export class HostAuthority {
       const nextPlayers = [...this.lobby.players];
       nextPlayers[existingIdx] = updatedPlayer;
       this.touchLobby({ players: nextPlayers });
+
+      if (this.lobby.phase === 'lobby' && msg.asSpectator === true) {
+        const switched = this.handleSetRole({
+          protocolVersion: PROTOCOL_VERSION,
+          type: 'SET_ROLE_REQUEST',
+          playerId: msg.playerId,
+          role: 'spectator',
+        });
+        if (switched.ok) {
+          return {
+            ok: true,
+            welcome: this.buildWelcome(msg.playerId, 'spectator'),
+            broadcastLobby: switched.broadcastLobby,
+          };
+        }
+      }
+
       return {
         ok: true,
-        welcome: this.buildWelcome(updatedPlayer.playerId),
+        welcome: this.buildWelcome(updatedPlayer.playerId, 'player'),
         broadcastLobby: this.buildLobbyMessage(),
       };
     }
 
-    // If a game is already in progress (e.g. after Host Takeover), allow rebinding
-    // into an offline non-host seat matching the player's name, or the first offline seat.
+    const currentSpectators = this.getSpectators();
+    const existingSpecIdx = currentSpectators.findIndex((s) => s.playerId === msg.playerId);
+    if (existingSpecIdx >= 0) {
+      const existingSpec = currentSpectators[existingSpecIdx]!;
+      const updatedSpec: SpectatorPeer = {
+        ...existingSpec,
+        peerId,
+        name: sanitizedName,
+        connected: true,
+        lastSeenAt: timestamp,
+      };
+      const nextSpectators = [...currentSpectators];
+      nextSpectators[existingSpecIdx] = updatedSpec;
+      this.touchLobby({ spectators: nextSpectators });
+
+      if (
+        this.lobby.phase === 'lobby' &&
+        msg.asSpectator === false &&
+        this.lobby.players.length < MAX_SEATED_PLAYERS
+      ) {
+        const switched = this.handleSetRole({
+          protocolVersion: PROTOCOL_VERSION,
+          type: 'SET_ROLE_REQUEST',
+          playerId: msg.playerId,
+          role: 'player',
+        });
+        if (switched.ok) {
+          return {
+            ok: true,
+            welcome: this.buildWelcome(msg.playerId, 'player'),
+            broadcastLobby: switched.broadcastLobby,
+          };
+        }
+      }
+
+      return {
+        ok: true,
+        welcome: this.buildWelcome(updatedSpec.playerId, 'spectator'),
+        broadcastLobby: this.buildLobbyMessage(),
+      };
+    }
+
+    // If a game is already in progress (e.g. after Host Takeover), first allow a returning
+    // player to rebind into an offline non-host seat unless they explicitly asked to spectate.
+    // Otherwise seamlessly admit them as an unlimited late-join Spectator!
     if (this.lobby.phase === 'in_game') {
-      const lowerName = sanitizedName.toLowerCase();
-      let offlineIdx = this.lobby.players.findIndex(
-        (p) => !p.isHost && p.connectionStatus === 'offline' && p.name.toLowerCase() === lowerName,
-      );
-      if (offlineIdx < 0) {
-        offlineIdx = this.lobby.players.findIndex(
-          (p) => !p.isHost && p.connectionStatus === 'offline',
+      if (msg.asSpectator !== true) {
+        const lowerName = sanitizedName.toLowerCase();
+        const offlineIdx = this.lobby.players.findIndex(
+          (p) => !p.isHost && p.connectionStatus === 'offline' && p.name.toLowerCase() === lowerName,
         );
+        if (offlineIdx >= 0) {
+          const seat = this.lobby.players[offlineIdx]!;
+          const rebound: LobbyPlayer = {
+            ...seat,
+            playerId: msg.playerId,
+            peerId,
+            name: sanitizedName,
+            connectionStatus: 'connected',
+            lastSeenAt: timestamp,
+          };
+          const nextPlayers = [...this.lobby.players];
+          nextPlayers[offlineIdx] = rebound;
+          this.touchLobby({ players: nextPlayers });
+          return {
+            ok: true,
+            welcome: this.buildWelcome(rebound.playerId, 'player'),
+            broadcastLobby: this.buildLobbyMessage(),
+          };
+        }
       }
-      if (offlineIdx < 0) {
-        return {
-          ok: false,
-          error: {
-            protocolVersion: PROTOCOL_VERSION,
-            type: 'ERROR_NOTICE',
-            code: 'room_in_progress',
-            message: 'This expedition is already underway and all investigator seats are occupied.',
-          },
-        };
-      }
-      const seat = this.lobby.players[offlineIdx]!;
-      const rebound: LobbyPlayer = {
-        ...seat,
+
+      const lateSpectator: SpectatorPeer = {
         playerId: msg.playerId,
         peerId,
         name: sanitizedName,
-        connectionStatus: 'connected',
+        isHost: false,
+        connected: true,
+        connectedAt: timestamp,
         lastSeenAt: timestamp,
+        latencyMs: null,
       };
-      const nextPlayers = [...this.lobby.players];
-      nextPlayers[offlineIdx] = rebound;
-      this.touchLobby({ players: nextPlayers });
+      this.touchLobby({ spectators: [...currentSpectators, lateSpectator] });
       return {
         ok: true,
-        welcome: this.buildWelcome(rebound.playerId),
+        welcome: this.buildWelcome(lateSpectator.playerId, 'spectator'),
         broadcastLobby: this.buildLobbyMessage(),
       };
     }
 
-    if (this.lobby.players.length >= 4) {
+    // Lobby phase: admit as Spectator if requested OR if all 4 player seats are full (unlimited!).
+    if (msg.asSpectator === true || this.lobby.players.length >= MAX_SEATED_PLAYERS) {
+      const spectator: SpectatorPeer = {
+        playerId: msg.playerId,
+        peerId,
+        name: sanitizedName,
+        isHost: false,
+        connected: true,
+        connectedAt: timestamp,
+        lastSeenAt: timestamp,
+        latencyMs: null,
+      };
+      this.touchLobby({ spectators: [...currentSpectators, spectator] });
       return {
-        ok: false,
-        error: {
-          protocolVersion: PROTOCOL_VERSION,
-          type: 'ERROR_NOTICE',
-          code: 'room_full',
-          message: 'This room already has the maximum of 4 investigators.',
-        },
+        ok: true,
+        welcome: this.buildWelcome(spectator.playerId, 'spectator'),
+        broadcastLobby: this.buildLobbyMessage(),
       };
     }
 
@@ -429,9 +537,124 @@ export class HostAuthority {
 
     return {
       ok: true,
-      welcome: this.buildWelcome(joined.playerId),
+      welcome: this.buildWelcome(joined.playerId, 'player'),
       broadcastLobby: this.buildLobbyMessage(),
     };
+  }
+
+  handleSetRole(msg: SetRoleRequestMessage): SetRoleHandlingResult {
+    if (this.lobby.phase !== 'lobby') {
+      return {
+        ok: false,
+        error: {
+          protocolVersion: PROTOCOL_VERSION,
+          type: 'ERROR_NOTICE',
+          code: 'cannot_change_role_in_game',
+          message: 'Roles cannot be changed once an expedition is underway.',
+        },
+      };
+    }
+
+    const timestamp = this.now();
+    const currentSpectators = this.getSpectators();
+    const playerIdx = this.lobby.players.findIndex((p) => p.playerId === msg.playerId);
+    const specIdx = currentSpectators.findIndex((s) => s.playerId === msg.playerId);
+
+    if (msg.role === 'spectator') {
+      if (specIdx >= 0) {
+        return { ok: true, role: 'spectator', broadcastLobby: this.buildLobbyMessage() };
+      }
+      if (playerIdx < 0) {
+        return {
+          ok: false,
+          error: {
+            protocolVersion: PROTOCOL_VERSION,
+            type: 'ERROR_NOTICE',
+            code: 'unknown_participant',
+            message: 'Participant not found in this room.',
+          },
+        };
+      }
+      const player = this.lobby.players[playerIdx]!;
+      const remainingPlayers = this.lobby.players.filter((p) => p.playerId !== msg.playerId);
+      if (player.isHost && remainingPlayers.length < 2) {
+        return {
+          ok: false,
+          error: {
+            protocolVersion: PROTOCOL_VERSION,
+            type: 'ERROR_NOTICE',
+            code: 'host_spectate_requires_two_players',
+            message: 'Host may only switch to Spectator once at least 2 other players are seated.',
+          },
+        };
+      }
+      const moved: SpectatorPeer = {
+        playerId: player.playerId,
+        peerId: player.peerId,
+        name: player.name,
+        isHost: player.isHost,
+        connected: player.connectionStatus !== 'offline',
+        connectedAt: timestamp,
+        lastSeenAt: timestamp,
+        latencyMs: player.latencyMs,
+      };
+      this.touchLobby({
+        players: remainingPlayers,
+        spectators: [...currentSpectators, moved],
+        targetPlayerCount: clampPlayerCount(Math.max(2, remainingPlayers.length)),
+      });
+      return { ok: true, role: 'spectator', broadcastLobby: this.buildLobbyMessage() };
+    }
+
+    // Switching to 'player'
+    if (playerIdx >= 0) {
+      return { ok: true, role: 'player', broadcastLobby: this.buildLobbyMessage() };
+    }
+    if (specIdx < 0) {
+      return {
+        ok: false,
+        error: {
+          protocolVersion: PROTOCOL_VERSION,
+          type: 'ERROR_NOTICE',
+          code: 'unknown_participant',
+          message: 'Participant not found in this room.',
+        },
+      };
+    }
+    if (this.lobby.players.length >= MAX_SEATED_PLAYERS) {
+      return {
+        ok: false,
+        error: {
+          protocolVersion: PROTOCOL_VERSION,
+          type: 'ERROR_NOTICE',
+          code: 'seats_full',
+          message: 'All 4 investigator seats are full; remain as Spectator until a seat opens.',
+        },
+      };
+    }
+    const spec = currentSpectators[specIdx]!;
+    const remainingSpecs = currentSpectators.filter((s) => s.playerId !== msg.playerId);
+    const seated: LobbyPlayer = {
+      playerId: spec.playerId,
+      peerId: spec.peerId,
+      name: spec.name,
+      isHost: Boolean(spec.isHost),
+      ready: Boolean(spec.isHost),
+      selectedInvestigatorId: null,
+      assignedInvestigatorIds: [],
+      connectionStatus: spec.connected ? 'connected' : 'offline',
+      lastSeenAt: timestamp,
+      latencyMs: spec.latencyMs,
+    };
+    const nextPlayers = seated.isHost
+      ? [seated, ...this.lobby.players]
+      : [...this.lobby.players, seated];
+    this.touchLobby({
+      players: nextPlayers,
+      spectators: remainingSpecs,
+      targetPlayerCount: clampPlayerCount(Math.max(this.lobby.targetPlayerCount, nextPlayers.length)),
+    });
+    return { ok: true, role: 'player', broadcastLobby: this.buildLobbyMessage() };
   }
 
   handleLobbyUpdate(msg: LobbyUpdateRequestMessage): LobbyStateMessage | null {
@@ -440,6 +663,19 @@ export class HostAuthority {
     }
     const idx = this.lobby.players.findIndex((p) => p.playerId === msg.playerId);
     if (idx < 0) {
+      // Allow spectators to update their display name cleanly while ignoring seat-only fields.
+      const specIdx = this.getSpectators().findIndex((s) => s.playerId === msg.playerId);
+      if (specIdx >= 0 && msg.name !== undefined) {
+        const currentSpecs = [...this.getSpectators()];
+        const current = currentSpecs[specIdx]!;
+        currentSpecs[specIdx] = {
+          ...current,
+          name: sanitizePlayerName(msg.name, current.name),
+          lastSeenAt: this.now(),
+        };
+        this.touchLobby({ spectators: currentSpecs });
+        return this.buildLobbyMessage();
+      }
       return null;
     }
     const current = this.lobby.players[idx]!;
@@ -699,6 +935,9 @@ export class HostAuthority {
 
     const sender = this.lobby.players.find((p) => p.playerId === msg.playerId);
     if (!sender) {
+      if (this.isSpectator(msg.playerId)) {
+        return reject('unauthorized_player', SPECTATOR_ACTION_DENIED);
+      }
       return reject('unauthorized_player', 'Unknown player cannot submit actions in this room.');
     }
 
@@ -840,6 +1079,9 @@ export class HostAuthority {
 
     const sender = this.lobby.players.find((p) => p.playerId === msg.playerId);
     if (!sender) {
+      if (this.isSpectator(msg.playerId)) {
+        return reject('unauthorized_player', SPECTATOR_ACTION_DENIED);
+      }
       return reject('unauthorized_player', 'Unknown player cannot undo in this room.');
     }
 
@@ -891,10 +1133,14 @@ export class HostAuthority {
 
   handleResync(msg: ResyncRequestMessage): WelcomeMessage | null {
     const player = this.lobby.players.find((p) => p.playerId === msg.playerId);
-    if (!player) {
-      return null;
+    if (player) {
+      return this.buildWelcome(player.playerId, 'player');
     }
-    return this.buildWelcome(player.playerId);
+    const spectator = this.getSpectators().find((s) => s.playerId === msg.playerId);
+    if (spectator) {
+      return this.buildWelcome(spectator.playerId, 'spectator');
+    }
+    return null;
   }
 
   handlePing(msg: PingMessage, peerId?: string): PongMessage {
@@ -911,6 +1157,21 @@ export class HostAuthority {
         connectionStatus: 'connected',
       };
       this.lobby = { ...this.lobby, players: nextPlayers };
+    } else {
+      const specs = this.getSpectators();
+      const specIdx = specs.findIndex(
+        (s) => s.playerId === msg.playerId || (peerId !== undefined && s.peerId === peerId),
+      );
+      if (specIdx >= 0) {
+        const current = specs[specIdx]!;
+        const nextSpecs = [...specs];
+        nextSpecs[specIdx] = {
+          ...current,
+          lastSeenAt: now,
+          connected: true,
+        };
+        this.lobby = { ...this.lobby, spectators: nextSpecs };
+      }
     }
     return {
       protocolVersion: PROTOCOL_VERSION,
@@ -922,6 +1183,11 @@ export class HostAuthority {
   }
 
   handleLeave(playerId: string): LobbyStateMessage | null {
+    const specs = this.getSpectators();
+    if (specs.some((s) => s.playerId === playerId)) {
+      this.touchLobby({ spectators: specs.filter((s) => s.playerId !== playerId) });
+      return this.buildLobbyMessage();
+    }
     const idx = this.lobby.players.findIndex((p) => p.playerId === playerId);
     if (idx < 0) {
       return null;
@@ -936,13 +1202,43 @@ export class HostAuthority {
 
   markPeerDisconnected(peerId: string): LobbyStateMessage | null {
     const player = this.lobby.players.find((p) => p.peerId === peerId);
-    if (!player) {
-      return null;
+    if (player) {
+      return this.markPlayerConnectionStatus(player.playerId, 'reconnecting');
     }
-    return this.markPlayerConnectionStatus(player.playerId, 'reconnecting');
+    const specs = this.getSpectators();
+    const spec = specs.find((s) => s.peerId === peerId);
+    if (spec) {
+      // Remove disconnected non-host spectators cleanly without disrupting gameplay.
+      this.touchLobby({ spectators: specs.filter((s) => s.peerId !== peerId) });
+      return this.buildLobbyMessage();
+    }
+    return null;
   }
 
   markPlayerConnectionStatus(playerId: string, status: PeerQuality): LobbyStateMessage | null {
+    const specs = this.getSpectators();
+    const specIdx = specs.findIndex((s) => s.playerId === playerId);
+    if (specIdx >= 0) {
+      if (status === 'offline') {
+        const target = specs[specIdx]!;
+        if (!target.isHost) {
+          this.touchLobby({ spectators: specs.filter((s) => s.playerId !== playerId) });
+          return this.buildLobbyMessage();
+        }
+      }
+      const current = specs[specIdx]!;
+      const nextConnected = status === 'connected';
+      if (current.connected === nextConnected) return null;
+      const nextSpecs = [...specs];
+      nextSpecs[specIdx] = {
+        ...current,
+        connected: nextConnected,
+        peerId: nextConnected ? current.peerId : null,
+      };
+      this.touchLobby({ spectators: nextSpecs });
+      return this.buildLobbyMessage();
+    }
+
     const idx = this.lobby.players.findIndex((p) => p.playerId === playerId);
     if (idx < 0) {
       return null;
@@ -985,10 +1281,32 @@ export class HostAuthority {
       }
       return p;
     });
+
+    const currentSpecs = this.getSpectators();
+    const nextSpecs: SpectatorPeer[] = [];
+    for (const s of currentSpecs) {
+      if (s.isHost) {
+        nextSpecs.push(s);
+        continue;
+      }
+      const age = now - s.lastSeenAt;
+      if (age >= offlineAfterMs) {
+        changed = true;
+        continue;
+      }
+      const nextConnected = age < reconnectAfterMs;
+      if (nextConnected !== s.connected) {
+        changed = true;
+        nextSpecs.push({ ...s, connected: nextConnected });
+      } else {
+        nextSpecs.push(s);
+      }
+    }
+
     if (!changed) {
       return null;
     }
-    this.touchLobby({ players: nextPlayers });
+    this.touchLobby({ players: nextPlayers, spectators: nextSpecs });
     return this.buildLobbyMessage();
   }
 
@@ -1114,6 +1432,7 @@ export class HostAuthority {
       gameId: this.gameId,
       allowUndo: bundle.lobby.allowUndo ?? true,
       players: nextPlayers,
+      spectators: [],
       updatedAt: timestamp,
     };
 
@@ -1132,13 +1451,16 @@ export class HostAuthority {
     };
   }
 
-  buildWelcome(assignedPlayerId: string): WelcomeMessage {
+  buildWelcome(assignedPlayerId: string, role?: ParticipantRole): WelcomeMessage {
+    const resolvedRole: ParticipantRole =
+      role ?? (this.isSpectator(assignedPlayerId) ? 'spectator' : 'player');
     return {
       protocolVersion: PROTOCOL_VERSION,
       type: 'WELCOME',
       roomCode: this.lobby.roomCode,
       hostPlayerId: this.lobby.hostPlayerId,
       assignedPlayerId,
+      role: resolvedRole,
       lobby: this.lobby,
       gameId: this.gameId,
       stateSeq: this.stateSeq,

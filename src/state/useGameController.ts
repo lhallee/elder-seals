@@ -63,12 +63,13 @@ import {
   loadOrCreatePlayerProfile,
   LocalGameTransport,
   normalizeRoomCode,
-  parseRoomCodeFromUrl,
+  parseInviteFromUrl,
   parseSavedGameBundle,
   PeerJsGuestTransport,
   PeerJsHostTransport,
   savePlayerProfile,
   serializeSavedGameBundle,
+  SPECTATOR_ACTION_DENIED,
   UNDO_BLOCKED_DISABLED,
   UNDO_BLOCKED_EMPTY,
   type ActionLogEntry,
@@ -78,10 +79,12 @@ import {
   type GameTransport,
   type LobbyState,
   type LocalSeatDraft,
+  type ParticipantRole,
   type PeerJsConfigOptions,
   type RoomConnectionInfo,
   type SavedGameBundle,
   type SendActionResult,
+  type SpectatorPeer,
   type UndoStatus,
 } from '../net';
 import {
@@ -184,6 +187,7 @@ export interface UseGameControllerOptions {
     readonly playerId: string;
     readonly playerName: string;
     readonly roomCode?: string;
+    readonly asSpectator?: boolean;
     readonly difficulty?: Difficulty;
     readonly targetPlayerCount?: PlayerCount;
     readonly allowUndo?: boolean;
@@ -203,7 +207,14 @@ export interface GameControllerViewModel {
   readonly localSeats: readonly LocalSeatDraft[];
   readonly roomStatus: RoomConnectionInfo;
   readonly pendingInviteRoomCode: string | null;
+  readonly pendingInviteAsSpectator: boolean;
   readonly mirroredSnapshot: SavedGameBundle | null;
+
+  // Spectators (Unlimited)
+  readonly isSpectator: boolean;
+  readonly spectators: readonly SpectatorPeer[];
+  readonly spectatorCount: number;
+  readonly setLocalRole: (role: ParticipantRole) => void;
 
   // Game & Playback State
   readonly liveState: GameState | null;
@@ -255,7 +266,10 @@ export interface GameControllerViewModel {
     readonly roomCode?: string;
     readonly allowUndo?: boolean;
   }) => void;
-  readonly joinOnlineRoom: (roomCode: string, options?: { readonly playerName?: string }) => {
+  readonly joinOnlineRoom: (
+    roomCode: string,
+    options?: { readonly playerName?: string; readonly asSpectator?: boolean },
+  ) => {
     readonly ok: boolean;
     readonly reason?: string;
   };
@@ -494,8 +508,12 @@ export function useGameController(
   );
 
   const [profile, setProfile] = useState(() => loadOrCreatePlayerProfile(storage.local));
-  const [pendingInviteRoomCode, setPendingInviteRoomCode] = useState<string | null>(() =>
-    parseRoomCodeFromUrl(initialInviteSearch),
+  const initialParsedInvite = parseInviteFromUrl(initialInviteSearch);
+  const [pendingInviteRoomCode, setPendingInviteRoomCode] = useState<string | null>(
+    () => initialParsedInvite?.roomCode ?? null,
+  );
+  const [pendingInviteAsSpectator, setPendingInviteAsSpectator] = useState<boolean>(
+    () => initialParsedInvite?.asSpectator ?? false,
   );
   const [mirroredSnapshot, setMirroredSnapshot] = useState<SavedGameBundle | null>(() =>
     loadMirroredSnapshot(undefined, storage.local),
@@ -1030,7 +1048,7 @@ export function useGameController(
   const joinOnlineRoom = useCallback(
     (
       rawRoomCode: string,
-      opts?: { readonly playerName?: string },
+      opts?: { readonly playerName?: string; readonly asSpectator?: boolean },
     ): { readonly ok: boolean; readonly reason?: string } => {
       const normalized = normalizeRoomCode(rawRoomCode);
       if (!isValidRoomCode(normalized)) {
@@ -1048,28 +1066,32 @@ export function useGameController(
       playbackRunnerRef.current?.reset();
       setLiveState(null);
       setStateSeq(0);
+      const asSpectator = opts?.asSpectator ?? false;
       const transport = createTransportOverride
         ? createTransportOverride({
             kind: 'online_guest',
             playerId: profile.playerId,
             playerName: effectiveName,
             roomCode: normalized,
+            asSpectator,
           })
         : new PeerJsGuestTransport({
             roomCode: normalized,
             playerId: profile.playerId,
             playerName: effectiveName,
+            asSpectator,
             peerConfig,
             storage: storage.local,
           });
       attachTransport(transport);
       setPendingInviteRoomCode(null);
+      setPendingInviteAsSpectator(false);
       return { ok: true };
     },
     [attachTransport, createTransportOverride, peerConfig, profile, storage.local],
   );
 
-  // Auto-join `?room=CASCO-4821` as soon as the Ward Gate unlocks.
+  // Auto-join `?room=CASCO-4821` (or `?room=CASCO-4821&watch=1`) as soon as Ward Gate unlocks.
   useEffect(() => {
     if (
       autoJoinInvite &&
@@ -1079,9 +1101,15 @@ export function useGameController(
       transportRef.current === null
     ) {
       autoJoinAttemptedRef.current = true;
-      joinOnlineRoom(pendingInviteRoomCode);
+      joinOnlineRoom(pendingInviteRoomCode, { asSpectator: pendingInviteAsSpectator });
     }
-  }, [autoJoinInvite, wardStatus.unlocked, pendingInviteRoomCode, joinOnlineRoom]);
+  }, [
+    autoJoinInvite,
+    wardStatus.unlocked,
+    pendingInviteRoomCode,
+    pendingInviteAsSpectator,
+    joinOnlineRoom,
+  ]);
 
   const leaveRoom = useCallback(() => {
     detachTransport();
@@ -1126,6 +1154,10 @@ export function useGameController(
     },
     [],
   );
+
+  const setLocalRole = useCallback((role: ParticipantRole) => {
+    transportRef.current?.setLocalRole?.(role);
+  }, []);
 
   const setLocalSeats = useCallback((seats: readonly LocalSeatDraft[]) => {
     transportRef.current?.setLocalSeats?.(seats);
@@ -1324,17 +1356,40 @@ export function useGameController(
   }, [storage.local]);
 
   // -------------------------------------------------------------------------
-  // Turn Authority, Legal Actions, Blocked Reasons, and Dispatch
+  // Spectator State, Turn Authority, Legal Actions, Blocked Reasons, Dispatch
   // -------------------------------------------------------------------------
 
+  const spectators = useMemo<readonly SpectatorPeer[]>(
+    () => lobby?.spectators ?? [],
+    [lobby],
+  );
+
+  const spectatorCount = useMemo<number>(
+    () => spectators.filter((s) => s.connected).length,
+    [spectators],
+  );
+
+  const isSpectator = useMemo<boolean>(() => {
+    if (mode === 'solo' || mode === 'local') {
+      return false;
+    }
+    if (spectators.some((s) => s.playerId === profile.playerId)) {
+      return true;
+    }
+    if (lobby?.players.some((p) => p.playerId === profile.playerId)) {
+      return false;
+    }
+    return roomStatus.role === 'spectator';
+  }, [mode, spectators, lobby, profile.playerId, roomStatus.role]);
+
   const localInvestigatorIds = useMemo<readonly InvestigatorId[]>(() => {
-    if (!liveState) return [];
+    if (!liveState || isSpectator) return [];
     if (!lobby || lobby.mode === 'solo' || lobby.mode === 'local') {
       return liveState.investigators.map((inv) => inv.id);
     }
     const me = lobby.players.find((p) => p.playerId === profile.playerId);
     return me ? me.assignedInvestigatorIds : [];
-  }, [liveState, lobby, profile.playerId]);
+  }, [liveState, isSpectator, lobby, profile.playerId]);
 
   const activeInvestigatorId = useMemo<InvestigatorId | null>(
     () => (liveState ? getActiveInvestigatorId(liveState) : null),
@@ -1342,7 +1397,7 @@ export function useGameController(
   );
 
   const isMyTurn = useMemo<boolean>(() => {
-    if (!liveState || liveState.outcome.status !== 'ongoing') {
+    if (isSpectator || !liveState || liveState.outcome.status !== 'ongoing') {
       return false;
     }
     if (!lobby || lobby.mode === 'solo' || lobby.mode === 'local') {
@@ -1365,10 +1420,10 @@ export function useGameController(
       }
     }
     return false;
-  }, [liveState, lobby, profile.playerId, activeInvestigatorId, localInvestigatorIds]);
+  }, [isSpectator, liveState, lobby, profile.playerId, activeInvestigatorId, localInvestigatorIds]);
 
   const legalActions = useMemo<readonly LegalAction[]>(() => {
-    if (!liveState || liveState.outcome.status !== 'ongoing') {
+    if (isSpectator || !liveState || liveState.outcome.status !== 'ongoing') {
       return [];
     }
     const rawLegal = engine.getLegalActions(liveState);
@@ -1381,10 +1436,10 @@ export function useGameController(
         entry.action,
       ),
     );
-  }, [engine, liveState, lobby, profile.playerId, localInvestigatorIds]);
+  }, [isSpectator, engine, liveState, lobby, profile.playerId, localInvestigatorIds]);
 
   const blockedReasons = useMemo<readonly BlockedActionReason[]>(() => {
-    if (!liveState) {
+    if (isSpectator || !liveState) {
       return [];
     }
     const promptOwner = getPendingPromptOwner(liveState);
@@ -1394,10 +1449,11 @@ export function useGameController(
       localInvestigatorIds[0] ??
       liveState.investigators[0]?.id;
     return engine.getBlockedReasons(liveState, targetActor);
-  }, [engine, liveState, activeInvestigatorId, localInvestigatorIds]);
+  }, [isSpectator, engine, liveState, activeInvestigatorId, localInvestigatorIds]);
 
   const inputsLocked = arePlaybackInputsLocked(playbackState);
   const canActNow =
+    !isSpectator &&
     liveState !== null &&
     liveState.outcome.status === 'ongoing' &&
     !inputsLocked &&
@@ -1405,6 +1461,14 @@ export function useGameController(
 
   const dispatchAction = useCallback(
     async (action: GameAction): Promise<SendActionResult> => {
+      if (isSpectator) {
+        return {
+          ok: false,
+          requestId: 'spectator_blocked',
+          code: 'unauthorized_player',
+          reason: SPECTATOR_ACTION_DENIED,
+        };
+      }
       if (!transportRef.current) {
         return {
           ok: false,
@@ -1429,14 +1493,14 @@ export function useGameController(
       }
       return res;
     },
-    [],
+    [isSpectator],
   );
 
-  // Online "[Your Turn]" brass chime on false -> true transition
+  // Online "[Your Turn]" brass chime on false -> true transition (seated players only)
   useEffect(() => {
     const isOnline = mode === 'online_host' || mode === 'online_guest';
     const isOngoing = liveState !== null && liveState.outcome.status === 'ongoing';
-    if (isOnline && isOngoing) {
+    if (isOnline && isOngoing && !isSpectator) {
       if (!prevIsMyTurnRef.current && isMyTurn) {
         soundRef.current?.play('turn_ready');
       }
@@ -1444,7 +1508,7 @@ export function useGameController(
     } else {
       prevIsMyTurnRef.current = false;
     }
-  }, [isMyTurn, mode, liveState]);
+  }, [isMyTurn, isSpectator, mode, liveState]);
 
   const allowUndo = lobby?.allowUndo ?? true;
 
@@ -1452,6 +1516,7 @@ export function useGameController(
     (mode === 'online_host' || mode === 'online_guest') && !isMyTurn;
 
   const canUndo =
+    !isSpectator &&
     allowUndo &&
     liveState !== null &&
     liveState.outcome.status === 'ongoing' &&
@@ -1461,14 +1526,31 @@ export function useGameController(
 
   const undoBlockedReason: string | null = useMemo(() => {
     if (canUndo) return null;
+    if (isSpectator) return SPECTATOR_ACTION_DENIED;
     if (!allowUndo) return UNDO_BLOCKED_DISABLED;
     if (!liveState || liveState.outcome.status !== 'ongoing') return UNDO_BLOCKED_EMPTY;
     if (inputsLocked) return 'Wait for current events to finish';
     if (isOnlineNonActive) return 'Only the active investigator can undo';
     return undoStatusState.undoBlockedReason ?? UNDO_BLOCKED_EMPTY;
-  }, [canUndo, allowUndo, liveState, inputsLocked, isOnlineNonActive, undoStatusState.undoBlockedReason]);
+  }, [
+    canUndo,
+    isSpectator,
+    allowUndo,
+    liveState,
+    inputsLocked,
+    isOnlineNonActive,
+    undoStatusState.undoBlockedReason,
+  ]);
 
   const undoLastAction = useCallback(async (): Promise<SendActionResult> => {
+    if (isSpectator) {
+      return {
+        ok: false,
+        requestId: 'undo_spectator',
+        code: 'unauthorized_player',
+        reason: SPECTATOR_ACTION_DENIED,
+      };
+    }
     const transport = transportRef.current;
     if (!transport || !transport.sendUndo) {
       return {
@@ -1493,21 +1575,25 @@ export function useGameController(
       setLastError(null);
     }
     return res;
-  }, []);
+  }, [isSpectator]);
 
   const sendBoardPing = useCallback(
     (locationId: LocationId) => {
       const transport = transportRef.current;
       if (!transport || !transport.sendBoardPing) return;
       const investigatorId: InvestigatorId =
-        (mode === 'solo' || mode === 'local'
-          ? activeInvestigatorId ?? localInvestigatorIds[0]
-          : localInvestigatorIds[0] ?? activeInvestigatorId) ??
+        (isSpectator
+          ? 'investigator'
+          : mode === 'solo' || mode === 'local'
+            ? activeInvestigatorId ?? localInvestigatorIds[0]
+            : localInvestigatorIds[0] ?? activeInvestigatorId) ??
         liveState?.investigators[0]?.id ??
         'investigator';
-      transport.sendBoardPing(locationId, investigatorId, profile.name);
+      transport.sendBoardPing(locationId, investigatorId, profile.name, {
+        isSpectator,
+      });
     },
-    [mode, activeInvestigatorId, localInvestigatorIds, liveState, profile.name],
+    [isSpectator, mode, activeInvestigatorId, localInvestigatorIds, liveState, profile.name],
   );
 
   // -------------------------------------------------------------------------
@@ -1747,7 +1833,12 @@ export function useGameController(
     localSeats,
     roomStatus,
     pendingInviteRoomCode,
+    pendingInviteAsSpectator,
     mirroredSnapshot,
+    isSpectator,
+    spectators,
+    spectatorCount,
+    setLocalRole,
     liveState,
     displaySnapshot,
     activeEvent: playbackState.activeEvent,

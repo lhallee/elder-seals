@@ -27,10 +27,11 @@ import {
   type ConnectionStatus,
   type LobbyState,
   type NetMessage,
+  type ParticipantRole,
   type SavedGameBundle,
   type UndoStatus,
 } from './protocol';
-import { buildInviteUrl, normalizeRoomCode } from './roomCodes';
+import { buildInviteUrl, buildWatchInviteUrl, normalizeRoomCode } from './roomCodes';
 import { saveMirroredSnapshot } from './storage';
 import {
   TypedTransportEmitter,
@@ -126,6 +127,7 @@ export class MockHostTransport implements GameTransport {
   private readonly bus: MockNetworkBus;
   private readonly roomCode: string;
   private readonly inviteUrl: string;
+  private readonly watchInviteUrl: string;
   private readonly localPlayerId: string;
   private readonly authority: HostAuthority;
   private readonly emitter = new TypedTransportEmitter();
@@ -140,6 +142,7 @@ export class MockHostTransport implements GameTransport {
     this.bus = options.bus;
     this.roomCode = normalizeRoomCode(options.roomCode);
     this.inviteUrl = buildInviteUrl(this.roomCode);
+    this.watchInviteUrl = buildWatchInviteUrl(this.roomCode);
     this.localPlayerId = options.playerId;
     this.storage = options.storage;
     this.now = options.now ?? (() => Date.now());
@@ -172,6 +175,16 @@ export class MockHostTransport implements GameTransport {
         this.connectedGuestPeerIds.add(fromPeerId);
         this.bus.sendToGuest(this.roomCode, fromPeerId, result.welcome);
         this.broadcast(result.broadcastLobby, fromPeerId);
+        this.emitter.emit('lobbyChanged', result.broadcastLobby.lobby);
+        break;
+      }
+      case 'SET_ROLE_REQUEST': {
+        const result = this.authority.handleSetRole(msg);
+        if (!result.ok) {
+          this.bus.sendToGuest(this.roomCode, fromPeerId, result.error);
+          return;
+        }
+        this.broadcast(result.broadcastLobby);
         this.emitter.emit('lobbyChanged', result.broadcastLobby.lobby);
         break;
       }
@@ -228,15 +241,23 @@ export class MockHostTransport implements GameTransport {
         break;
       }
       case 'BOARD_PING': {
-        this.broadcast(msg, fromPeerId);
+        const normalizedPing: BoardPingMessage = {
+          ...msg,
+          investigatorId: msg.investigatorId ?? 'investigator',
+          isSpectator:
+            msg.isSpectator ??
+            (msg.senderPlayerId ? this.authority.isSpectator(msg.senderPlayerId) : false),
+        };
+        this.broadcast(normalizedPing, fromPeerId);
         this.requestCounter += 1;
         this.emitter.emit('boardPing', {
-          id: `ping_mh_${msg.timestampMs}_${this.requestCounter}`,
-          locationId: msg.locationId,
-          investigatorId: msg.investigatorId,
-          senderName: msg.senderName,
-          senderPlayerId: msg.senderPlayerId,
-          timestampMs: msg.timestampMs,
+          id: `ping_mh_${normalizedPing.timestampMs}_${this.requestCounter}`,
+          locationId: normalizedPing.locationId,
+          investigatorId: normalizedPing.investigatorId ?? 'investigator',
+          isSpectator: normalizedPing.isSpectator,
+          senderName: normalizedPing.senderName,
+          senderPlayerId: normalizedPing.senderPlayerId,
+          timestampMs: normalizedPing.timestampMs,
         });
         break;
       }
@@ -282,13 +303,18 @@ export class MockHostTransport implements GameTransport {
   }
 
   getConnectionInfo(): RoomConnectionInfo {
+    const role: ParticipantRole = this.authority.isSpectator(this.localPlayerId)
+      ? 'spectator'
+      : 'player';
     return {
       mode: this.mode,
       status: this.disposed ? 'offline' : 'connected',
       roomCode: this.roomCode,
       inviteUrl: this.inviteUrl,
+      watchInviteUrl: this.watchInviteUrl,
       localPlayerId: this.localPlayerId,
       isHost: true,
+      role,
       latencyMs: 0,
       reconnectAttempt: 0,
       lastSyncedAt: this.lastSyncedAt,
@@ -348,6 +374,22 @@ export class MockHostTransport implements GameTransport {
       this.broadcast(msg);
       this.emitter.emit('lobbyChanged', msg.lobby);
     }
+  }
+
+  setLocalRole(role: ParticipantRole): void {
+    const res = this.authority.handleSetRole({
+      protocolVersion: PROTOCOL_VERSION,
+      type: 'SET_ROLE_REQUEST',
+      playerId: this.localPlayerId,
+      role,
+    });
+    if (!res.ok) {
+      this.emitter.emit('error', { code: res.error.code, message: res.error.message });
+      return;
+    }
+    this.broadcast(res.broadcastLobby);
+    this.emitter.emit('connectionChanged', this.getConnectionInfo());
+    this.emitter.emit('lobbyChanged', res.broadcastLobby.lobby);
   }
 
   startGame(options?: { readonly seed?: number; readonly force?: boolean }):
@@ -459,13 +501,20 @@ export class MockHostTransport implements GameTransport {
     return { ok: true, requestId };
   }
 
-  sendBoardPing(locationId: LocationId, investigatorId: InvestigatorId, senderName: string): void {
+  sendBoardPing(
+    locationId: LocationId,
+    investigatorId: InvestigatorId,
+    senderName: string,
+    options?: { readonly isSpectator?: boolean },
+  ): void {
     const timestampMs = this.now();
+    const isSpectator = options?.isSpectator ?? this.authority.isSpectator(this.localPlayerId);
     const msg: BoardPingMessage = {
       protocolVersion: PROTOCOL_VERSION,
       type: 'BOARD_PING',
       locationId,
       investigatorId,
+      isSpectator,
       senderName,
       senderPlayerId: this.localPlayerId,
       timestampMs,
@@ -476,6 +525,7 @@ export class MockHostTransport implements GameTransport {
       id: `ping_mhloc_${timestampMs}_${this.requestCounter}`,
       locationId,
       investigatorId,
+      isSpectator,
       senderName,
       senderPlayerId: this.localPlayerId,
       timestampMs,
@@ -545,6 +595,7 @@ export interface MockGuestOptions {
   readonly roomCode: string;
   readonly playerId: string;
   readonly playerName: string;
+  readonly asSpectator?: boolean;
   readonly peerId?: string;
   readonly storage?: StorageLike | null;
   readonly now?: () => number;
@@ -555,9 +606,12 @@ export class MockGuestTransport implements GameTransport {
   private readonly bus: MockNetworkBus;
   private readonly roomCode: string;
   private readonly inviteUrl: string;
+  private readonly watchInviteUrl: string;
   private readonly localPlayerId: string;
   private readonly peerId: string;
   private playerName: string;
+  private asSpectator: boolean;
+  private role: ParticipantRole;
   private readonly storage: StorageLike | null | undefined;
   private readonly now: () => number;
   private readonly emitter = new TypedTransportEmitter();
@@ -583,9 +637,12 @@ export class MockGuestTransport implements GameTransport {
     this.bus = options.bus;
     this.roomCode = normalizeRoomCode(options.roomCode);
     this.inviteUrl = buildInviteUrl(this.roomCode);
+    this.watchInviteUrl = buildWatchInviteUrl(this.roomCode);
     this.localPlayerId = options.playerId;
     this.peerId = options.peerId ?? `mock_peer_${options.playerId}`;
     this.playerName = options.playerName;
+    this.asSpectator = options.asSpectator ?? false;
+    this.role = this.asSpectator ? 'spectator' : 'player';
     this.storage = options.storage;
     this.now = options.now ?? (() => Date.now());
 
@@ -603,6 +660,7 @@ export class MockGuestTransport implements GameTransport {
       type: 'JOIN_REQUEST',
       playerId: this.localPlayerId,
       name: this.playerName,
+      asSpectator: this.asSpectator,
       resumeStateSeq: this.stateSeq > 0 ? this.stateSeq : undefined,
     });
     if (!sent) {
@@ -631,6 +689,12 @@ export class MockGuestTransport implements GameTransport {
         this.lastSyncedAt = now;
         this.errorMessage = null;
         this.lobby = msg.lobby;
+        this.role =
+          msg.role ??
+          ((msg.lobby.spectators ?? []).some((s) => s.playerId === this.localPlayerId)
+            ? 'spectator'
+            : 'player');
+        this.asSpectator = this.role === 'spectator';
         this.emitter.emit('connectionChanged', this.getConnectionInfo());
         this.emitter.emit('lobbyChanged', msg.lobby);
         if (msg.undoStatus) {
@@ -659,6 +723,16 @@ export class MockGuestTransport implements GameTransport {
       }
       case 'LOBBY_STATE': {
         this.lobby = msg.lobby;
+        const nextRole: ParticipantRole = (msg.lobby.spectators ?? []).some(
+          (s) => s.playerId === this.localPlayerId,
+        )
+          ? 'spectator'
+          : 'player';
+        if (nextRole !== this.role) {
+          this.role = nextRole;
+          this.asSpectator = nextRole === 'spectator';
+          this.emitter.emit('connectionChanged', this.getConnectionInfo());
+        }
         this.emitter.emit('lobbyChanged', msg.lobby);
         break;
       }
@@ -701,7 +775,8 @@ export class MockGuestTransport implements GameTransport {
         this.emitter.emit('boardPing', {
           id: `ping_mg_${msg.timestampMs}_${this.requestCounter}`,
           locationId: msg.locationId,
-          investigatorId: msg.investigatorId,
+          investigatorId: msg.investigatorId ?? 'investigator',
+          isSpectator: msg.isSpectator,
           senderName: msg.senderName,
           senderPlayerId: msg.senderPlayerId,
           timestampMs: msg.timestampMs,
@@ -749,8 +824,10 @@ export class MockGuestTransport implements GameTransport {
       status: this.disposed ? 'offline' : this.status,
       roomCode: this.roomCode,
       inviteUrl: this.inviteUrl,
+      watchInviteUrl: this.watchInviteUrl,
       localPlayerId: this.localPlayerId,
       isHost: false,
+      role: this.role,
       latencyMs: this.latencyMs,
       reconnectAttempt: 0,
       lastSyncedAt: this.lastSyncedAt,
@@ -797,6 +874,15 @@ export class MockGuestTransport implements GameTransport {
 
   updateLobbySettings(): void {
     // Guests cannot edit host settings.
+  }
+
+  setLocalRole(role: ParticipantRole): void {
+    this.bus.sendToHost(this.roomCode, this.peerId, {
+      protocolVersion: PROTOCOL_VERSION,
+      type: 'SET_ROLE_REQUEST',
+      playerId: this.localPlayerId,
+      role,
+    });
   }
 
   startGame(): { readonly ok: false; readonly reason: string } {
@@ -874,13 +960,20 @@ export class MockGuestTransport implements GameTransport {
     });
   }
 
-  sendBoardPing(locationId: LocationId, investigatorId: InvestigatorId, senderName: string): void {
+  sendBoardPing(
+    locationId: LocationId,
+    investigatorId: InvestigatorId,
+    senderName: string,
+    options?: { readonly isSpectator?: boolean },
+  ): void {
     const timestampMs = this.now();
+    const isSpectator = options?.isSpectator ?? this.role === 'spectator';
     this.bus.sendToHost(this.roomCode, this.peerId, {
       protocolVersion: PROTOCOL_VERSION,
       type: 'BOARD_PING',
       locationId,
       investigatorId,
+      isSpectator,
       senderName,
       senderPlayerId: this.localPlayerId,
       timestampMs,
@@ -890,6 +983,7 @@ export class MockGuestTransport implements GameTransport {
       id: `ping_mgloc_${timestampMs}_${this.requestCounter}`,
       locationId,
       investigatorId,
+      isSpectator,
       senderName,
       senderPlayerId: this.localPlayerId,
       timestampMs,

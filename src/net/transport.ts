@@ -24,6 +24,7 @@ import {
   type ConnectionStatus,
   type GameMode,
   type LobbyState,
+  type ParticipantRole,
   type SavedGameBundle,
   type UndoStatus,
 } from './protocol';
@@ -34,8 +35,10 @@ export interface RoomConnectionInfo {
   readonly status: ConnectionStatus;
   readonly roomCode: string | null;
   readonly inviteUrl: string | null;
+  readonly watchInviteUrl?: string | null;
   readonly localPlayerId: string;
   readonly isHost: boolean;
+  readonly role?: ParticipantRole;
   readonly latencyMs: number | null;
   readonly reconnectAttempt: number;
   readonly lastSyncedAt: number | null;
@@ -111,6 +114,8 @@ export interface GameTransport {
     readonly allowUndo?: boolean;
   }): void;
 
+  setLocalRole?(role: ParticipantRole): void;
+
   setLocalSeats?(seats: readonly LocalSeatDraft[]): void;
   getLocalSeats?(): readonly LocalSeatDraft[];
 
@@ -120,7 +125,12 @@ export interface GameTransport {
 
   sendAction(action: GameAction): Promise<SendActionResult>;
   sendUndo?(): Promise<SendActionResult>;
-  sendBoardPing?(locationId: LocationId, investigatorId: InvestigatorId, senderName: string): void;
+  sendBoardPing?(
+    locationId: LocationId,
+    investigatorId: InvestigatorId,
+    senderName: string,
+    options?: { readonly isSpectator?: boolean },
+  ): void;
   requestResync(): void;
   /** Invoked on mobile app-switch wake (`visibilitychange`) or network `'online'` events. */
   recoverConnection?(): void;
@@ -227,8 +237,10 @@ export class LocalGameTransport implements GameTransport {
       status: this.disposed ? 'offline' : 'connected',
       roomCode: null,
       inviteUrl: null,
+      watchInviteUrl: null,
       localPlayerId: this.localPlayerId,
       isHost: true,
+      role: 'player',
       latencyMs: 0,
       reconnectAttempt: 0,
       lastSyncedAt: this.lastSyncedAt,
@@ -431,7 +443,12 @@ export class LocalGameTransport implements GameTransport {
     return { ok: true, requestId };
   }
 
-  sendBoardPing(locationId: LocationId, investigatorId: InvestigatorId, senderName: string): void {
+  sendBoardPing(
+    locationId: LocationId,
+    investigatorId: InvestigatorId,
+    senderName: string,
+    options?: { readonly isSpectator?: boolean },
+  ): void {
     if (this.disposed) return;
     const timestampMs = this.now();
     this.requestCounter += 1;
@@ -439,6 +456,7 @@ export class LocalGameTransport implements GameTransport {
       id: `ping_loc_${timestampMs}_${this.requestCounter}`,
       locationId,
       investigatorId,
+      isSpectator: options?.isSpectator,
       senderName,
       senderPlayerId: this.localPlayerId,
       timestampMs,

@@ -311,14 +311,13 @@ describe('Host-Authoritative Multiplayer Sync, Local Mode & Host Takeover', () =
 
     expect(host.getLobby().players).toHaveLength(4);
 
-    // 5th player rejected cleanly with room_full
-    const g5Errors: string[] = [];
+    // 5th joiner is seamlessly admitted as a Spectator (keeping seated players strictly capped at 4)
     const g5 = new MockGuestTransport({ bus, roomCode: 'ACADIA-3104', playerId: 'p5', playerName: 'Latecomer', now });
-    g5.subscribe('error', (err) => g5Errors.push(err.code));
-    g5.connect();
-    expect(g5Errors).toContain('room_full');
     expect(host.getLobby().players).toHaveLength(4);
+    expect(host.getLobby().spectators).toHaveLength(1);
+    expect(g5.getConnectionInfo().role).toBe('spectator');
     g5.dispose();
+    expect(host.getLobby().spectators).toHaveLength(0);
 
     // Start 4-player game
     g2.updateLocalPlayer({ ready: true });

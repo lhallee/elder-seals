@@ -69,7 +69,11 @@ export function peerIdToRoomCode(peerId: string): string | null {
   return isValidRoomCode(normalized) ? normalized : null;
 }
 
-export function buildInviteUrl(roomCode: string, baseUrl?: string): string {
+export function buildInviteUrl(
+  roomCode: string,
+  baseUrl?: string,
+  options?: { readonly asSpectator?: boolean },
+): string {
   const normalized = normalizeRoomCode(roomCode);
   const originUrl =
     baseUrl ??
@@ -79,13 +83,29 @@ export function buildInviteUrl(roomCode: string, baseUrl?: string): string {
   try {
     const url = new URL(originUrl);
     url.searchParams.set('room', normalized);
+    if (options?.asSpectator) {
+      url.searchParams.set('watch', '1');
+    } else {
+      url.searchParams.delete('watch');
+    }
     return url.toString();
   } catch {
-    return `?room=${encodeURIComponent(normalized)}`;
+    return options?.asSpectator
+      ? `?room=${encodeURIComponent(normalized)}&watch=1`
+      : `?room=${encodeURIComponent(normalized)}`;
   }
 }
 
-export function parseRoomCodeFromUrl(searchOrUrl?: string): string | null {
+export function buildWatchInviteUrl(roomCode: string, baseUrl?: string): string {
+  return buildInviteUrl(roomCode, baseUrl, { asSpectator: true });
+}
+
+export interface ParsedInviteLink {
+  readonly roomCode: string;
+  readonly asSpectator: boolean;
+}
+
+export function parseInviteFromUrl(searchOrUrl?: string): ParsedInviteLink | null {
   const source =
     searchOrUrl ??
     (typeof window !== 'undefined' && window.location?.search
@@ -94,20 +114,30 @@ export function parseRoomCodeFromUrl(searchOrUrl?: string): string | null {
   if (!source) {
     return null;
   }
-  let rawRoom: string | null = null;
+  let params: URLSearchParams;
   try {
     if (source.includes('://')) {
-      rawRoom = new URL(source).searchParams.get('room');
+      params = new URL(source).searchParams;
     } else {
       const qs = source.startsWith('?') ? source.slice(1) : source;
-      rawRoom = new URLSearchParams(qs).get('room');
+      params = new URLSearchParams(qs);
     }
   } catch {
     return null;
   }
+  const rawRoom = params.get('room');
   if (!rawRoom) {
     return null;
   }
   const normalized = normalizeRoomCode(rawRoom);
-  return isValidRoomCode(normalized) ? normalized : null;
+  if (!isValidRoomCode(normalized)) {
+    return null;
+  }
+  const watchFlag = (params.get('watch') ?? params.get('spectator') ?? '').trim().toLowerCase();
+  const asSpectator = watchFlag === '1' || watchFlag === 'true' || watchFlag === 'yes';
+  return { roomCode: normalized, asSpectator };
+}
+
+export function parseRoomCodeFromUrl(searchOrUrl?: string): string | null {
+  return parseInviteFromUrl(searchOrUrl)?.roomCode ?? null;
 }

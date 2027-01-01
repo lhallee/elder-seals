@@ -31,10 +31,17 @@ import {
   type ConnectionStatus,
   type LobbyState,
   type NetMessage,
+  type ParticipantRole,
   type SavedGameBundle,
   type UndoStatus,
 } from './protocol';
-import { buildInviteUrl, generateRoomCode, normalizeRoomCode, roomCodeToPeerId } from './roomCodes';
+import {
+  buildInviteUrl,
+  buildWatchInviteUrl,
+  generateRoomCode,
+  normalizeRoomCode,
+  roomCodeToPeerId,
+} from './roomCodes';
 import { saveMirroredSnapshot } from './storage';
 import {
   TypedTransportEmitter,
@@ -103,6 +110,7 @@ export class PeerJsHostTransport implements GameTransport {
   private readonly localPlayerId: string;
   private readonly roomCode: string;
   private readonly inviteUrl: string;
+  private readonly watchInviteUrl: string;
   private readonly peerConfig?: PeerJsConfigOptions;
   private readonly storage: StorageLike | null | undefined;
   private readonly now: () => number;
@@ -125,6 +133,7 @@ export class PeerJsHostTransport implements GameTransport {
       ? normalizeRoomCode(options.roomCode)
       : generateRoomCode();
     this.inviteUrl = buildInviteUrl(this.roomCode, options.baseUrl);
+    this.watchInviteUrl = buildWatchInviteUrl(this.roomCode, options.baseUrl);
     this.peerConfig = options.peerConfig;
     this.storage = options.storage;
     this.now = options.now ?? (() => Date.now());
@@ -245,7 +254,9 @@ export class PeerJsHostTransport implements GameTransport {
       const playerId = this.peerIdToPlayerId.get(conn.peer);
       this.peerIdToPlayerId.delete(conn.peer);
       if (!this.disposed && playerId) {
-        const lobbyMsg = this.authority.markPlayerConnectionStatus(playerId, 'reconnecting');
+        const lobbyMsg = this.authority.isSpectator(playerId)
+          ? this.authority.handleLeave(playerId)
+          : this.authority.markPlayerConnectionStatus(playerId, 'reconnecting');
         if (lobbyMsg) {
           this.broadcast(lobbyMsg);
           this.emitter.emit('lobbyChanged', lobbyMsg.lobby);
@@ -274,6 +285,16 @@ export class PeerJsHostTransport implements GameTransport {
         this.peerIdToPlayerId.set(conn.peer, result.welcome.assignedPlayerId);
         this.sendTo(conn, result.welcome);
         this.broadcast(result.broadcastLobby, conn.peer);
+        this.emitter.emit('lobbyChanged', result.broadcastLobby.lobby);
+        break;
+      }
+      case 'SET_ROLE_REQUEST': {
+        const result = this.authority.handleSetRole(msg);
+        if (!result.ok) {
+          this.sendTo(conn, result.error);
+          return;
+        }
+        this.broadcast(result.broadcastLobby);
         this.emitter.emit('lobbyChanged', result.broadcastLobby.lobby);
         break;
       }
@@ -330,15 +351,23 @@ export class PeerJsHostTransport implements GameTransport {
         break;
       }
       case 'BOARD_PING': {
-        this.broadcast(msg, conn.peer);
+        const normalizedPing: BoardPingMessage = {
+          ...msg,
+          investigatorId: msg.investigatorId ?? 'investigator',
+          isSpectator:
+            msg.isSpectator ??
+            (msg.senderPlayerId ? this.authority.isSpectator(msg.senderPlayerId) : false),
+        };
+        this.broadcast(normalizedPing, conn.peer);
         this.requestCounter += 1;
         this.emitter.emit('boardPing', {
-          id: `ping_p_${msg.timestampMs}_${this.requestCounter}`,
-          locationId: msg.locationId,
-          investigatorId: msg.investigatorId,
-          senderName: msg.senderName,
-          senderPlayerId: msg.senderPlayerId,
-          timestampMs: msg.timestampMs,
+          id: `ping_p_${normalizedPing.timestampMs}_${this.requestCounter}`,
+          locationId: normalizedPing.locationId,
+          investigatorId: normalizedPing.investigatorId ?? 'investigator',
+          isSpectator: normalizedPing.isSpectator,
+          senderName: normalizedPing.senderName,
+          senderPlayerId: normalizedPing.senderPlayerId,
+          timestampMs: normalizedPing.timestampMs,
         });
         break;
       }
@@ -384,9 +413,14 @@ export class PeerJsHostTransport implements GameTransport {
   }
 
   private broadcast(message: NetMessage, excludePeerId?: string): void {
-    for (const [peerId, conn] of this.connectionsByPeerId) {
+    // Isolate each peer send so a slow or broken spectator never stalls players or host.
+    for (const [peerId, conn] of [...this.connectionsByPeerId]) {
       if (excludePeerId && peerId === excludePeerId) continue;
-      this.sendTo(conn, message);
+      try {
+        this.sendTo(conn, message);
+      } catch {
+        // Ignore isolated peer failure; close/heartbeat sweep handles cleanup.
+      }
     }
   }
 
@@ -395,13 +429,18 @@ export class PeerJsHostTransport implements GameTransport {
   }
 
   getConnectionInfo(): RoomConnectionInfo {
+    const hostRole: ParticipantRole = this.authority.isSpectator(this.localPlayerId)
+      ? 'spectator'
+      : 'player';
     return {
       mode: this.mode,
       status: this.disposed ? 'offline' : this.status,
       roomCode: this.roomCode,
       inviteUrl: this.inviteUrl,
+      watchInviteUrl: this.watchInviteUrl,
       localPlayerId: this.localPlayerId,
       isHost: true,
+      role: hostRole,
       latencyMs: 0,
       reconnectAttempt: this.reconnectAttempt,
       lastSyncedAt: this.lastSyncedAt,
@@ -464,6 +503,23 @@ export class PeerJsHostTransport implements GameTransport {
       this.broadcast(msg);
       this.emitter.emit('lobbyChanged', msg.lobby);
     }
+  }
+
+  setLocalRole(role: ParticipantRole): void {
+    if (this.disposed) return;
+    const res = this.authority.handleSetRole({
+      protocolVersion: PROTOCOL_VERSION,
+      type: 'SET_ROLE_REQUEST',
+      playerId: this.localPlayerId,
+      role,
+    });
+    if (!res.ok) {
+      this.emitter.emit('error', { code: res.error.code, message: res.error.message });
+      return;
+    }
+    this.broadcast(res.broadcastLobby);
+    this.emitConnectionChanged();
+    this.emitter.emit('lobbyChanged', res.broadcastLobby.lobby);
   }
 
   startGame(options?: { readonly seed?: number; readonly force?: boolean }):
@@ -596,14 +652,21 @@ export class PeerJsHostTransport implements GameTransport {
     return { ok: true, requestId };
   }
 
-  sendBoardPing(locationId: LocationId, investigatorId: InvestigatorId, senderName: string): void {
+  sendBoardPing(
+    locationId: LocationId,
+    investigatorId: InvestigatorId,
+    senderName: string,
+    options?: { readonly isSpectator?: boolean },
+  ): void {
     if (this.disposed) return;
     const timestampMs = this.now();
+    const isSpectator = options?.isSpectator ?? this.authority.isSpectator(this.localPlayerId);
     const msg: BoardPingMessage = {
       protocolVersion: PROTOCOL_VERSION,
       type: 'BOARD_PING',
       locationId,
       investigatorId,
+      isSpectator,
       senderName,
       senderPlayerId: this.localPlayerId,
       timestampMs,
@@ -614,6 +677,7 @@ export class PeerJsHostTransport implements GameTransport {
       id: `ping_h_${timestampMs}_${this.requestCounter}`,
       locationId,
       investigatorId,
+      isSpectator,
       senderName,
       senderPlayerId: this.localPlayerId,
       timestampMs,
@@ -749,6 +813,7 @@ export interface PeerGuestTransportOptions {
   readonly roomCode: string;
   readonly playerId: string;
   readonly playerName: string;
+  readonly asSpectator?: boolean;
   readonly peerConfig?: PeerJsConfigOptions;
   readonly baseUrl?: string;
   readonly storage?: StorageLike | null;
@@ -768,9 +833,12 @@ export class PeerJsGuestTransport implements GameTransport {
   private readonly roomCode: string;
   private readonly hostPeerId: string;
   private readonly inviteUrl: string;
+  private readonly watchInviteUrl: string;
   private readonly peerConfig?: PeerJsConfigOptions;
   private readonly storage: StorageLike | null | undefined;
   private readonly now: () => number;
+  private asSpectator: boolean;
+  private role: ParticipantRole;
 
   private peer: Peer | null = null;
   private hostConn: DataConnection | null = null;
@@ -802,6 +870,9 @@ export class PeerJsGuestTransport implements GameTransport {
     this.roomCode = normalizeRoomCode(options.roomCode);
     this.hostPeerId = roomCodeToPeerId(this.roomCode);
     this.inviteUrl = buildInviteUrl(this.roomCode, options.baseUrl);
+    this.watchInviteUrl = buildWatchInviteUrl(this.roomCode, options.baseUrl);
+    this.asSpectator = options.asSpectator ?? false;
+    this.role = this.asSpectator ? 'spectator' : 'player';
     this.peerConfig = options.peerConfig;
     this.storage = options.storage;
     this.now = options.now ?? (() => Date.now());
@@ -871,6 +942,7 @@ export class PeerJsGuestTransport implements GameTransport {
         type: 'JOIN_REQUEST',
         playerId: this.localPlayerId,
         name: this.playerName,
+        asSpectator: this.asSpectator,
         resumeStateSeq: this.stateSeq > 0 ? this.stateSeq : undefined,
       });
       this.startHeartbeat();
@@ -979,6 +1051,12 @@ export class PeerJsGuestTransport implements GameTransport {
         this.lastPongAt = now;
         this.errorMessage = null;
         this.lobby = msg.lobby;
+        this.role =
+          msg.role ??
+          ((msg.lobby.spectators ?? []).some((s) => s.playerId === this.localPlayerId)
+            ? 'spectator'
+            : 'player');
+        this.asSpectator = this.role === 'spectator';
         this.emitConnectionChanged();
         this.emitter.emit('lobbyChanged', msg.lobby);
         if (msg.undoStatus) {
@@ -1007,6 +1085,16 @@ export class PeerJsGuestTransport implements GameTransport {
       }
       case 'LOBBY_STATE': {
         this.lobby = msg.lobby;
+        const nextRole: ParticipantRole = (msg.lobby.spectators ?? []).some(
+          (s) => s.playerId === this.localPlayerId,
+        )
+          ? 'spectator'
+          : 'player';
+        if (nextRole !== this.role) {
+          this.role = nextRole;
+          this.asSpectator = nextRole === 'spectator';
+          this.emitConnectionChanged();
+        }
         this.emitter.emit('lobbyChanged', msg.lobby);
         break;
       }
@@ -1048,7 +1136,8 @@ export class PeerJsGuestTransport implements GameTransport {
         this.emitter.emit('boardPing', {
           id: `ping_g_${msg.timestampMs}_${this.requestCounter}`,
           locationId: msg.locationId,
-          investigatorId: msg.investigatorId,
+          investigatorId: msg.investigatorId ?? 'investigator',
+          isSpectator: msg.isSpectator,
           senderName: msg.senderName,
           senderPlayerId: msg.senderPlayerId,
           timestampMs: msg.timestampMs,
@@ -1139,8 +1228,10 @@ export class PeerJsGuestTransport implements GameTransport {
       status: this.disposed ? 'offline' : this.status,
       roomCode: this.roomCode,
       inviteUrl: this.inviteUrl,
+      watchInviteUrl: this.watchInviteUrl,
       localPlayerId: this.localPlayerId,
       isHost: false,
+      role: this.role,
       latencyMs: this.latencyMs,
       reconnectAttempt: this.reconnectAttempt,
       lastSyncedAt: this.lastSyncedAt,
@@ -1195,6 +1286,15 @@ export class PeerJsGuestTransport implements GameTransport {
     readonly allowUndo?: boolean;
   }): void {
     // Only the host may mutate lobby settings; guests ignore cleanly.
+  }
+
+  setLocalRole(role: ParticipantRole): void {
+    this.send({
+      protocolVersion: PROTOCOL_VERSION,
+      type: 'SET_ROLE_REQUEST',
+      playerId: this.localPlayerId,
+      role,
+    });
   }
 
   startGame(): { readonly ok: false; readonly reason: string } {
@@ -1285,14 +1385,21 @@ export class PeerJsGuestTransport implements GameTransport {
     });
   }
 
-  sendBoardPing(locationId: LocationId, investigatorId: InvestigatorId, senderName: string): void {
+  sendBoardPing(
+    locationId: LocationId,
+    investigatorId: InvestigatorId,
+    senderName: string,
+    options?: { readonly isSpectator?: boolean },
+  ): void {
     if (this.disposed) return;
     const timestampMs = this.now();
+    const isSpectator = options?.isSpectator ?? this.role === 'spectator';
     this.send({
       protocolVersion: PROTOCOL_VERSION,
       type: 'BOARD_PING',
       locationId,
       investigatorId,
+      isSpectator,
       senderName,
       senderPlayerId: this.localPlayerId,
       timestampMs,
@@ -1302,6 +1409,7 @@ export class PeerJsGuestTransport implements GameTransport {
       id: `ping_gloc_${timestampMs}_${this.requestCounter}`,
       locationId,
       investigatorId,
+      isSpectator,
       senderName,
       senderPlayerId: this.localPlayerId,
       timestampMs,

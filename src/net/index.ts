@@ -12,6 +12,8 @@ export {
 
 export {
   HostAuthority,
+  MAX_SEATED_PLAYERS,
+  SPECTATOR_ACTION_DENIED,
   UNDO_BLOCKED_AFTER_REVEAL,
   UNDO_BLOCKED_DISABLED,
   UNDO_BLOCKED_EMPTY,
@@ -19,6 +21,7 @@ export {
   type HostAuthorityOptions,
   type JoinHandlingResult,
   type LocalSeatDraft,
+  type SetRoleHandlingResult,
   type StartGameResult,
 } from './hostAuthority';
 
@@ -80,11 +83,14 @@ export {
   type LobbyUpdateRequestMessage,
   type NetMessage,
   type ParseSavedGameResult,
+  type ParticipantRole,
   type PeerQuality,
   type PingMessage,
   type PongMessage,
   type ResyncRequestMessage,
   type SavedGameBundle,
+  type SetRoleRequestMessage,
+  type SpectatorPeer,
   type StateUpdateMessage,
   type UndoRequestMessage,
   type UndoStatus,
@@ -93,14 +99,17 @@ export {
 
 export {
   buildInviteUrl,
+  buildWatchInviteUrl,
   generateRoomCode,
   isValidRoomCode,
   MAINE_ROOM_PREFIXES,
   normalizeRoomCode,
+  parseInviteFromUrl,
   parseRoomCodeFromUrl,
   PEER_ID_PREFIX,
   peerIdToRoomCode,
   roomCodeToPeerId,
+  type ParsedInviteLink,
 } from './roomCodes';
 
 export {

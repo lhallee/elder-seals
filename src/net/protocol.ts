@@ -32,6 +32,8 @@ export type PeerQuality = 'connected' | 'reconnecting' | 'offline';
 
 export type LobbyPhase = 'lobby' | 'in_game';
 
+export type ParticipantRole = 'player' | 'spectator';
+
 export type ActionRejectionCode =
   | 'not_in_game'
   | 'stale_sequence'
@@ -50,9 +52,21 @@ export interface BoardPing {
   readonly id: string;
   readonly locationId: LocationId;
   readonly investigatorId: InvestigatorId;
+  readonly isSpectator?: boolean;
   readonly senderName: string;
   readonly senderPlayerId?: string;
   readonly timestampMs: number;
+}
+
+export interface SpectatorPeer {
+  readonly playerId: string;
+  readonly peerId: string | null;
+  readonly name: string;
+  readonly isHost?: boolean;
+  readonly connected: boolean;
+  readonly connectedAt: number;
+  readonly lastSeenAt: number;
+  readonly latencyMs: number | null;
 }
 
 export interface LobbyPlayer {
@@ -87,6 +101,8 @@ export interface LobbyState {
   /** Whether rule-safe Undo (before RNG or card reveal) is enabled in this room. Defaults to true. */
   readonly allowUndo?: boolean;
   readonly players: readonly LobbyPlayer[];
+  /** Unlimited connected spectators watching this room (both lobby & mid-game late-joiners). */
+  readonly spectators?: readonly SpectatorPeer[];
   readonly updatedAt: number;
 }
 
@@ -99,8 +115,16 @@ export interface JoinRequestMessage {
   readonly type: 'JOIN_REQUEST';
   readonly playerId: string;
   readonly name: string;
+  readonly asSpectator?: boolean;
   readonly desiredInvestigatorId?: InvestigatorId | null;
   readonly resumeStateSeq?: number;
+}
+
+export interface SetRoleRequestMessage {
+  readonly protocolVersion: typeof PROTOCOL_VERSION;
+  readonly type: 'SET_ROLE_REQUEST';
+  readonly playerId: string;
+  readonly role: ParticipantRole;
 }
 
 export interface LobbyUpdateRequestMessage {
@@ -133,7 +157,8 @@ export interface BoardPingMessage {
   readonly protocolVersion: typeof PROTOCOL_VERSION;
   readonly type: 'BOARD_PING';
   readonly locationId: LocationId;
-  readonly investigatorId: InvestigatorId;
+  readonly investigatorId?: InvestigatorId | null;
+  readonly isSpectator?: boolean;
   readonly senderName: string;
   readonly senderPlayerId?: string;
   readonly timestampMs: number;
@@ -166,6 +191,7 @@ export interface WelcomeMessage {
   readonly roomCode: string;
   readonly hostPlayerId: string;
   readonly assignedPlayerId: string;
+  readonly role?: ParticipantRole;
   readonly lobby: LobbyState;
   readonly gameId?: string | null;
   readonly stateSeq: number;
@@ -231,6 +257,7 @@ export interface ErrorNoticeMessage {
 
 export type GuestToHostMessage =
   | JoinRequestMessage
+  | SetRoleRequestMessage
   | LobbyUpdateRequestMessage
   | ActionRequestMessage
   | UndoRequestMessage
@@ -428,6 +455,11 @@ export function isNetMessage(raw: unknown): raw is NetMessage {
   switch (raw.type) {
     case 'JOIN_REQUEST':
       return typeof raw.playerId === 'string' && typeof raw.name === 'string';
+    case 'SET_ROLE_REQUEST':
+      return (
+        typeof raw.playerId === 'string' &&
+        (raw.role === 'player' || raw.role === 'spectator')
+      );
     case 'LOBBY_UPDATE_REQUEST':
       return typeof raw.playerId === 'string';
     case 'ACTION_REQUEST':
@@ -447,7 +479,9 @@ export function isNetMessage(raw: unknown): raw is NetMessage {
     case 'BOARD_PING':
       return (
         isValidLocationId(raw.locationId) &&
-        isValidInvestigatorId(raw.investigatorId) &&
+        (raw.investigatorId === undefined ||
+          raw.investigatorId === null ||
+          isValidInvestigatorId(raw.investigatorId)) &&
         typeof raw.senderName === 'string' &&
         typeof raw.timestampMs === 'number'
       );
