@@ -1,4 +1,4 @@
-import { Check, Copy, Dices, FileUp, History, LibraryBig, RotateCw, Shuffle, Users, Wifi, WifiOff } from 'lucide-react';
+import { Check, Copy, Dices, FileUp, History, LibraryBig, RotateCw, Shuffle, Undo2, Users, Wifi, WifiOff } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
 import { ElderCrestSvg, InvestigatorPawnSvg } from '../assets/svgArtwork';
 import { DIFFICULTIES, INVESTIGATOR_IDS, INVESTIGATORS } from '../engine/catalog';
@@ -89,12 +89,24 @@ function RoomPanel({ controller: c, onNotice }: { controller: GameControllerView
             <span className="mx-auto flex w-fit items-center gap-1.5 rounded-[2px] bg-[#1a1814] px-2 py-0.5 text-[13.5px] font-semibold" style={{ color: CONNECTION[status].ink }} role="status">{status === 'connected' ? <Wifi size={13} /> : <WifiOff size={13} />}{CONNECTION[status].label}</span>
             {inviteUrl && <button type="button" onClick={() => copy(inviteUrl)} className="flex h-8 w-full items-center justify-center gap-1.5 whitespace-nowrap rounded-[2px] border border-[#241b13]/60 bg-white/30 px-2 text-[13.500px] font-semibold hover:bg-white/70">{copied ? <Check size={14} /> : <Copy size={14} />}{copied ? 'Copied' : 'Copy Invite Link'}</button>}
           </div>
-        ) : <button type="button" onClick={() => c.hostOnlineRoom({ difficulty: c.lobby?.difficulty })} className="gilt-btn h-10 w-full font-display text-[15px] font-bold">Host a New Room</button>}
+        ) : <button type="button" onClick={() => c.hostOnlineRoom({ difficulty: c.lobby?.difficulty, allowUndo: c.allowUndo })} className="gilt-btn h-10 w-full font-display text-[15px] font-bold">Host a New Room</button>}
         <form className="mt-2.5 flex gap-1.5" onSubmit={(e) => { e.preventDefault(); join(); }}><input className="field num h-9 text-[14px] uppercase" placeholder="CASCO-4821" aria-label="Room code" aria-invalid={notice !== null} value={code} onChange={(e) => { setCode(e.target.value.toUpperCase()); setNotice(null); }} /><button type="submit" disabled={!code.trim()} className="brass-btn h-9 px-3 text-[14px] font-semibold disabled:opacity-60">Join</button></form>
         {(notice ?? (online ? errorMessage : null)) && <p role="alert" className="mt-1.5 text-[14px] font-medium leading-[17px] text-[#8d1f31]">{notice ?? errorMessage}</p>}
-        {online && <button type="button" onClick={() => c.hostOnlineRoom({ difficulty: c.lobby?.difficulty })} className="mt-1.5 text-[14px] font-semibold text-[#7a2c24] underline underline-offset-2">Open a new room instead</button>}
+        {online && <button type="button" onClick={() => c.hostOnlineRoom({ difficulty: c.lobby?.difficulty, allowUndo: c.allowUndo })} className="mt-1.5 text-[14px] font-semibold text-[#7a2c24] underline underline-offset-2">Open a new room instead</button>}
       </div>
     </div>
+  );
+}
+
+/** The host's call: take back an action until a die is rolled or a card is turned. Guests read the setting. */
+function SafeUndoSetting({ on, canEdit, onChange }: { on: boolean; canEdit: boolean; onChange: (on: boolean) => void }) {
+  if (!canEdit) return <div data-safe-undo={on} className="flex w-fit items-center gap-1.5 rounded-full px-3 py-1 text-[14px] font-semibold" style={on ? { background: '#1f5a47', color: '#dcffef' } : { background: '#3a3428', color: '#dcc899' }}><Undo2 size={14} />Safe Undo: {on ? 'On' : 'Off'} (set by host)</div>;
+  return (
+    <button type="button" role="switch" aria-checked={on} data-safe-undo={on} onClick={() => onChange(!on)} className="brass-btn flex w-full items-center gap-2.5 px-3 py-1.5 text-left">
+      <Undo2 size={17} className="flex-none text-[#f3dda0]" />
+      <span className="min-w-0 flex-1"><span className="block text-[15.5px] font-semibold leading-tight">Safe Undo</span><span className="block text-[13px] leading-tight opacity-80">before RNG / card reveals</span></span>
+      <span className="relative h-[20px] w-[38px] flex-none rounded-full transition-colors" style={{ background: on ? '#2c8c6e' : '#17130c', boxShadow: 'inset 0 0 0 1px #b89347' }}><span className="absolute top-[3px] h-[14px] w-[14px] rounded-full transition-[left]" style={{ left: on ? 21 : 3, background: 'radial-gradient(circle at 35% 30%,#fbeec5,#b8893a)' }} /></span>
+    </button>
   );
 }
 
@@ -157,8 +169,8 @@ export function RoomLobby({ controller: c, initialArchive = false }: { controlle
   const chooseMode = (next: LobbyMode) => {
     setNotice(null);
     setWantsOnline(next === 'online');
-    if (next === 'local') c.openLocalLobby({ difficulty, targetPlayerCount: count });
-    if (next === 'solo') c.openSoloLobby({ difficulty, targetPlayerCount: count });
+    if (next === 'local') c.openLocalLobby({ difficulty, targetPlayerCount: count, allowUndo: c.allowUndo });
+    if (next === 'solo') c.openSoloLobby({ difficulty, targetPlayerCount: count, allowUndo: c.allowUndo });
   };
   const patchSeat = (index: number, patch: Partial<LocalSeatDraft>) => c.setLocalSeats(c.localSeats.map((s, i) => (i === index ? { ...s, ...patch } : patch.investigatorId && s.investigatorId === patch.investigatorId ? { ...s, investigatorId: null } : s)));
   const assign = (id: InvestigatorId) => {
@@ -219,6 +231,7 @@ export function RoomLobby({ controller: c, initialArchive = false }: { controlle
           <div><H>Difficulty{!isHost && <span className="ml-1.5 text-[13px] font-normal text-[#cdb98c]">set by the host</span>}</H>
             <div className="space-y-1.5" role="radiogroup" aria-label="Difficulty">{Object.values(DIFFICULTIES).map((d) => <button key={d.id} type="button" role="radio" aria-checked={difficulty === d.id} disabled={!isHost} onClick={() => c.updateLobbySettings({ difficulty: d.id })} className={`brass-btn block w-full px-3 py-1.5 text-left ${difficulty === d.id ? 'is-on' : ''}`}><span className="flex justify-between text-[15.500px] font-semibold leading-tight">{d.label}<span className="num text-[13px]">{d.totalClueCards} Clues</span></span><span className="mt-0.5 block text-[13px] leading-[15px] opacity-85">{d.description}</span></button>)}</div>
           </div>
+          <SafeUndoSetting on={c.allowUndo} canEdit={isHost} onChange={(allowUndo) => c.updateLobbySettings({ allowUndo })} />
         </section>
         <section className="grid min-h-0 grid-cols-4 grid-rows-2 gap-3" aria-label="Investigators">
           {INVESTIGATOR_IDS.map((id) => <InvestigatorCard key={id} id={id} claim={claimOf(id)} idleLabel={mode === 'online' ? (lobby && online ? 'Choose' : null) : `Give to Seat ${seatIndex + 1}`} onChoose={() => (mode === 'online' ? c.updateLocalPlayer({ selectedInvestigatorId: id }) : assign(id))} />)}

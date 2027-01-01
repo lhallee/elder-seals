@@ -1,23 +1,26 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { INVESTIGATORS, RELICS, TOWNS } from '../engine/catalog';
-import type { ActionCategory, GameAction, GameState, HandCard, InvestigatorId, InvestigatorState, LocationId, OldOneTrackSlot, RelicCard, ResolutionEvent, TownId } from '../engine/types';
+import { ShoggothTokenSvg } from '../assets/svgArtwork';
+import { INVESTIGATORS, LOCATIONS, RELICS, TOWNS } from '../engine/catalog';
+import type { ActionCategory, GameAction, GameState, HandCard, InvestigatorId, InvestigatorState, LocationId, OldOneTrackSlot, PlayerCount, RelicCard, ResolutionEvent, TownId } from '../engine/types';
 import { getPendingPromptOwner } from '../net';
 import type { GameControllerViewModel } from '../state/useGameController';
 import { ActionDock, type PhaseCommand } from './ActionDock';
 import { RecoverClueModal, SealModal, ShareModal } from './ActionModals';
 import { ArchiveModal } from './ArchiveModal';
 import { BoardMap, type BoardPawn, type BoardSpotlight } from './BoardMap';
+import { DeckLedgerModal, type LedgerTab } from './DeckLedgerModal';
 import { EndGameModal } from './EndGameModal';
-import { ChronicleDrawer, EventTheater, THEATER_HEIGHT } from './EventTheater';
+import { CHRONICLE_WIDTH, ChronicleDrawer } from './EventTheater';
+import { GameStageBar, type StageGuard } from './GameStageBar';
 import { InvestigatorSheet, PartyRosterRail } from './InvestigatorSheet';
-import { PROMPT_BANNER_HEIGHT, PROMPT_TITLE, PendingPromptModal, isBannerPrompt } from './PendingPromptModal';
+import { PROMPT_TITLE, PendingPromptModal, isBannerPrompt } from './PendingPromptModal';
 import { RelicModal } from './RelicModal';
-import { RulesModal } from './RulesModal';
+import { RulesModal, type RuleTab } from './RulesModal';
 import { CONNECTION, ErrorToast, HostLostRibbon, MovedRoomRibbon, SessionMenu, hostIsLost } from './SessionMenu';
-import { SummoningDiscardModal } from './SummoningDiscardModal';
 import { TargetingTray } from './TargetingTray';
 import { TeamInventoryModal } from './TeamInventoryModal';
 import { TopAltarBar } from './TopAltarBar';
+import { dreadOutlook, entryRisk, folioDrawCount, readSummoningLedger, threatLens, type SummoningLedger } from './tacticalCues';
 import { useGithubSubmit } from './telemetryUi';
 import { FREE_HOP, actionForClick, actionsOf, nextLooseMoves, targetingView, type Targeting } from './targeting';
 
@@ -29,7 +32,7 @@ type OpenModal =
 export interface LiveTabletopProps {
   readonly controller: GameControllerViewModel;
   readonly initialRules?: boolean;
-  readonly initialDiscard?: boolean;
+  readonly initialLedger?: LedgerTab | null;
   readonly initialArchive?: boolean;
   readonly initialInventory?: boolean;
   readonly pinnedTooltip?: ActionCategory | null;
@@ -46,7 +49,27 @@ function campaignStats(history: readonly ResolutionEvent[], track: readonly OldO
   };
 }
 
-export function LiveTabletop({ controller: c, initialRules = false, initialDiscard = false, initialArchive = false, initialInventory = false, pinnedTooltip = null }: LiveTabletopProps) {
+const TITLE = 'Elder Seals — The Four Thresholds of Maine';
+
+/** What the stage says while an action waits for its target. */
+const AIM: Readonly<Record<Targeting['kind'], readonly [string, string]>> = {
+  walk: ['Walk', 'Click any highlighted location (Esc cancels)'],
+  bus: ['Take Bus', 'Choose a Clue and click any highlighted destination (Esc cancels)'],
+  gate: ['Traverse Gate', 'Follow a ley line to another open Gate (Esc cancels)'],
+  shift: ['Turn the Lantern', 'Click what to drive, then where it goes (Esc cancels)'],
+  loose: ['Loose the Lantern', 'Move up to 2 Cultists 1 step each (Esc cancels)'],
+  key: [RELICS.silver_harbor_key.name, 'Click any highlighted location (Esc cancels)'],
+};
+
+const typing = (target: EventTarget | null) => target instanceof HTMLElement && (target.isContentEditable || target.closest('input, textarea, select') !== null);
+
+/** Where an action would set its investigator down, if it moves one at all. */
+function landing(action: GameAction): LocationId | null {
+  if (action.type === 'walk' || action.type === 'take_bus' || action.type === 'correspondent_bus_hop' || action.type === 'use_gate') return action.to;
+  return action.type === 'play_relic' && action.payload.relicId === 'silver_harbor_key' ? action.payload.to : null;
+}
+
+export function LiveTabletop({ controller: c, initialRules = false, initialLedger = null, initialArchive = false, initialInventory = false, pinnedTooltip = null }: LiveTabletopProps) {
   const state = c.liveState!;
   const board = c.displaySnapshot!;
   const { playback, activeEvent } = c;
@@ -57,22 +80,26 @@ export function LiveTabletop({ controller: c, initialRules = false, initialDisca
   const [hoverTown, setHoverTown] = useState<TownId | null>(null);
   const [focus, setFocus] = useState<LocationId | null>(null);
   const [chronicle, setChronicle] = useState(false);
-  const [rules, setRules] = useState(initialRules);
-  const [discard, setDiscard] = useState(initialDiscard);
+  const [rules, setRules] = useState<RuleTab | null>(initialRules ? 'Turn Flow' : null);
+  const [ledgerTab, setLedgerTab] = useState<LedgerTab | null>(initialLedger);
   const [session, setSession] = useState(false);
   const [archive, setArchive] = useState(initialArchive);
   const github = useGithubSubmit(c.telemetry);
   const [peeking, setPeeking] = useState(false);
   const [reviewing, setReviewing] = useState(false);
+  const [guard, setGuard] = useState<StageGuard | null>(null);
+  const [lensPinned, setLensPinned] = useState(false);
+  const [altHeld, setAltHeld] = useState(false);
+  const [undoNudged, setUndoNudged] = useState(false);
 
   // Any accepted action retires whatever was being aimed or chosen against the old board.
-  useEffect(() => { setMode(null); setModal(null); setPeeking(false); }, [state]);
+  useEffect(() => { setMode(null); setModal(null); setPeeking(false); setGuard(null); }, [state]);
 
   const locked = playback.inputsLocked;
   const legal = useMemo(() => (c.canActNow ? c.legalActions : []), [c.canActNow, c.legalActions]);
   const prompt = locked ? undefined : state.pendingPromptQueue[0];
   const over = state.outcome.status !== 'ongoing';
-  const act = (action: GameAction) => { setMode(null); setModal(null); void c.dispatchAction(action); };
+  const act = (action: GameAction) => { setMode(null); setModal(null); setGuard(null); void c.dispatchAction(action); };
 
   // While events play, the table still belongs to whoever began the turn on screen.
   const turnEvent = activeEvent && [...playback.eventHistory].reverse().find((e) => e.kind === 'turn_started' && e.seq <= activeEvent.seq);
@@ -110,7 +137,21 @@ export function LiveTabletop({ controller: c, initialRules = false, initialDisca
   else if (runStart.current === null) runStart.current = activeEvent.seq;
   const beat = activeEvent ? playback.eventHistory.filter((e) => e.seq >= runStart.current!).length : 0;
 
+  const immune = state.activeRelicEffects.strongboxImmunity !== null;
+  /** Dispatches at once, unless the move would stake an investigator's last Sanity on a die. Then it asks first. */
+  const propose = (action: GameAction) => {
+    const to = landing(action);
+    const mover = action.type === 'play_relic' ? investigators.find((i) => i.id === action.actorId)! : active;
+    if (to === null || to === mover.locationId || entryRisk(to, board.locations, mover, immune) !== 'insanity') { act(action); return; }
+    setModal(null);
+    setGuard({
+      art: <ShoggothTokenSvg size={72} />, title: '1 Sanity left — entering a Shoggoth forces a Sanity roll.', text: `A bad roll at ${LOCATIONS[to].name} drives ${mover.displayName} Insane, and a roll cannot be undone.`,
+      confirmLabel: 'Proceed Anyway', cancelLabel: 'Cancel', onConfirm: () => act(action),
+    });
+  };
+
   const clickLocation = (id: LocationId) => {
+    setGuard(null);
     if (tie) {
       const answer = actionsOf(legal, 'resolve_shoggoth_tie_break').find((a) => a.chosenNextLocation === id);
       if (answer) { act(answer); return; }
@@ -124,7 +165,7 @@ export function LiveTabletop({ controller: c, initialRules = false, initialDisca
       }
     }
     const action = prompt ? null : actionForClick(mode, legal, id);
-    if (action) act(action);
+    if (action) propose(action);
     else if (mode === null) setFocus((f) => (f === id ? null : id));
   };
 
@@ -135,6 +176,7 @@ export function LiveTabletop({ controller: c, initialRules = false, initialDisca
   };
   const selectAction = (category: ActionCategory) => {
     const direct = legal.find((l) => l.category === category)?.action;
+    setGuard(null);
     switch (category) {
       case 'walk': setMode((m) => (m?.kind === 'walk' ? null : { kind: 'walk' })); return;
       case 'take_bus': if (mode?.kind === 'bus') setMode(null); else armBus(); return;
@@ -146,6 +188,15 @@ export function LiveTabletop({ controller: c, initialRules = false, initialDisca
         else if (direct?.type === 'correspondent_insane_recover_clue') setModal({ kind: 'recover' });
         else if (nextLooseMoves(state, []).length > 0) setMode({ kind: 'loose', moves: [], from: null });
         else setMode({ kind: 'shift', what: actionsOf(legal, 'esotericist_move_cultist').length ? 'cultist' : 'shoggoth', from: null });
+        return;
+      case 'end_actions':
+        if (!direct) return;
+        if (board.actionsRemaining === 0) { act(direct); return; }
+        setMode(null);
+        setGuard({
+          art: <span className="num text-[44px] font-semibold text-[#ffe08a]">{board.actionsRemaining}</span>, title: `You still have ${board.actionsRemaining} action${board.actionsRemaining === 1 ? '' : 's'} left`, text: 'Ending now gives them up and moves on to drawing cards.',
+          confirmLabel: 'End Actions', cancelLabel: 'Keep Acting', onConfirm: () => act(direct),
+        });
         return;
       default: if (direct) act(direct);
     }
@@ -162,26 +213,86 @@ export function LiveTabletop({ controller: c, initialRules = false, initialDisca
   const banner = prompt !== undefined && isBannerPrompt(prompt, c.isMyTurn);
   const epilogue = over && !playback.isPlayingSequence && !reviewing;
   // Anything that already covers the table keeps All Hands closed, and closes it on arrival.
-  const covered = modal !== null || rules || discard || session || archive || epilogue || (prompt !== undefined && !over && !banner && !peeking);
+  const covered = modal !== null || rules !== null || ledgerTab !== null || session || archive || epilogue || (prompt !== undefined && !over && !banner && !peeking);
   useEffect(() => { if (covered) setInventory(null); }, [covered]);
   useEffect(() => {
     if (covered) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key.toUpperCase() !== 'I' || e.repeat || e.ctrlKey || e.metaKey || e.altKey || (e.target instanceof HTMLElement && (e.target.isContentEditable || e.target.closest('input, textarea, select')))) return;
-      setInventory((open) => (open ? null : { focusId: null }));
+      if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || typing(e.target)) return;
+      if (e.key.toUpperCase() === 'I') setInventory((open) => (open ? null : { focusId: null }));
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [covered]);
 
+  // Escape backs out one step at a time: first the question on the stage, then the aim beneath it.
   useEffect(() => {
-    if (!mode || inventory) return;
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setMode(null); };
+    if ((!mode && !guard) || inventory || covered) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') { if (guard) setGuard(null); else setMode(null); } };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [mode, inventory]);
+  }, [mode, guard, inventory, covered]);
+
+  // Table shortcuts. Every open window silences them.
+  const quiet = covered || inventory !== null;
+  const undo = () => { if (c.canUndo) { setMode(null); setGuard(null); void c.undoLastAction(); } else setUndoNudged(true); };
+  const keys = useRef({ undo, togglePaused: playback.togglePaused, playing: false });
+  const tabbing = useRef(false);
+  keys.current = { undo, togglePaused: playback.togglePaused, playing: activeEvent !== null };
+  useEffect(() => {
+    if (quiet) { setAltHeld(false); return; }
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Tab') tabbing.current = true;
+      if (typing(e.target)) return;
+      // Held Alt must not hand focus to the browser's own menu.
+      if (e.key === 'Alt') { e.preventDefault(); setAltHeld(true); return; }
+      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'z') { e.preventDefault(); if (!e.repeat) keys.current.undo(); return; }
+      if (e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
+      if (e.key === '?') setRules('Hotkeys');
+      else if (e.key.toUpperCase() === 'V') setLensPinned((on) => !on);
+      else if (e.key === ' ' && keys.current.playing) {
+        // A control reached with Tab keeps its own Space. One merely left focused by a click gives it up.
+        if (tabbing.current && e.target !== document.body) return;
+        e.preventDefault();
+        e.stopPropagation();
+        keys.current.togglePaused();
+      }
+    };
+    const onUp = (e: KeyboardEvent) => { if (e.key === 'Alt') { e.preventDefault(); setAltHeld(false); } };
+    const drop = () => setAltHeld(false);
+    const onPointer = () => { tabbing.current = false; };
+    window.addEventListener('pointerdown', onPointer, true);
+    window.addEventListener('keydown', onKey, true);
+    window.addEventListener('keyup', onUp);
+    window.addEventListener('blur', drop);
+    return () => { window.removeEventListener('pointerdown', onPointer, true); window.removeEventListener('keydown', onKey, true); window.removeEventListener('keyup', onUp); window.removeEventListener('blur', drop); };
+  }, [quiet]);
+  useEffect(() => {
+    if (!undoNudged) return;
+    const timer = setTimeout(() => setUndoNudged(false), 1800);
+    return () => clearTimeout(timer);
+  }, [undoNudged]);
+
+  // A background tab calls its player back.
+  const call = !online || over || !c.isMyTurn ? null : state.pendingPromptQueue.length > 0 ? 'Choice Needed' : 'Your Turn';
+  useEffect(() => { document.title = call ? `[${call}] Elder Seals` : TITLE; }, [call]);
+  useEffect(() => () => { document.title = TITLE; }, []);
+
+  // Deck facts wait for the events to finish, so no count gives away a card still to be shown.
+  const settled = useRef(state);
+  if (!locked) settled.current = state;
+  const decks = settled.current;
+  const replayed = useMemo(() => readSummoningLedger(playback.eventHistory, locked ? null : state.summoningDiscard), [playback.eventHistory, locked, state.summoningDiscard]);
+  const settledLedger = useRef<SummoningLedger>(replayed);
+  if (!locked) settledLedger.current = replayed;
+  const ledger = replayed.traced ? replayed : settledLedger.current;
+  const folioAt = useMemo(() => folioDrawCount(playback.eventHistory), [playback.eventHistory]);
+  const dread = dreadOutlook({ difficulty: state.difficulty, playerCount: state.investigators.length as PlayerCount, deckCount: decks.playerDeck.length, drawn: decks.removedDreadRisingCount, folioAt });
+  const lensOn = lensPinned || altHeld;
+  const lens = useMemo(() => (lensOn ? threatLens(ledger, board.locations, board.gates) : null), [lensOn, ledger, board.locations, board.gates]);
 
   const advance = legal.find((l) => l.action.type === 'advance_draw' || l.action.type === 'advance_summon');
+  const toggleChronicle = () => { if (chronicle) { playback.clearFocus(); setFocus(null); } setChronicle(!chronicle); };
   const phaseCommand: PhaseCommand | null = advance ? {
     label: advance.action.type === 'advance_draw' ? 'Draw 2 Player Cards' : state.activeRelicEffects.skipNextSummoningStep ? `Skip the Summoning (${RELICS.granite_fetish.name})` : `Reveal Summoning Cards (Rate ${board.summoningRate})`,
     note: playable.size > 0 ? 'A glowing Relic may still be played first.' : advance.summary,
@@ -190,20 +301,29 @@ export function LiveTabletop({ controller: c, initialRules = false, initialDisca
   // Players who kept the default name are told apart by their role.
   const callName = (inv: InvestigatorState) => (investigators.some((i) => i.id !== inv.id && i.displayName === inv.displayName) ? `the ${INVESTIGATORS[inv.id].name}` : inv.displayName);
   const ownerName = callName(acting);
-  const waiting = over || locked ? null
+  const waiting = locked ? 'Playing events — Pause, Step Next, or Skip All above' : over ? null
     : prompt ? (c.isMyTurn ? (isBannerPrompt(prompt, true) ? 'The table waits on the choice above' : PROMPT_TITLE[prompt.kind]) : `Waiting for ${ownerName} to resolve...`)
       : c.isMyTurn ? null : `Waiting for ${callName(active)} to act`;
 
-  const stage = activeEvent ? THEATER_HEIGHT : banner && !over ? PROMPT_BANNER_HEIGHT : 0;
+  // First names read best on the stage, as long as they still tell two people apart.
+  const given = (inv: InvestigatorState) => inv.displayName.replace(/^Dr\.?\s+/, '').split(' ')[0]!;
+  const name = investigators.some((i) => i.id !== acting.id && given(i) === given(acting)) ? callName(acting) : given(acting);
+  const left = board.actionsRemaining;
+  const [heading, hint]: readonly [string, string] = over ? ['The expedition is over', reviewing ? 'Look back through the Chronicle, then return to the epilogue.' : 'Its story is set down in the Chronicle.']
+    : prompt ? (c.isMyTurn ? [PROMPT_TITLE[prompt.kind], `${name} must choose before play goes on.`] : [`Waiting for ${name} to choose`, 'Study the board, or right-click a location to ping it.'])
+      : !c.isMyTurn ? [`Waiting for ${name} to act`, 'Study the board, or right-click a location to ping it.']
+        : mode ? AIM[mode.kind]
+          : advance ? (advance.action.type === 'advance_draw' ? [`${name} draws 2 cards`, 'Draw when the party is ready.'] : ['The Summoning', 'Reveal the cards when the party is ready.'])
+            : [`${name}’s Turn (${left} action${left === 1 ? '' : 's'})`, left === 0 ? 'No actions left. End Actions to draw cards.' : view.reachable.length > 0 ? 'Click a lit neighbor to Walk, or pick an action below' : 'Pick an action below'];
   const relicCard = modal?.kind === 'relic' ? state.investigators.find((i) => i.id === modal.actorId)?.hand.find((x): x is RelicCard => x.uid === modal.uid && x.kind === 'relic') : undefined;
-  const modalProps = { state, legal, onAct: act, onClose: () => setModal(null) };
+  const modalProps = { state, legal, onAct: propose, onClose: () => setModal(null) };
   const roleRules = INVESTIGATORS[active.id][active.isInsane ? 'insane' : 'sane'];
-  const tray = mode && mode.kind !== 'walk' ? <TargetingTray mode={mode} view={view} state={state} legal={legal} hand={seated.hand} onMode={setMode} onLocation={clickLocation} onAct={act} /> : null;
+  const tray = mode && mode.kind !== 'walk' ? <TargetingTray mode={mode} view={view} state={state} legal={legal} hand={seated.hand} onMode={setMode} onLocation={clickLocation} onAct={propose} /> : null;
 
   const playAgain = () => {
     const seats = state.investigators.map((i) => ({ name: i.displayName, investigatorId: i.id }));
-    const setup = { difficulty: state.difficulty, targetPlayerCount: c.lobby?.targetPlayerCount };
-    if (c.mode === 'online_host') c.hostOnlineRoom({ difficulty: state.difficulty });
+    const setup = { difficulty: state.difficulty, targetPlayerCount: c.lobby?.targetPlayerCount, allowUndo: c.allowUndo };
+    if (c.mode === 'online_host') c.hostOnlineRoom({ difficulty: state.difficulty, allowUndo: c.allowUndo });
     else if (c.mode === 'local') { c.openLocalLobby(setup); c.setLocalSeats(seats); c.startGame(); }
     else c.startQuickSoloGame({ ...setup, seats });
   };
@@ -214,36 +334,45 @@ export function LiveTabletop({ controller: c, initialRules = false, initialDisca
         turnNumber={nextTurnQueued ? state.turnNumber - 1 : state.turnNumber} phase={board.turnPhase} sealedGates={Object.values(board.gates).filter((g) => g.sealed).length} oldOneTrack={track}
         cultistSupply={board.cultistSupply} shoggothSupply={board.shoggothSupply} azathothRemoved={state.azathothRemovedCultists}
         cultistsOnBoard={Object.values(board.locations).reduce((s, l) => s + l.cultists, 0)} shoggothsOnBoard={Object.values(board.locations).reduce((s, l) => s + l.shoggoths, 0)}
-        playerDeckCount={state.playerDeck.length} summoningDiscardCount={state.summoningDiscard.length}
+        playerDeckCount={decks.playerDeck.length} dread={dread} summoningDiscardCount={ledger.discard.length}
         roomLabel={c.roomStatus.roomCode ?? (c.mode === 'local' ? 'Pass-and-Play' : 'Solo')} roomInk={CONNECTION[c.roomStatus.status].ink} isSessionOpen={session} onToggleSession={() => setSession((v) => !v)}
-        isMuted={c.sound.muted} isChronicleOpen={chronicle} onToggleMute={c.sound.toggleMute} onToggleChronicle={() => setChronicle((v) => !v)}
-        onOpenSummoningDiscard={() => setDiscard(true)} onOpenRules={() => setRules(true)}
+        isMuted={c.sound.muted} isChronicleOpen={chronicle} onToggleMute={c.sound.toggleMute} onToggleChronicle={toggleChronicle}
+        onOpenSummoningDiscard={() => setLedgerTab('summoning')} onOpenPlayerDeck={() => setLedgerTab('player')} onOpenRules={() => setRules('Turn Flow')}
       />
       <div className="brass-rail z-30 flex-none" />
-      {hostIsLost(c) && <HostLostRibbon controller={c} />}
-      {c.pendingInviteRoomCode && !hostIsLost(c) && <MovedRoomRibbon roomCode={c.pendingInviteRoomCode} onFollow={() => c.joinOnlineRoom(c.pendingInviteRoomCode!)} />}
       <div className="flex min-h-0 flex-1">
-        <div className="vignette relative min-w-0 flex-1 overflow-hidden">
-          <div className="absolute inset-0 transition-[padding] duration-300" style={{ paddingTop: stage && stage - 2, paddingLeft: chronicle ? 336 : 0 }}>
+        {/* The stage here and the ledger below hold one height each in every phase, so the board between them never moves. */}
+        <div className="flex min-w-0 flex-1 flex-col">
+          <GameStageBar
+            theater={activeEvent && {
+              event: activeEvent, beat, total: beat + playback.queueLength, durationMs: playback.activeEventDurationMs!, speed: playback.speed, isPaused: playback.isPaused, onSpeedChange: playback.setSpeed,
+              onTogglePause: playback.togglePaused, onStepNext: playback.stepNext, onSkipRemaining: () => { playback.skipRemaining(); playback.setPaused(false); },
+            }}
+            guard={guard} onCancelGuard={() => setGuard(null)}
+            prompt={prompt && !over && banner && <PendingPromptModal state={state} prompt={prompt} legal={legal} isMine={c.isMyTurn} ownerName={ownerName} onAct={act} onPlayRelic={openRelic} onPeek={() => setPeeking(true)} />}
+            actorId={acting.id} actorInsane={acting.isInsane} heading={heading} hint={hint}
+            canUndo={c.canUndo} undoBlockedReason={c.undoBlockedReason} undoNudged={undoNudged} onUndo={undo}
+            lensOn={lensOn} onToggleLens={() => setLensPinned((on) => !on)} speed={playback.speed} onSpeedChange={playback.setSpeed} chronicleOpen={chronicle} onToggleChronicle={toggleChronicle}
+          />
+          <div className="vignette relative min-h-0 flex-1 overflow-hidden" data-board-slot>
             <BoardMap
               locations={board.locations} gates={board.gates} pawns={pawns} activeInvestigatorId={active.id}
               reachable={tie && c.isMyTurn ? tie.candidateNextLocations : inActions || mode ? view.reachable : []} travelMode={tie ? 'target' : view.travelMode} travelFrom={tie ? tie.shoggothFrom : view.travelFrom} travelVia={view.via}
               spotlight={spotlight} focusLocation={focus} onLocationClick={clickLocation}
+              traveller={active} immune={immune} lens={lens} pings={c.activePings} onPing={c.sendBoardPing} coveredLeft={chronicle ? CHRONICLE_WIDTH : 0}
             />
+            {/* Connection notices lie over the board's top edge. In the flow they would push it down. */}
+            {hostIsLost(c) ? <div className="absolute inset-x-0 top-0 z-40"><HostLostRibbon controller={c} /></div>
+              : c.pendingInviteRoomCode && <div className="absolute inset-x-0 top-0 z-40"><MovedRoomRibbon roomCode={c.pendingInviteRoomCode} onFollow={() => c.joinOnlineRoom(c.pendingInviteRoomCode!)} /></div>}
+            {chronicle && <ChronicleDrawer history={playback.eventHistory} focusedSeq={playback.focusedEventSeq} onFocusEvent={(seq) => playback.focusHistoryEvent(seq === playback.focusedEventSeq ? null : seq)} onFocusLocation={(seq, id) => { playback.focusHistoryEvent(seq); setFocus(id); }} onClose={toggleChronicle} />}
           </div>
-          <EventTheater
-            activeEvent={activeEvent} beat={beat} total={beat + playback.queueLength} speed={playback.speed} isPaused={playback.isPaused} onSpeedChange={playback.setSpeed} onTogglePause={playback.togglePaused}
-            onStepNext={playback.stepNext} onSkipRemaining={() => { playback.skipRemaining(); playback.setPaused(false); }} isChronicleOpen={chronicle} onToggleChronicle={() => setChronicle((v) => !v)}
-          />
-          {prompt && !over && banner && <PendingPromptModal state={state} prompt={prompt} legal={legal} isMine={c.isMyTurn} ownerName={ownerName} onAct={act} onPlayRelic={openRelic} onPeek={() => setPeeking(true)} />}
-          {chronicle && <ChronicleDrawer history={playback.eventHistory} focusedSeq={playback.focusedEventSeq} onFocusEvent={(seq) => playback.focusHistoryEvent(seq === playback.focusedEventSeq ? null : seq)} onFocusLocation={(seq, id) => { playback.focusHistoryEvent(seq); setFocus(id); }} onClose={() => { setChronicle(false); playback.clearFocus(); setFocus(null); }} top={stage} />}
         </div>
         <PartyRosterRail table={table} activeId={active.id} actingId={acting.id} playableUids={playable} onRelicClick={openRelic} onOpenInventory={(focusId) => setInventory({ focusId })} onHoverTown={setHoverTown} />
       </div>
       <div className="brass-rail z-30 flex-none" />
       <InvestigatorSheet
-        investigator={seated} actionsRemaining={seated.id === active.id ? board.actionsRemaining : 0} selectedCardUids={[]} playableUids={playable} compact={activeEvent !== null} onCardClick={clickCard} tray={tray}
-        dock={<ActionDock legalActions={legal} blockedReasons={c.blockedReasons} activeMode={mode && { walk: 'walk', bus: 'take_bus', gate: 'use_gate', shift: 'role_ability', loose: 'role_ability', key: 'play_relic' }[mode.kind] as ActionCategory | null} onSelectMode={selectAction} roleAbilityLabel={active.id === 'esotericist' ? (active.isInsane ? 'Loose the Lantern' : 'Turn the Lantern') : active.id === 'correspondent' && active.isInsane ? 'Reclaim a Clue' : undefined} roleNote={roleRules.summary} phaseCommand={phaseCommand} waiting={waiting} onReopenPrompt={peeking ? () => setPeeking(false) : undefined} suspended={modal !== null || rules || discard || session || archive || inventory !== null} pinnedTooltipCategory={pinnedTooltip} />}
+        investigator={seated} actionsRemaining={seated.id === active.id ? board.actionsRemaining : 0} selectedCardUids={[]} playableUids={playable} onCardClick={clickCard} tray={tray}
+        dock={<ActionDock legalActions={legal} blockedReasons={c.blockedReasons} activeMode={mode && { walk: 'walk', bus: 'take_bus', gate: 'use_gate', shift: 'role_ability', loose: 'role_ability', key: 'play_relic' }[mode.kind] as ActionCategory | null} onSelectMode={selectAction} roleAbilityLabel={active.id === 'esotericist' ? (active.isInsane ? 'Loose the Lantern' : 'Turn the Lantern') : active.id === 'correspondent' && active.isInsane ? 'Reclaim a Clue' : undefined} roleNote={roleRules.summary} phaseCommand={phaseCommand} waiting={waiting} onReopenPrompt={peeking ? () => setPeeking(false) : undefined} suspended={quiet} pinnedTooltipCategory={pinnedTooltip} />}
       />
 
       {prompt && !over && !banner && !peeking && <PendingPromptModal state={state} prompt={prompt} legal={legal} isMine={c.isMyTurn} ownerName={ownerName} onAct={act} onPlayRelic={openRelic} onPeek={() => setPeeking(true)} />}
@@ -251,10 +380,10 @@ export function LiveTabletop({ controller: c, initialRules = false, initialDisca
       {modal?.kind === 'share' && <ShareModal {...modalProps} focusId={modal.mateId} />}
       {modal?.kind === 'seal' && <SealModal {...modalProps} />}
       {modal?.kind === 'recover' && <RecoverClueModal {...modalProps} />}
-      {modal?.kind === 'relic' && relicCard && <RelicModal key={relicCard.uid} state={state} legal={legal} actorId={modal.actorId} card={relicCard} initialTo={modal.to} onPickOnMap={() => { setMode({ kind: 'key', actorId: modal.actorId, uid: modal.uid }); setModal(null); setPeeking(true); }} onPlay={act} onClose={() => setModal(null)} />}
+      {modal?.kind === 'relic' && relicCard && <RelicModal key={relicCard.uid} state={state} legal={legal} actorId={modal.actorId} card={relicCard} initialTo={modal.to} onPickOnMap={() => { setMode({ kind: 'key', actorId: modal.actorId, uid: modal.uid }); setModal(null); setPeeking(true); }} onPlay={propose} onClose={() => setModal(null)} />}
       {session && <SessionMenu controller={c} onOpenArchive={() => { setSession(false); setArchive(true); }} onClose={() => setSession(false)} />}
-      {discard && <SummoningDiscardModal discard={state.summoningDiscard} deckCount={state.summoningDeck.length} onClose={() => setDiscard(false)} />}
-      {rules && <RulesModal onClose={() => setRules(false)} />}
+      {ledgerTab && <DeckLedgerModal tab={ledgerTab} onTab={setLedgerTab} ledger={ledger} rate={board.summoningRate} table={decks} dread={dread} onClose={() => setLedgerTab(null)} />}
+      {rules && <RulesModal initialTab={rules} onClose={() => setRules(null)} />}
       {state.outcome.status !== 'ongoing' && epilogue && (
         <EndGameModal
           outcome={state.outcome} gates={state.gates} tally={campaignStats(playback.eventHistory, state.oldOneTrack)} telemetry={c.telemetry} github={github} onOpenArchive={() => setArchive(true)}

@@ -20,11 +20,11 @@ const VIEW_FIXTURE: Readonly<Partial<Record<View, FixtureId>>> = {
 function LiveGame() {
   const c = useGameController();
   const { wardUnlocked, mode, lobby, pendingInviteRoomCode, openSoloLobby } = c;
-  // Leaving a table reopens the lobby with the party size and difficulty it was played at.
+  // Leaving a table reopens the lobby with the party size, difficulty and undo setting it was played at.
   const lastTable = useRef(lobby);
   useEffect(() => { if (lobby) lastTable.current = lobby; }, [lobby]);
   useEffect(() => {
-    if (wardUnlocked && mode === null && !pendingInviteRoomCode) openSoloLobby({ targetPlayerCount: lastTable.current?.targetPlayerCount, difficulty: lastTable.current?.difficulty });
+    if (wardUnlocked && mode === null && !pendingInviteRoomCode) openSoloLobby({ targetPlayerCount: lastTable.current?.targetPlayerCount, difficulty: lastTable.current?.difficulty, allowUndo: lastTable.current?.allowUndo });
   }, [wardUnlocked, mode, pendingInviteRoomCode, openSoloLobby]);
 
   if (!wardUnlocked) return <WardGate onSubmit={c.unlockWard} inviteRoomCode={pendingInviteRoomCode} />;
@@ -36,6 +36,7 @@ function InspectedGame({ view, fixture, params }: { view: View; fixture: Fixture
   const step = Number(params.get('step') ?? 0);
   const archive = params.get('archive') === '1';
   const inventory = params.get('inventory') === '1';
+  const ledger = params.get('ledger') === 'player' ? 'player' : params.get('discard') === '1' || params.get('ledger') === 'summoning' ? 'summoning' : null;
   const plays = view === 'theater' || params.get('play') === '1';
   const options = useMemo<UseGameControllerOptions>(() => ({
     storage: memoryStorage(), autoJoinInvite: false, initialInviteSearch: view === 'ward' ? window.location.search : '',
@@ -54,7 +55,7 @@ function InspectedGame({ view, fixture, params }: { view: View; fixture: Fixture
 
   if (view === 'ward') return <WardGate onSubmit={c.unlockWard} inviteRoomCode={c.pendingInviteRoomCode} />;
   if (!fixture) return c.liveState ? <LiveTabletop controller={c} /> : <RoomLobby controller={c} initialArchive={archive} />;
-  return c.liveState && <LiveTabletop controller={c} initialRules={view === 'rules'} initialDiscard={params.get('discard') === '1'} initialArchive={archive} initialInventory={inventory} pinnedTooltip={params.get('pin') as ActionCategory | null} />;
+  return c.liveState && <LiveTabletop controller={c} initialRules={view === 'rules'} initialLedger={ledger} initialArchive={archive} initialInventory={inventory} pinnedTooltip={params.get('pin') as ActionCategory | null} />;
 }
 
 export function App() {

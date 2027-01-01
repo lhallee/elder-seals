@@ -73,7 +73,7 @@ export function ActionDock({ legalActions, blockedReasons, activeMode, onSelectM
     );
   }
   return (
-    <div className="flex w-full gap-1.5 narrow:gap-1" role="toolbar" aria-label="Actions">
+    <div className="flex h-[42px] w-full flex-none items-center gap-1.5 narrow:gap-1" role="toolbar" aria-label="Actions">
       {BUTTONS.map(({ category, covers, label, hotkey, Icon }, i) => {
         const legal = legalActions.filter((a) => covers.includes(a.category));
         const blocked = legal.length ? undefined : blockedReasons.find((b) => covers.includes(b.category));

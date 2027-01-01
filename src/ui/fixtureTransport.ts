@@ -5,7 +5,7 @@
 import { validateAction } from '../engine/actions';
 import { FIXTURE_TRACES, GAME_FIXTURES, type FixtureId } from '../engine/fixtures';
 import { applyAction } from '../engine/resolver';
-import type { GameAction, GameState, ResolutionEvent } from '../engine/types';
+import type { GameAction, GameState, InvestigatorId, LocationId, ResolutionEvent } from '../engine/types';
 import { TypedTransportEmitter, type GameTransport, type LobbyState, type RoomConnectionInfo, type SendActionResult, type TransportEventMap } from '../net';
 import type { StoragePair } from '../auth/wardGate';
 
@@ -72,6 +72,11 @@ export class FixtureTransport implements GameTransport {
     this.seq += 1;
     this.emitter.emit('stateUpdated', { stateSeq: this.seq, state: step.state, events: step.events, isInitialSync: false });
     return { ok: true, requestId };
+  }
+
+  sendBoardPing(locationId: LocationId, investigatorId: InvestigatorId, senderName: string) {
+    const timestampMs = Date.now();
+    this.emitter.emit('boardPing', { id: `fixture-ping-${timestampMs}`, locationId, investigatorId, senderName, timestampMs });
   }
 
   updateLocalPlayer() { /* A fixture has no lobby to edit. */ }

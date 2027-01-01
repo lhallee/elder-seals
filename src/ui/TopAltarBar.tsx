@@ -4,6 +4,7 @@ import { CultistTokenSvg, ElderCrestSvg, ShoggothTokenSvg } from '../assets/svgA
 import { SUMMONING_RATE_TRACK, TOTAL_CULTIST_SUPPLY, TOTAL_SHOGGOTH_SUPPLY } from '../engine/catalog';
 import type { OldOneTrackSlot, TurnPhase } from '../engine/types';
 import { OldOneTileView } from './Cards';
+import { dreadForecast, type DreadOutlook } from './tacticalCues';
 
 export const PHASE_LABEL: Readonly<Record<TurnPhase, string>> = { actions: 'Actions', draw: 'Draw Cards', summon: 'Summoning', game_over: 'Game Over' };
 
@@ -18,6 +19,8 @@ export interface TopAltarBarProps {
   readonly shoggothsOnBoard: number;
   readonly azathothRemoved: number;
   readonly playerDeckCount: number;
+  /** Where the next Dread Rising card can be, from public counts alone. */
+  readonly dread: DreadOutlook;
   readonly summoningDiscardCount: number;
   readonly roomLabel: string;
   readonly roomInk: string;
@@ -26,6 +29,7 @@ export interface TopAltarBarProps {
   readonly isMuted: boolean;
   readonly isChronicleOpen: boolean;
   readonly onOpenSummoningDiscard: () => void;
+  readonly onOpenPlayerDeck: () => void;
   readonly onToggleMute: () => void;
   readonly onToggleChronicle: () => void;
   readonly onOpenRules: () => void;
@@ -49,6 +53,49 @@ function TipCard({ heading, lines }: { heading: string; lines: readonly string[]
     <div className="popover parchment left-1/2 top-[52px] w-[250px] -translate-x-1/2 rounded-[3px] p-3 text-left" style={{ border: '2px solid #8d6d30', boxShadow: '0 10px 28px rgb(0 0 0 / .7)' }}>
       <div className="font-display text-[14.5px] font-bold leading-tight">{heading}</div><div className="rule-ink my-1.5" />
       {lines.map((l) => <div key={l} className="text-[14px] leading-[18px]">{l}</div>)}
+    </div>
+  );
+}
+
+/** The 4 stacked piles of the Player deck, left to right from the top, with the cards already drawn shaded out. */
+export function DreadPiles({ dread, height = 15 }: { dread: DreadOutlook; height?: number }) {
+  return (
+    <div className="flex gap-[3px]" role="img" aria-label={`${dread.drawn} of 4 Dread Rising cards drawn`}>
+      {dread.piles.map(({ size, taken }, i) => {
+        const shown = i < dread.drawn;
+        return (
+          <div key={i} className="relative flex-1 overflow-hidden rounded-[2px]" style={{ height, flexGrow: size, background: shown ? '#4f7d5f' : '#9c2a3d', boxShadow: 'inset 0 0 0 1px #241b13' }}>
+            <span className="absolute inset-y-0 left-0" style={{ width: `${(100 * taken) / size}%`, background: 'repeating-linear-gradient(135deg,#cbb890 0 3px,#b39f76 3px 6px)', borderRight: taken > 0 && taken < size ? '2px solid #241b13' : undefined }} />
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function DeckGauge({ count, dread, onOpen }: { count: number; dread: DreadOutlook; onOpen: () => void }) {
+  const low = count <= 8;
+  const [first, ...rest] = dreadForecast(dread);
+  const turns = `~${dread.turnsLeft} turn${dread.turnsLeft === 1 ? '' : 's'} left in deck`;
+  return (
+    <div className="has-pop relative">
+      <button type="button" data-deck-gauge onClick={(e) => { e.currentTarget.blur(); onOpen(); }} aria-label={`Player deck, ${count} cards. ${turns}. Open the Player Discard.`} className="flex items-center gap-1.5 rounded-[3px] text-left outline-offset-4 transition-[filter] hover:brightness-125">
+        <svg viewBox="0 0 22 28" width="21" height="27" aria-hidden><path d="M5 1H21V23H5z" fill="#785c26" stroke="#120c04" /><path d="M1 5H17V27H1z" fill="url(#es-parch)" stroke="#241b13" strokeWidth="1.300" /><path d="M9 10L13 16 9 22 5 16z" fill="none" stroke="#7a2c24" strokeWidth="1.500" /></svg>
+        <span className="leading-none">
+          <span className="num block whitespace-nowrap text-[15px] font-semibold" style={{ color: low ? '#ff8d92' : '#f3e6c6' }}>{count}</span>
+          <span className="mt-[3px] block whitespace-nowrap text-[12px]" style={{ color: low ? '#ff9ba3' : '#cdb98c' }}>Deck</span>
+        </span>
+      </button>
+      <div role="tooltip" data-deck-tip className="popover parchment left-1/2 top-[52px] w-[268px] -translate-x-1/2 rounded-[3px] p-3 text-left" style={{ border: '2px solid #8d6d30', boxShadow: '0 10px 28px rgb(0 0 0 / .7)' }}>
+        <div className="font-display text-[15px] font-bold leading-tight">{turns}</div>
+        <div className="text-[13.5px] italic leading-[17px] text-[#55432f]">If 2 cards cannot be drawn, the expedition is lost.</div>
+        <div className="rule-ink my-1.5" />
+        <div className="mb-1.5 text-[14.5px] font-semibold">Dread Rising: <span className="num">{dread.drawn} / 4</span> drawn</div>
+        <DreadPiles dread={dread} />
+        <div className="mt-1.5 text-[14.5px] font-semibold leading-[18px]" style={{ color: dread.safe > 0 || dread.count === 0 ? '#1f5a47' : '#8d1f31' }}>{first}</div>
+        {rest.map((line) => <div key={line} className="text-[14px] leading-[18px]">{line}</div>)}
+        {dread.count > 0 && <div className="text-[14px] leading-[18px]"><span className="num text-[13px]">{Math.round(100 * dread.nextDraw)}%</span> chance this coming draw</div>}
+      </div>
     </div>
   );
 }
@@ -94,13 +141,13 @@ export function TopAltarBar(p: TopAltarBarProps) {
       <div className="flex flex-none items-center gap-2.5 narrow:gap-2">
         <Gauge icon={<CultistTokenSvg size={27} />} value={p.cultistSupply} max={TOTAL_CULTIST_SUPPLY} label={<>Cultists<span className="narrow:hidden"> left</span></>} low={p.cultistSupply <= 6} heading="Cultists in supply" detail={[`${p.cultistsOnBoard} on board · ${p.cultistSupply} left in supply`, ...(p.azathothRemoved > 0 ? [`${p.azathothRemoved} removed by Azathoth`] : []), 'If one must be placed and none remain, the expedition is lost.']} />
         <Gauge icon={<ShoggothTokenSvg size={29} />} value={p.shoggothSupply} max={TOTAL_SHOGGOTH_SUPPLY} label={<>Shoggoths<span className="narrow:hidden"> left</span></>} low={p.shoggothSupply <= 1} heading="Shoggoths in supply" detail={[`${p.shoggothsOnBoard} on board · ${p.shoggothSupply} left in supply`, 'If one must be placed and none remain, the expedition is lost.']} />
-        <Gauge icon={<svg viewBox="0 0 22 28" width="21" height="27" aria-hidden><path d="M5 1H21V23H5z" fill="#785c26" stroke="#120c04" /><path d="M1 5H17V27H1z" fill="url(#es-parch)" stroke="#241b13" strokeWidth="1.300" /><path d="M9 10L13 16 9 22 5 16z" fill="none" stroke="#7a2c24" strokeWidth="1.500" /></svg>} value={p.playerDeckCount} label="Deck" low={p.playerDeckCount <= 8} heading="Player deck" detail={[`${p.playerDeckCount} cards left, ${Math.floor(p.playerDeckCount / 2)} full draws.`, 'If 2 cards cannot be drawn, the expedition is lost.']} />
-        <button type="button" className="brass-btn h-9 flex-none whitespace-nowrap px-2 text-[13px]" onClick={p.onOpenSummoningDiscard} title="Inspect the Summoning discard pile">Discard <span className="num ml-0.5 text-[#ff9ba3]">{p.summoningDiscardCount}</span></button>
+        <DeckGauge count={p.playerDeckCount} dread={p.dread} onOpen={p.onOpenPlayerDeck} />
+        <button type="button" className="brass-btn h-9 flex-none whitespace-nowrap px-2 text-[13px]" onClick={p.onOpenSummoningDiscard} data-open-discard title="Summoning waves and discard">Discard <span className="num ml-0.5 text-[#ff9ba3]">{p.summoningDiscardCount}</span></button>
         <div>
         <div className="flex gap-1">
           <button type="button" className={icon} onClick={p.onToggleMute} aria-label={p.isMuted ? 'Unmute sound' : 'Mute sound'} title={p.isMuted ? 'Unmute' : 'Mute'}>{p.isMuted ? <VolumeX size={17} /> : <Volume2 size={17} />}</button>
           <button type="button" className={`${icon} ${p.isChronicleOpen ? 'is-on' : ''}`} onClick={p.onToggleChronicle} aria-label="Chronicle" title="Chronicle"><ScrollText size={17} /></button>
-          <button type="button" className={icon} onClick={p.onOpenRules} aria-label="Rules manual" title="Rules manual"><BookOpen size={17} /></button>
+          <button type="button" className={icon} onClick={p.onOpenRules} aria-label="Rules manual" title="Rules manual (? for hotkeys)"><BookOpen size={17} /></button>
         </div>
         <button type="button" data-session onClick={p.onToggleSession} aria-expanded={p.isSessionOpen} title="Session, saves, and recovery" className="num mt-1 flex h-[20px] w-full items-center justify-center gap-1 whitespace-nowrap rounded-[2px] px-1 text-[11.5px] leading-none hover:bg-white/10" style={{ color: p.roomInk, boxShadow: 'inset 0 0 0 1px rgb(184 147 71 / .55)' }}><Wifi size={12} />{p.roomLabel}<ChevronDown size={11} /></button>
         </div>

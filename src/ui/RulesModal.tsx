@@ -3,14 +3,35 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { InvestigatorPawnSvg, OldOneArtworkSvg, RelicArtworkSvg, SanityDieSvg, TownEmblemSvg } from '../assets/svgArtwork';
 import { DIFFICULTIES, INVESTIGATORS, LOCATIONS, OLD_ONES, RELICS, SANITY_DIE_DEFINITIONS, TOWNS } from '../engine/catalog';
 
-export const RULE_TABS = ['Turn Flow', 'Actions & Sanity', 'Dread Rising & Awakening', 'Investigators', 'Great Old Ones', 'Relics'] as const;
+export const RULE_TABS = ['Turn Flow', 'Actions & Sanity', 'Dread Rising & Awakening', 'Investigators', 'Great Old Ones', 'Relics', 'Hotkeys'] as const;
 export type RuleTab = (typeof RULE_TABS)[number];
 
-interface Entry { readonly tab: RuleTab; readonly title: string; readonly note?: string; readonly body: readonly string[]; readonly art?: ReactNode }
+interface Entry { readonly tab: RuleTab; readonly title: string; readonly note?: string; readonly body: readonly string[]; readonly art?: ReactNode; /** Alternatives, each a chord of keycaps. */ readonly keys?: readonly (readonly string[])[] }
 
 const e = (tab: RuleTab, title: string, body: readonly string[], note?: string, art?: ReactNode): Entry => ({ tab, title, body, note, art });
 
+const k = (title: string, keys: readonly (readonly string[])[], body: string): Entry => ({ tab: 'Hotkeys', title, keys, body: [body] });
+
+const HOTKEYS: readonly Entry[] = [
+  k('Walk', [['W']], 'Aim a Walk'), k('Take Bus', [['B']], 'Aim a ride'), k('Traverse Gate', [['G']], 'Aim a crossing'),
+  k('Defeat Cultist', [['C']], 'At your location'), k('Defeat Shoggoth', [['S']], 'At your location'), k('Share Card', [['T']], 'Trade a Clue or Relic'),
+  k('Seal Gate', [['L']], 'Spend matching Clues'), k('Role Ability', [['R']], 'Your role’s command'), k('End Actions', [['E']], 'Move on to drawing'),
+  k('All Hands', [['I']], 'Every hand, face up'), k('Threat Lens', [['V'], ['hold Alt']], 'Light every danger on the map'), k('Undo', [['Ctrl', 'Z']], 'Until a roll or card reveal'),
+  k('Map Ping', [['Right-click'], ['Shift', 'Click']], 'Point a teammate at a location'), k('Pause or Resume', [['Space']], 'While events play'), k('Hotkeys', [['?']], 'This page'), k('Cancel or Close', [['Esc']], 'Stop aiming, or close a window'),
+];
+
+function KeyCaps({ keys }: { keys: NonNullable<Entry['keys']> }) {
+  return (
+    <span className="flex items-center gap-1.5">
+      {keys.map((chord, i) => (
+        <span key={chord.join()} className="flex items-center gap-1">{i > 0 && <span className="text-[13px] italic">or</span>}{chord.map((cap, j) => <span key={cap} className="flex items-center gap-1">{j > 0 && <span className="text-[13px]">+</span>}<kbd className="num inline-flex h-[27px] min-w-[27px] items-center justify-center whitespace-nowrap rounded-[4px] px-1.5 text-[13px] font-semibold text-[#ffe9b8]" style={{ background: 'linear-gradient(180deg,#4a402c,#241e13)', boxShadow: 'inset 0 0 0 1px #b89347, 0 2px 0 #120d05' }}>{cap}</kbd></span>)}</span>
+      ))}
+    </span>
+  );
+}
+
 const ENTRIES: readonly Entry[] = [
+  ...HOTKEYS,
   e('Turn Flow', '1. Actions', ['Take up to 4 actions while Sane, or 3 while Insane. The Coastal Physician has 5 and 4. Repeat actions freely, or stop early.']),
   e('Turn Flow', '2. Draw Cards', ['Draw 2 cards together from the Player deck. If fewer than 2 remain, the expedition is lost.', 'Resolve any Dread Rising card completely, then discard or play Relics down to the hand limit of 7.']),
   e('Turn Flow', '3. Summoning', ['Reveal Summoning cards one at a time, equal to the Summoning rate locked at the start of this step.', 'Each places 1 Cultist on its location. If it carries the Shoggoth-move icon, every Shoggoth then moves 1 location toward the nearest open Gate.']),
@@ -64,8 +85,13 @@ export function RulesModal({ initialTab = 'Turn Flow', onClose }: RulesModalProp
         <div className="mt-5 flex gap-1 border-b-2 border-[#241b13]" role="tablist">
           {RULE_TABS.map((t) => <button key={t} type="button" role="tab" aria-selected={!q && t === tab} onClick={() => { setTab(t); setQuery(''); }} className="flex-1 whitespace-nowrap rounded-t-[3px] px-2 py-2 font-display text-[13.500px] font-bold" style={!q && t === tab ? { background: '#241b13', color: '#f3dda0' } : { background: 'rgb(90 62 28 / .16)' }}>{t}</button>)}
         </div>
-        <div className="scroll-brass mt-4 grid min-h-0 flex-1 auto-rows-min grid-cols-2 gap-x-10 gap-y-5 overflow-y-auto pr-3" role="tabpanel">
-          {shown.map((x) => (
+        <div className="scroll-brass mt-4 grid min-h-0 flex-1 auto-rows-min grid-cols-2 gap-x-10 gap-y-5 short:gap-y-3.5 overflow-y-auto pr-3" role="tabpanel">
+          {shown.map((x) => x.keys ? (
+            <section key={x.tab + x.title} data-hotkey className="flex items-center justify-between gap-4 border-b border-[#241b13]/25 pb-3 short:pb-1.5">
+              <div className="min-w-0"><h3 className="font-display text-[16px] font-bold leading-tight">{x.title}</h3><p className="text-[15px] leading-[18px]">{x.body[0]}</p></div>
+              <KeyCaps keys={x.keys} />
+            </section>
+          ) : (
             <section key={x.tab + x.title} className="flex gap-4 border-b border-[#241b13]/25 pb-4">
               {x.art && <div className="flex w-[66px] flex-none items-start justify-center pt-1">{x.art}</div>}
               <div><h3 className="font-display text-[17px] font-bold leading-tight">{x.title}</h3>{x.note && <div className="text-[14.500px] italic text-[#7a2c24]">{x.note}</div>}{x.body.map((b) => <p key={b} className="mt-1 text-[16px] leading-[20px]">{b}</p>)}</div>

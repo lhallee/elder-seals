@@ -1,11 +1,14 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   BusStopBadgeSvg, CultistTokenSvg, GateSigilSvg, InvestigatorPawnSvg, LOCATION_GLYPH, MaineNauticalBackdropSvg,
-  SanctuaryBadgeSvg, ShoggothTokenSvg, StartStationBadgeSvg, TOWN_SECONDARY, TownEmblemSvg, type GateSigilStatus,
+  SanctuaryBadgeSvg, ShoggothMoveIconSvg, ShoggothTokenSvg, StartStationBadgeSvg, TOWN_SECONDARY, TownEmblemSvg, type GateSigilStatus,
 } from '../assets/svgArtwork';
 import { BOARD_EDGES, BOARD_TOPOLOGY, INVESTIGATORS, LOCATION_IDS, LOCATIONS, TOWN_IDS, TOWNS } from '../engine/catalog';
-import type { BoardEdge, GateState, InvestigatorId, LocationId, LocationState, TownId } from '../engine/types';
-import { LABEL_HEIGHT, NODE_LAYOUT, TOWN_TITLE_OFFSET, edgePath, labelWidth, nodeRadius, routePath } from './boardLayout';
+import { computeShortestDistance } from '../engine/board';
+import type { BoardEdge, GateState, InvestigatorId, InvestigatorState, LocationId, LocationState, TownId } from '../engine/types';
+import type { BoardPing } from '../net';
+import { LABEL_HEIGHT, NODE_LAYOUT, TOWN_TITLE_OFFSET, edgePath, findEdge, labelWidth, nodeRadius, routePath } from './boardLayout';
+import { entryRisk, shoggothRoute, walkActions, type RouteStep, type ShoggothRoute, type ThreatLens } from './tacticalCues';
 
 export type TravelMode = 'walk' | 'bus' | 'gate' | 'target';
 
@@ -38,7 +41,20 @@ export interface BoardMapProps {
   readonly spotlight?: BoardSpotlight | null;
   readonly focusLocation?: LocationId | null;
   readonly onLocationClick?: (id: LocationId) => void;
+  /** Whose journey the hover card measures: the investigator now acting. */
+  readonly traveller?: InvestigatorState | null;
+  /** The Caulked Iron Strongbox is holding off every Sanity roll. */
+  readonly immune?: boolean;
+  /** Lit while the Threat Lens is raised. */
+  readonly lens?: ThreatLens | null;
+  readonly pings?: readonly BoardPing[];
+  readonly onPing?: (id: LocationId) => void;
+  /** Pixels at the left edge lying under the Chronicle, which the hover card stays clear of. */
+  readonly coveredLeft?: number;
 }
+
+/** The chart cropped to its content, so the board fills as much of its fixed slot as it can. */
+const VIEW = { y: 8, width: BOARD_TOPOLOGY.width, height: 662 } as const;
 
 const gateStatus = (gate: GateState): GateSigilStatus => (gate.warded ? 'warded' : gate.sealed ? 'sealed' : 'open');
 
@@ -138,11 +154,11 @@ function LabelPill({ id, hot }: { id: LocationId; hot: boolean }) {
   const [x, y] = [loc.coords.x + dx, loc.coords.y + dy];
   const h = LABEL_HEIGHT;
   return (
-    <g transform={`translate(${x} ${y})`} data-label={id}>
+    <g transform={`translate(${x} ${y})`} data-label={id}><g className="map-label">
       <path d={`M${-w / 2} ${-h / 2}H${w / 2}L${w / 2 - 4} 0 ${w / 2} ${h / 2}H${-w / 2}L${-w / 2 + 4} 0Z`} fill={hot ? '#fff3cf' : '#f1e6cb'} stroke="#241b13" strokeWidth="1.100" />
       <path d={`M${-w / 2 + 6} ${h / 2 - 2.200}H${w / 2 - 6}`} stroke={TOWNS[loc.town].accentHex} strokeWidth="1.700" />
       <text y="3.300" textAnchor="middle" fontSize="12.400" fontWeight="600" fill="#1c130b" fontFamily="var(--font-body)">{loc.name}</text>
-    </g>
+    </g></g>
   );
 }
 
@@ -159,17 +175,45 @@ function TownTitle({ id, warded }: { id: TownId; warded: boolean }) {
   );
 }
 
-function Inspector({ id, props }: { id: LocationId; props: BoardMapProps }) {
+const CRIMSON = '#9c1530';
+
+/** How far the acting investigator is, in roads and in the strides their role allows. */
+function journeyNote(id: LocationId, mover: InvestigatorState): string | null {
+  const roads = computeShortestDistance(mover.locationId, id);
+  if (roads === 0) return null;
+  const away = `${roads} road${roads === 1 ? '' : 's'} away`;
+  if (mover.id === 'chauffeur') {
+    const walks = walkActions(mover.locationId, id, mover);
+    const stride = mover.isInsane ? 'exactly 2 each' : '1 or 2 each';
+    return `${away}, ${walks === null ? 'out of reach on foot' : `${walks} Walk action${walks === 1 ? '' : 's'}`} (${stride})`;
+  }
+  if (mover.id === 'correspondent' && !mover.isInsane && LOCATIONS[id].isBusStop) return `${away}, or 1 action by free hop from ${LOCATIONS[mover.locationId].isBusStop ? 'this' : 'any'} Bus Stop`;
+  return away;
+}
+
+/** One card at one size on every screen. It sits over the chart rather than in it, so it never shrinks with it. */
+function Inspector({ id, props, route, box, brief }: { id: LocationId; props: BoardMapProps; route: ShoggothRoute | null; box: { readonly w: number; readonly h: number }; brief: boolean }) {
+  const card = useRef<HTMLDivElement>(null);
   const loc = LOCATIONS[id];
   const town = TOWNS[loc.town];
-  const state = props.locations[id];
+  const { cultists, shoggoths } = props.locations[id];
   const gate = loc.isGate ? props.gates[loc.town] : undefined;
+  const mover = props.traveller ?? null;
   const here = props.pawns.filter((p) => p.locationId === id);
-  const { x, y } = loc.coords;
-  const w = 226;
-  const h = 128;
-  const px = x > 500 ? x - w - 58 : x + 58;
-  const py = Math.max(6, Math.min(694 - h, y - h / 2));
+  const risk = mover && mover.locationId !== id ? entryRisk(id, props.locations, mover, props.immune ?? false) : 'none';
+  const scale = Math.min(box.w / VIEW.width, box.h / VIEW.height);
+  const x = (box.w - VIEW.width * scale) / 2 + loc.coords.x * scale;
+  const y = (box.h - VIEW.height * scale) / 2 + (loc.coords.y - VIEW.y) * scale;
+  const gap = 56 * scale + 6;
+  // Settled before paint: the card centres on its node, then slides clear of the board's edges.
+  useLayoutEffect(() => {
+    const el = card.current;
+    if (el) el.style.top = `${Math.max(6, Math.min(box.h - el.offsetHeight - 8, y - el.offsetHeight / 2))}px`;
+  });
+  // While aiming, only a place that calls for a roll has anything to add.
+  if (brief && (risk === 'none' || risk === 'immune')) return null;
+  const covered = props.coveredLeft ?? 0;
+  const side = x > (box.w + covered) / 2 ? { right: box.w - x + gap } : { left: Math.max(covered + 8, x + gap) };
   const facts = [
     gate && (gate.warded ? 'Gate sealed and warded: nothing new may appear in this town.' : gate.sealed ? 'Gate sealed.' : 'Open Gate. Shoggoths are drawn here.'),
     loc.isBusStop && 'Bus Stop.',
@@ -177,21 +221,105 @@ function Inspector({ id, props }: { id: LocationId; props: BoardMapProps }) {
     loc.isSanctuary && 'Sanctuary for a cured mind.',
     loc.hasShoggothMoveIcon && 'Its Summoning card moves Shoggoths.',
   ].filter(Boolean);
+  const exposed = route && !(props.immune ?? false) ? props.pawns.filter((p) => route.next.includes(p.locationId)) : [];
+  const journey = mover && journeyNote(id, mover);
+  const wave = props.lens?.hot.get(id);
+  const warning = risk === 'insanity' ? <div data-entry-risk={risk} className="font-bold" style={{ color: '#8a1060' }}>Sanity roll on entry. Insanity risk!</div>
+    : risk === 'roll' ? <div data-entry-risk={risk} className="font-semibold" style={{ color: '#5b2a8c' }}>Sanity roll on entry</div>
+      : risk === 'immune' ? <div data-entry-risk={risk}>No Sanity roll while the Strongbox holds</div> : null;
   return (
-    <foreignObject x={px} y={py} width={w} height={h + 40} style={{ pointerEvents: 'none', overflow: 'visible' }}>
-      <div className="parchment a-rise rounded-[3px] p-2.5" style={{ border: '2px solid #8d6d30', boxShadow: '0 8px 22px rgb(0 0 0 / .6)' }}>
-        <div className="flex items-center gap-2">
-          <TownEmblemSvg town={loc.town} size={30} />
-          <div><div className="font-display text-[14px] font-bold leading-tight">{loc.name}</div><div className="text-[12px] italic" style={{ color: TOWN_SECONDARY[loc.town] }}>{town.name}, {town.region}</div></div>
-        </div>
-        <div className="rule-ink my-1.5" />
-        <div className="text-[13px] font-medium leading-snug">
-          Cultists {state.cultists} of 3{state.cultists === 3 ? '. The next one awakens an Old One.' : ''}{state.shoggoths > 0 ? `, Shoggoths ${state.shoggoths}` : ''}
-          {here.length > 0 && <div>{here.map((p) => INVESTIGATORS[p.id].name).join(', ')}</div>}
-          <div className="text-[12.5px] italic opacity-80">{facts.join(' ')}</div>
-        </div>
-      </div>
-    </foreignObject>
+    <div ref={card} data-inspector={id} className="parchment a-stage pointer-events-none absolute z-20 rounded-[3px] text-[14px] font-medium leading-[17px]" style={{ ...side, width: brief ? undefined : 246, padding: brief ? '5px 10px' : 10, border: '2px solid #8d6d30', boxShadow: '0 8px 22px rgb(0 0 0 / .6)' }}>
+      {brief ? warning : (
+        <>
+          <div className="flex items-center gap-2">
+            <TownEmblemSvg town={loc.town} size={30} className="flex-none" />
+            <div className="min-w-0"><div className="font-display text-[15px] font-bold leading-tight">{loc.name}</div><div className="text-[13px] italic leading-tight" style={{ color: TOWN_SECONDARY[loc.town] }}>{town.name}, {town.region}</div></div>
+          </div>
+          <div className="rule-ink my-1.5" />
+          <div className="space-y-[3px]">
+            <div style={cultists === 3 ? { color: CRIMSON, fontWeight: 600 } : undefined}>Cultists {cultists} of 3{cultists === 3 ? '. The next one awakens an Old One.' : ''}{shoggoths > 1 ? `. Shoggoths ${shoggoths}` : ''}</div>
+            {route && (
+              <div data-shoggoth-route={route.onGate ? 0 : route.distance} style={{ color: route.onGate || route.distance === 1 ? CRIMSON : '#5b2a8c', fontWeight: 600 }}>
+                {route.onGate ? 'On open Gate — awakens on next move!' : !Number.isFinite(route.distance) ? 'Shoggoth: no open Gate to seek' : `Shoggoth: ${route.distance} step${route.distance === 1 ? '' : 's'} to ${route.gates.map((g) => LOCATIONS[g].name).join(' or ')}${route.distance === 1 ? '. The move after that is an Awakening!' : ''}`}
+              </div>
+            )}
+            {exposed.length > 0 && <div style={{ color: '#5b2a8c' }}>{exposed.map((p) => INVESTIGATORS[p.id].name).join(', ')} {exposed.length > 1 ? 'stand' : 'stands'} in its path and would roll Sanity</div>}
+            {warning}
+            {journey && <div data-journey>{journey}</div>}
+            {wave !== undefined && <div style={{ color: '#9a3412', fontWeight: 600 }}>Hot Top-Deck{props.lens!.waves > 1 ? `, wave ${wave}` : ''}</div>}
+            {here.length > 0 && <div>{here.map((p) => INVESTIGATORS[p.id].name).join(', ')}</div>}
+            {facts.length > 0 && <div className="text-[13px] italic leading-[16px] opacity-80">{facts.join(' ')}</div>}
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+/** A point two thirds along a road, with its heading, where an arrowhead clears both medallions. */
+function roadArrow({ from, to }: RouteStep): { readonly x: number; readonly y: number; readonly angle: number } {
+  const edge = findEdge(from, to);
+  const bends = [...(edge?.waypoints ?? [])];
+  if (edge && edge.from !== from) bends.reverse();
+  const points = [LOCATIONS[from].coords, ...bends, LOCATIONS[to].coords];
+  const i = Math.floor((points.length - 1) * 0.62);
+  const k = (points.length - 1) * 0.62 - i;
+  const [a, b] = [points[i]!, points[i + 1]!];
+  return { x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k, angle: (Math.atan2(b.y - a.y, b.x - a.x) * 180) / Math.PI };
+}
+
+/** Roads a Shoggoth may take, the next move in crimson and the rest in violet. */
+function ShoggothPaths({ steps }: { steps: readonly RouteStep[] }) {
+  return (
+    <g fill="none" pointerEvents="none" strokeLinecap="round" data-shoggoth-path>
+      {[...steps].sort((a, b) => b.depth - a.depth).map((s) => {
+        const d = routePath([s.from, s.to]);
+        const now = s.depth === 0;
+        const ink = now ? '#ff4f7d' : '#c79bff';
+        const arrow = roadArrow(s);
+        return (
+          <g key={`${s.from}-${s.to}`} data-step={`${s.from}|${s.to}`}>
+            <path d={d} stroke={now ? '#a3123f' : '#4b1f86'} strokeWidth={now ? 15 : 11} opacity=".5" className="a-glow" /><path d={d} stroke="#1d0716" strokeWidth={now ? 8 : 6.5} opacity=".8" />
+            <path d={d} stroke={ink} strokeWidth={now ? 4.4 : 3.2} strokeDasharray="10 6" className="a-dash" />
+            <path d="M-8-8L9 0-8 8-4 0Z" fill={ink} stroke="#1d0716" strokeWidth="1.6" transform={`translate(${arrow.x} ${arrow.y}) rotate(${arrow.angle})`} />
+          </g>
+        );
+      })}
+    </g>
+  );
+}
+
+/** Three brass and investigator-coloured rings spreading from a place a teammate is pointing at. */
+function PingRipple({ ping }: { ping: BoardPing }) {
+  const { x, y } = LOCATIONS[ping.locationId].coords;
+  const ink = INVESTIGATORS[ping.investigatorId].accentHex;
+  const r = nodeRadius(ping.locationId);
+  const w = ping.senderName.length * 7.6 + 22;
+  return (
+    <g transform={`translate(${x} ${y})`} pointerEvents="none" data-ping={ping.locationId}>
+      {[0, 0.28, 0.56].map((delay, i) => (
+        <g key={delay} className="a-ping" style={{ animationDelay: `${delay}s` }}>
+          <circle r={r + 6} fill="none" stroke="#1d1206" strokeWidth="8.5" opacity=".75" /><circle r={r + 6} fill="none" stroke={i === 1 ? '#ffe3a0' : ink} strokeWidth={i === 1 ? 3 : 5} />
+          {i === 1 && [0, 90, 180, 270].map((turn) => <path key={turn} d={`M0 ${-r - 15}L4 ${-r - 6} 0 ${-r - 3}-4 ${-r - 6}Z`} fill="#ffe3a0" stroke="#3b2807" strokeWidth=".8" transform={`rotate(${turn})`} />)}
+        </g>
+      ))}
+      <g className="a-ping-name"><g transform={`translate(0 ${-r - 27})`}><g className="map-label">
+        <rect x={-w / 2} y="-11" width={w} height="22" rx="11" fill="#1a1510" stroke={ink} strokeWidth="2" /><text y="4.600" textAnchor="middle" fontSize="14" fontWeight="700" fill="#ffe9b8" fontFamily="var(--font-body)">{ping.senderName}</text>
+      </g></g></g>
+    </g>
+  );
+}
+
+const LEGEND: readonly { readonly ink: string; readonly label: string; readonly dashed?: boolean }[] = [
+  { ink: '#ffb02e', label: 'Hot Top-Deck' }, { ink: '#ff5a5f', label: '3 Cultists' }, { ink: '#7fe0a8', label: 'Moves Shoggoths' }, { ink: '#ff4f7d', label: 'Shoggoth’s next step', dashed: true },
+];
+
+/** Kept to the open margin west of the chart, clear of every name on it. */
+function LensLegend({ left }: { left: number }) {
+  return (
+    <ul className="a-stage pointer-events-none absolute bottom-2 z-10 space-y-1 whitespace-nowrap rounded-[3px] px-3 py-2 text-[13.5px] leading-[17px] font-semibold text-[#f3e6c6]" style={{ left, background: 'rgb(18 14 9 / .88)', boxShadow: 'inset 0 0 0 1px #8d6d30' }} aria-label="Threat Lens key" data-lens-legend>
+      {LEGEND.map((l) => <li key={l.label} className="flex items-center gap-2"><span className="flex w-[20px] justify-center"><span className={l.dashed ? 'w-full border-t-[3px] border-dashed' : 'h-[13px] w-[13px] rounded-full border-[3px]'} style={{ borderColor: l.ink }} /></span>{l.label}</li>)}
+    </ul>
   );
 }
 
@@ -236,86 +364,119 @@ function TravelLines({ from, to, mode, via, hovered }: { from: LocationId; to: r
 const MODE_INK: Readonly<Record<TravelMode, string>> = { walk: '#ffe08a', bus: '#ffcf62', gate: '#d98bff', target: '#7fffd0' };
 
 export function BoardMap(props: BoardMapProps) {
-  const { locations, gates, pawns, activeInvestigatorId, reachable = [], travelMode = null, travelFrom = null, travelVia = {}, spotlight = null, focusLocation = null, onLocationClick } = props;
+  const { locations, gates, pawns, activeInvestigatorId, reachable = [], travelMode = null, travelFrom = null, travelVia = {}, spotlight = null, focusLocation = null, onLocationClick, lens = null, pings = [], onPing } = props;
   const [hovered, setHovered] = useState<LocationId | null>(null);
+  const frame = useRef<HTMLDivElement>(null);
+  const [box, setBox] = useState<{ readonly w: number; readonly h: number } | null>(null);
+  useEffect(() => {
+    const el = frame.current!;
+    const watch = new ResizeObserver(() => setBox({ w: el.clientWidth, h: el.clientHeight }));
+    watch.observe(el);
+    return () => watch.disconnect();
+  }, []);
   const hot = useMemo(() => new Set(reachable), [reachable]);
   const lit = new Set(spotlight?.locations ?? []);
   const planning = spotlight?.tone === 'plan';
   const ink = MODE_INK[travelMode ?? 'walk'];
   const route = spotlight?.route && spotlight.route.length > 1 ? routePath(spotlight.route) : '';
-  // While aiming, a lit destination shows its own arc instead of a card that would cover the others.
-  const inspected = hovered !== null && travelMode !== null && hot.has(hovered) ? null : hovered ?? focusLocation;
+  const inspected = hovered ?? focusLocation;
+  // While aiming, a lit destination shows its own arc, and its card shrinks to the one line that matters.
+  const brief = hovered !== null && travelMode !== null && hot.has(hovered);
+  const hunting = useMemo(() => (inspected !== null && !brief && locations[inspected].shoggoths > 0 ? shoggothRoute(inspected, gates) : null), [inspected, brief, locations, gates]);
+  const paths = useMemo(() => {
+    const own = hunting?.steps ?? [];
+    const drawn = new Set(own.map((s) => `${s.from}|${s.to}`));
+    return [...own, ...(lens?.routes.flatMap((r) => r.steps.filter((s) => s.depth === 0 && !drawn.has(`${s.from}|${s.to}`))) ?? [])];
+  }, [hunting, lens]);
+  const stalked = new Set([...(hunting?.next ?? []), ...(lens?.routes.flatMap((r) => r.next) ?? [])]);
 
   return (
-    <svg viewBox={`0 0 ${BOARD_TOPOLOGY.width} ${BOARD_TOPOLOGY.height}`} preserveAspectRatio="xMidYMid meet" className="block h-full w-full" style={{ overflow: 'visible' }} role="group" aria-label="Chart of the Maine coast with 24 locations">
-      <defs><radialGradient id="es-halo-plan"><stop offset="0" stopColor="#ffe9a8" stopOpacity=".85" /><stop offset=".55" stopColor="#f0b84a" stopOpacity=".38" /><stop offset="1" stopColor="#f0b84a" stopOpacity="0" /></radialGradient><marker id="es-arrow" viewBox="0 0 12 12" refX="7" refY="6" markerWidth="4.200" markerHeight="4.200" orient="auto-start-reverse"><path d="M0 0L12 6 0 12 3 6Z" fill="#ffd6e6" stroke="#5a0f3a" strokeWidth=".8" /></marker></defs>
-      <MaineNauticalBackdropSvg />
-
-      {TOWN_IDS.filter((t) => gates[t].warded).map((t) => {
-        const own = LOCATION_IDS.filter((id) => LOCATIONS[id].town === t).map((id) => LOCATIONS[id].coords);
-        const cx = own.reduce((s, p) => s + p.x, 0) / own.length;
-        const cy = own.reduce((s, p) => s + p.y, 0) / own.length;
-        return <ellipse key={t} cx={cx} cy={cy + 6} rx="205" ry="138" fill="rgb(84 200 160 / .1)" stroke="#dffff2" strokeWidth="1.800" strokeDasharray="2 7" className="a-glow" pointerEvents="none" />;
-      })}
-      {(spotlight?.towns ?? []).map((t) => <ellipse key={t} cx={LOCATIONS[TOWNS[t].gateLocationId].coords.x} cy={LOCATIONS[TOWNS[t].gateLocationId].coords.y} rx="150" ry="110" {...(planning ? { fill: 'url(#es-halo-plan)' } : { fill: 'url(#es-halo-red)', opacity: 0.5 })} className="a-glow" pointerEvents="none" />)}
-
-      <g pointerEvents="none">{BOARD_EDGES.map((edge, i) => <EdgeInk key={`${edge.from}-${edge.to}`} edge={edge} index={i} />)}</g>
-      {travelFrom && travelMode && <TravelLines from={travelFrom} to={reachable} mode={travelMode} via={travelVia} hovered={hovered} />}
-      <g pointerEvents="none">{TOWN_IDS.map((id) => <TownTitle key={id} id={id} warded={gates[id].warded} />)}</g>
-
-      {route && (
-        <g fill="none" pointerEvents="none">
-          <path d={route} stroke="#4b1f86" strokeWidth="15" opacity=".5" className="a-glow" /><path d={route} stroke="#ff4f7d" strokeWidth="7" />
-          <path d={route} stroke="#ffe0ec" strokeWidth="2.800" strokeDasharray="10 6" className="a-dash" markerEnd="url(#es-arrow)" />
-        </g>
-      )}
-
-      {LOCATION_IDS.map((id) => {
-        const loc = LOCATIONS[id];
-        const { x, y } = loc.coords;
-        const r = nodeRadius(id);
-        const gate = loc.isGate ? gates[loc.town] : undefined;
-        return (
-          <g
-            key={id}
-            data-node={id}
-            tabIndex={0}
-            role="button"
-            aria-label={`${loc.name}, ${TOWNS[loc.town].name}. ${locations[id].cultists} Cultists, ${locations[id].shoggoths} Shoggoths.`}
-            style={{ cursor: 'pointer', outline: 'none' }}
-            onMouseEnter={() => setHovered(id)}
-            onMouseLeave={() => setHovered(null)}
-            onFocus={() => setHovered(id)}
-            onBlur={() => setHovered(null)}
-            onClick={() => onLocationClick?.(id)}
-            onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onLocationClick?.(id); } }}
-          >
-            {hot.has(id) && <g transform={`translate(${x} ${y})`} data-hot={id}><circle r={r + 8} fill={ink} opacity={travelMode ? 0.34 : 0.2} /><circle r={r + 5} fill="none" stroke="#241204" strokeWidth="5" opacity=".55" /><circle r={r + 5} fill="none" stroke={ink} strokeWidth={travelMode || hovered === id ? 3.4 : 2.2} className="a-pulse" /></g>}
-            {lit.has(id) && <g transform={`translate(${x} ${y})`} data-lit={id}><circle r={r + 26} fill={planning ? 'url(#es-halo-plan)' : 'url(#es-halo-red)'} className="a-glow" /><circle r={r + 9} fill="none" stroke={planning ? '#ffe08a' : '#ff5f8d'} strokeWidth="4" className="a-pulse" /><circle r={r + 14} fill="none" stroke={planning ? '#8d6d30' : '#c79bff'} strokeWidth="2" strokeDasharray="12 7" className="a-spin-fast" /></g>}
-            {inspected === id && <circle cx={x} cy={y} r={r + 4} fill="none" stroke="#fff3c9" strokeWidth="2.400" />}
-            <Medallion id={id} gate={gate} />
-            <LabelPill id={id} hot={hot.has(id) || inspected === id || hovered === id} />
+    <div ref={frame} className="relative h-full w-full">
+      <svg data-board viewBox={`0 ${VIEW.y} ${VIEW.width} ${VIEW.height}`} preserveAspectRatio="xMidYMid meet" className="block h-full w-full" style={{ overflow: 'visible' }} role="group" aria-label="Chart of the Maine coast with 24 locations">
+        <defs><radialGradient id="es-halo-plan"><stop offset="0" stopColor="#ffe9a8" stopOpacity=".85" /><stop offset=".55" stopColor="#f0b84a" stopOpacity=".38" /><stop offset="1" stopColor="#f0b84a" stopOpacity="0" /></radialGradient><marker id="es-arrow" viewBox="0 0 12 12" refX="7" refY="6" markerWidth="4.200" markerHeight="4.200" orient="auto-start-reverse"><path d="M0 0L12 6 0 12 3 6Z" fill="#ffd6e6" stroke="#5a0f3a" strokeWidth=".8" /></marker></defs>
+        <MaineNauticalBackdropSvg />
+  
+        {TOWN_IDS.filter((t) => gates[t].warded).map((t) => {
+          const own = LOCATION_IDS.filter((id) => LOCATIONS[id].town === t).map((id) => LOCATIONS[id].coords);
+          const cx = own.reduce((s, p) => s + p.x, 0) / own.length;
+          const cy = own.reduce((s, p) => s + p.y, 0) / own.length;
+          return <ellipse key={t} cx={cx} cy={cy + 6} rx="205" ry="138" fill="rgb(84 200 160 / .1)" stroke="#dffff2" strokeWidth="1.800" strokeDasharray="2 7" className="a-glow" pointerEvents="none" />;
+        })}
+        {(spotlight?.towns ?? []).map((t) => <ellipse key={t} cx={LOCATIONS[TOWNS[t].gateLocationId].coords.x} cy={LOCATIONS[TOWNS[t].gateLocationId].coords.y} rx="150" ry="110" {...(planning ? { fill: 'url(#es-halo-plan)' } : { fill: 'url(#es-halo-red)', opacity: 0.5 })} className="a-glow" pointerEvents="none" />)}
+  
+        <g pointerEvents="none">{BOARD_EDGES.map((edge, i) => <EdgeInk key={`${edge.from}-${edge.to}`} edge={edge} index={i} />)}</g>
+        <rect x="-420" y="-80" width="1840" height="860" fill="#0a0610" pointerEvents="none" style={{ opacity: lens ? 0.42 : 0, transition: 'opacity .25s' }} />
+        {travelFrom && travelMode && <TravelLines from={travelFrom} to={reachable} mode={travelMode} via={travelVia} hovered={hovered} />}
+        {paths.length > 0 && <ShoggothPaths steps={paths} />}
+        <g pointerEvents="none">{TOWN_IDS.map((id) => <TownTitle key={id} id={id} warded={gates[id].warded} />)}</g>
+  
+        {route && (
+          <g fill="none" pointerEvents="none">
+            <path d={route} stroke="#4b1f86" strokeWidth="15" opacity=".5" className="a-glow" /><path d={route} stroke="#ff4f7d" strokeWidth="7" />
+            <path d={route} stroke="#ffe0ec" strokeWidth="2.800" strokeDasharray="10 6" className="a-dash" markerEnd="url(#es-arrow)" />
           </g>
-        );
-      })}
-
-      <g pointerEvents="none">
+        )}
+  
         {LOCATION_IDS.map((id) => {
-          const { cultists, shoggoths } = locations[id];
-          const { x, y } = LOCATIONS[id].coords;
-          const slot = NODE_LAYOUT[id];
-          const here = pawns.filter((p) => p.locationId === id);
-          const step = here.length > 2 ? 15 : 21;
+          const loc = LOCATIONS[id];
+          const { x, y } = loc.coords;
+          const r = nodeRadius(id);
+          const gate = loc.isGate ? gates[loc.town] : undefined;
+          const wave = lens?.hot.get(id);
           return (
-            <g key={id}>
-              {cultists > 0 && <g data-token={`${id}:cultist`}><CultistTokenSvg count={cultists} cx={x + slot.cultists[0]} cy={y + slot.cultists[1]} size={cultists === 1 ? 33 : 38} /></g>}
-              {shoggoths > 0 && <g data-token={`${id}:shoggoth`}><ShoggothTokenSvg count={shoggoths} cx={x + slot.shoggoth[0]} cy={y + slot.shoggoth[1]} size={43} /></g>}
-              {here.map((p, i) => <g key={p.id} data-token={`${id}:${p.id}`}><InvestigatorPawnSvg id={p.id} isInsane={p.isInsane} isActive={p.id === activeInvestigatorId} cx={x + slot.pawns[0] + i * step * slot.pawnDir} cy={y + slot.pawns[1]} size={31} /></g>)}
+            <g
+              key={id}
+              data-node={id}
+              tabIndex={0}
+              role="button"
+              aria-label={`${loc.name}, ${TOWNS[loc.town].name}. ${locations[id].cultists} Cultists, ${locations[id].shoggoths} Shoggoths.`}
+              style={{ cursor: 'pointer', outline: 'none', opacity: lens && !lens.marked.has(id) ? 0.4 : 1, transition: 'opacity .25s' }}
+              onMouseEnter={() => setHovered(id)}
+              onMouseLeave={() => setHovered(null)}
+              onFocus={() => setHovered(id)}
+              onBlur={() => setHovered(null)}
+              onMouseDown={(e) => { if (e.shiftKey) e.preventDefault(); }}
+              onClick={(e) => { if (e.shiftKey && onPing) onPing(id); else onLocationClick?.(id); }}
+              onContextMenu={(e) => { if (onPing) { e.preventDefault(); onPing(id); } }}
+              onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onLocationClick?.(id); } }}
+            >
+              {hot.has(id) && <g transform={`translate(${x} ${y})`} data-hot={id}><circle r={r + 8} fill={ink} opacity={travelMode ? 0.34 : 0.2} /><circle r={r + 5} fill="none" stroke="#241204" strokeWidth="5" opacity=".55" /><circle r={r + 5} fill="none" stroke={ink} strokeWidth={travelMode || hovered === id ? 3.4 : 2.2} className="a-pulse" /></g>}
+              {lit.has(id) && <g transform={`translate(${x} ${y})`} data-lit={id}><circle r={r + 26} fill={planning ? 'url(#es-halo-plan)' : 'url(#es-halo-red)'} className="a-glow" /><circle r={r + 9} fill="none" stroke={planning ? '#ffe08a' : '#ff5f8d'} strokeWidth="4" className="a-pulse" /><circle r={r + 14} fill="none" stroke={planning ? '#8d6d30' : '#c79bff'} strokeWidth="2" strokeDasharray="12 7" className="a-spin-fast" /></g>}
+              {wave !== undefined && <g transform={`translate(${x} ${y})`} data-lens-hot={wave}><circle r={r + 12} fill="#ffb02e" opacity=".26" /><circle r={r + 9} fill="none" stroke="#2a1603" strokeWidth="6" opacity=".7" /><circle r={r + 9} fill="none" stroke="#ffb02e" strokeWidth="3.4" opacity={wave === 1 ? 1 : 0.6} /></g>}
+              {locations[id].cultists === 3 && <g transform={`translate(${x} ${y})`} data-flashpoint={id}><circle r={r + 4.5} fill="none" stroke="#ff5a5f" strokeWidth={lens ? 5 : 3} className="a-flash" /></g>}
+              {hunting?.onGate && inspected === id && <circle r={r + 12} cx={x} cy={y} fill="none" stroke="#ff4f7d" strokeWidth="4" strokeDasharray="10 6" className="a-dash" />}
+              {inspected === id && <circle cx={x} cy={y} r={r + 4} fill="none" stroke="#fff3c9" strokeWidth="2.400" />}
+              <Medallion id={id} gate={gate} />
+              {lens?.movers.has(id) && <g data-lens-mover={id}><circle cx={x - r * 0.78} cy={y - r * 0.78} r="12" fill="#0b1f19" stroke="#7fe0a8" strokeWidth="2" /><ShoggothMoveIconSvg cx={x - r * 0.78} cy={y - r * 0.78} size={19} /></g>}
+              {wave !== undefined && lens!.waves > 1 && <g transform={`translate(${x + r * 0.82} ${y - r * 0.82})`}><circle r="9.5" fill="#3a1d02" stroke="#ffb02e" strokeWidth="2" /><text y="4.400" textAnchor="middle" fontSize="12.500" fontWeight="700" fill="#ffe3a0" fontFamily="var(--font-mono)">{wave}</text></g>}
+              <LabelPill id={id} hot={hot.has(id) || inspected === id || hovered === id} />
             </g>
           );
         })}
-      </g>
-      {inspected && <Inspector id={inspected} props={props} />}
-    </svg>
+  
+        <g pointerEvents="none">
+          {LOCATION_IDS.map((id) => {
+            const { cultists, shoggoths } = locations[id];
+            const { x, y } = LOCATIONS[id].coords;
+            const slot = NODE_LAYOUT[id];
+            const here = pawns.filter((p) => p.locationId === id);
+            const step = here.length > 2 ? 15 : 21;
+            return (
+              <g key={id}>
+                {cultists > 0 && <g data-token={`${id}:cultist`} style={{ opacity: lens && !lens.marked.has(id) ? 0.45 : 1, transition: 'opacity .25s' }}><CultistTokenSvg count={cultists} cx={x + slot.cultists[0]} cy={y + slot.cultists[1]} size={cultists === 1 ? 33 : 38} /></g>}
+                {shoggoths > 0 && <g data-token={`${id}:shoggoth`}><ShoggothTokenSvg count={shoggoths} cx={x + slot.shoggoth[0]} cy={y + slot.shoggoth[1]} size={43} /></g>}
+                {here.map((p, i) => {
+                  const [cx, cy] = [x + slot.pawns[0] + i * step * slot.pawnDir, y + slot.pawns[1]];
+                  return <g key={p.id} data-token={`${id}:${p.id}`}>{stalked.has(id) && <g transform={`translate(${cx} ${cy})`} data-stalked={p.id}><circle r="20" fill="#ff4f7d" opacity=".3" /><circle r="20" fill="none" stroke="#ff4f7d" strokeWidth="3" className="a-pulse" /></g>}<InvestigatorPawnSvg id={p.id} isInsane={p.isInsane} isActive={p.id === activeInvestigatorId} cx={cx} cy={cy} size={31} /></g>;
+                })}
+              </g>
+            );
+          })}
+        </g>
+        {pings.map((p) => <PingRipple key={p.id} ping={p} />)}
+      </svg>
+      {lens && <LensLegend left={(props.coveredLeft ?? 0) + 8} />}
+      {inspected && box && <Inspector key={`${inspected}-${brief}`} id={inspected} props={props} route={hunting} box={box} brief={brief} />}
+    </div>
   );
 }

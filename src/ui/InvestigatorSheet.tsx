@@ -284,11 +284,9 @@ export interface InvestigatorSheetProps {
   readonly tray?: ReactNode;
   /** Slot for the ActionDock command bar. */
   readonly dock: ReactNode;
-  /** Shortened while the Event Theater holds the stage. */
-  readonly compact?: boolean;
 }
 
-export function InvestigatorSheet({ investigator: inv, actionsRemaining, selectedCardUids, playableUids, onCardClick, dock, tray, compact }: InvestigatorSheetProps) {
+export function InvestigatorSheet({ investigator: inv, actionsRemaining, selectedCardUids, playableUids, onCardClick, dock, tray }: InvestigatorSheetProps) {
   const [preview, setPreview] = useState(false);
   const def = INVESTIGATORS[inv.id];
   const rules = sideRules(inv);
@@ -296,31 +294,28 @@ export function InvestigatorSheet({ investigator: inv, actionsRemaining, selecte
   const over = inv.hand.length > rules.handLimit;
   const mid = (inv.hand.length - 1) / 2;
   return (
-    <section className={`iron relative z-30 flex w-full gap-3 px-3 ${compact ? 'h-[128px] items-center' : 'h-[176px] py-2'}`} aria-label={`${def.name}, active investigator`}>
+    /* One height in every phase: the board above takes what this leaves, so it must never change. */
+    <section data-ledger className="iron relative z-30 flex h-[176px] w-full flex-none gap-3 px-3 py-2 short:h-[164px] short:py-1" aria-label={`${def.name}, active investigator`}>
       <div className="relative flex w-[330px] flex-none items-center gap-3 narrow:w-[284px] narrow:gap-1.5">
-        <InvestigatorPawnSvg id={inv.id} isActive isInsane={inv.isInsane} size={compact ? 84 : 96} style={{ margin: 10 }} />
+        <InvestigatorPawnSvg id={inv.id} isActive isInsane={inv.isInsane} size={96} style={{ margin: 10 }} />
         <div className="min-w-0 flex-1">
           <div className="whitespace-nowrap font-display text-[15.5px] narrow:whitespace-normal font-bold leading-tight tracking-[-0.015em] text-[#f8e9c4]">{def.name}</div>
           <div className="truncate text-[14px] italic text-[#cdb98c]">{inv.displayName}</div>
-          <div className="mt-1.5 flex items-center gap-2"><SanityRow sanity={inv.sanity} max={inv.maxSanity} size={compact ? 18 : 21} />{compact && <MindPill insane={inv.isInsane} />}</div>
-          {!compact && (
-            <>
-              <div className="mt-1.5 flex items-center gap-0.5" role="img" aria-label={`${actionsRemaining} of ${lanterns} actions left`}>
-                {Array.from({ length: lanterns }, (_, i) => <ActionLanternSvg key={i} lit={i < actionsRemaining} size={26} />)}
-                <span className="num ml-1.5 whitespace-nowrap text-[13px] text-[#ffe08a]">{actionsRemaining}/{lanterns}</span>
-              </div>
-              <button type="button" className="brass-btn mt-1.5 flex items-center gap-1.5 px-2 py-[2px] text-[13px]" onClick={() => setPreview((v) => !v)} aria-expanded={preview}><RotateCw size={13} />{inv.isInsane ? 'Insane side' : 'Sane side'}</button>
-            </>
-          )}
+          <div className="mt-1.5 flex items-center gap-2"><SanityRow sanity={inv.sanity} max={inv.maxSanity} size={21} /></div>
+          <div className="mt-1.5 flex items-center gap-0.5" role="img" aria-label={`${actionsRemaining} of ${lanterns} actions left`}>
+            {Array.from({ length: lanterns }, (_, i) => <ActionLanternSvg key={i} lit={i < actionsRemaining} size={26} />)}
+            <span className="num ml-1.5 whitespace-nowrap text-[13px] text-[#ffe08a]">{actionsRemaining}/{lanterns}</span>
+          </div>
+          <button type="button" className="brass-btn mt-1.5 flex items-center gap-1.5 px-2 py-[2px] text-[13px]" onClick={() => setPreview((v) => !v)} aria-expanded={preview}><RotateCw size={13} />{inv.isInsane ? 'Insane side' : 'Sane side'}</button>
         </div>
-        {preview && !compact && (
-          <div className="a-rise absolute bottom-[172px] left-0 z-50 grid w-[560px] grid-cols-2 gap-2 rounded-[4px] p-2.5" style={{ background: '#1a1814', border: '2px solid #b08a3f', boxShadow: '0 12px 32px rgb(0 0 0 / .75)' }}>
+        {preview && (
+          <div className="a-rise absolute bottom-full left-0 z-50 grid w-[560px] grid-cols-2 gap-2 rounded-[4px] p-2.5" style={{ background: '#1a1814', border: '2px solid #b08a3f', boxShadow: '0 12px 32px rgb(0 0 0 / .75)' }}>
             <RoleSideCard id={inv.id} insane={false} /><RoleSideCard id={inv.id} insane />
           </div>
         )}
       </div>
       <div className="flex min-w-0 flex-1 flex-col">
-        {!compact && dock}
+        {dock}
         {tray}
         {!tray && <div className="flex min-h-0 flex-1 items-end pb-[5px]">
           <div className="mb-2 mr-3 w-[74px] flex-none text-center leading-none"><div className="num text-[19px] font-semibold" style={{ color: over ? '#ff8d92' : '#f3e6c6' }}>{inv.hand.length}/{rules.handLimit}</div><div className="mt-1 text-[12.500px] text-[#cdb98c]">{over ? 'Discard to limit' : 'Cards held'}</div></div>
@@ -328,13 +323,12 @@ export function InvestigatorSheet({ investigator: inv, actionsRemaining, selecte
             {inv.hand.map((card, i) => (
               <div key={card.uid} className="has-pop relative">
                 <HandCardView card={card} scale="hand" selected={selectedCardUids.includes(card.uid)} onClick={() => onCardClick(card)} style={{ ...(playableUids.has(card.uid) ? { boxShadow: '0 0 0 2px #ffe08a, 0 0 14px rgb(255 205 100 / .75)' } : {}), transform: `rotate(${(i - mid) * 1.300}deg) translateY(${Math.abs(i - mid) * 1.600}px)` }} />
-                {card.kind === 'relic' && !compact && (
+                {card.kind === 'relic' && (
                   <div className="popover bottom-[124px] left-1/2 -translate-x-1/2" style={{ filter: 'drop-shadow(0 12px 22px rgb(0 0 0 / .8))' }}><RelicCardView relicId={card.relicId} scale="full" /></div>
                 )}
               </div>
             ))}
           </div>
-          {compact && <p className="mb-9 w-[150px] flex-none text-right text-[14.5px] italic leading-snug text-[#cdb98c]">Actions resume when these events have played out.</p>}
         </div>}
       </div>
     </section>

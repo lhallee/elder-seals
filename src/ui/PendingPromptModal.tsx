@@ -24,7 +24,6 @@ export interface PendingPromptProps {
 /** Prompts answered on the board or in one click stay in a banner, so the map remains in view. */
 const BANNER_KINDS: readonly PendingInteraction['kind'][] = ['shoggoth_tie_break', 'insane_seal_sanctuary', 'atlach_nacha_choice', 'between_dread_rising'];
 export const isBannerPrompt = (prompt: PendingInteraction, isMine: boolean): boolean => !isMine || BANNER_KINDS.includes(prompt.kind);
-export const PROMPT_BANNER_HEIGHT = 118;
 
 export const PROMPT_TITLE: Readonly<Record<PendingInteraction['kind'], string>> = {
   hand_limit_discard: 'Too Many Cards to Carry',
@@ -39,12 +38,14 @@ export const PROMPT_TITLE: Readonly<Record<PendingInteraction['kind'], string>> 
 };
 
 const big = 'gilt-btn h-[42px] whitespace-nowrap px-4 text-[15px] font-semibold';
+/** Stage buttons may fold a long place name onto a second line. */
+const staged = 'gilt-btn flex min-h-[44px] max-w-[212px] items-center justify-center gap-2 px-3.5 py-1 text-[15px] font-semibold leading-[17px] narrow:max-w-[176px] narrow:px-2.5 narrow:text-[14px]';
 
 function Banner({ art, title, text, children }: { art: ReactNode; title: string; text: ReactNode; children?: ReactNode }) {
   return (
-    <section className="a-rise absolute inset-x-0 top-0 z-20 flex items-center gap-5 px-6" style={{ height: PROMPT_BANNER_HEIGHT, background: 'linear-gradient(180deg,#40261a,#1a0f0a)', boxShadow: 'inset 0 -3px 0 #f0a44c, 0 10px 26px rgb(0 0 0 / .6)' }} aria-label={title} role="region">
-      <div className="flex w-[92px] flex-none justify-center">{art}</div>
-      <div className="min-w-0 flex-1"><h2 className="font-display text-[22px] font-bold leading-tight text-[#ffe0a8]">{title}</h2><div className="mt-1 max-w-[78ch] text-[16px] leading-[20px] text-[#f1e6cc]">{text}</div></div>
+    <section className="a-stage absolute inset-0 flex items-center gap-4 px-5 narrow:gap-3 narrow:px-3" style={{ background: 'linear-gradient(180deg,#40261a,#1a0f0a)', boxShadow: 'inset 0 -3px 0 #f0a44c' }} aria-label={title} role="region">
+      <div className="flex w-[76px] flex-none justify-center">{art}</div>
+      <div className="min-w-0 flex-1"><h2 className="truncate font-display text-[19px] font-bold leading-[22px] text-[#ffe0a8]">{title}</h2><div className="mt-0.5 line-clamp-3 max-w-[78ch] text-[15.5px] leading-[18px] text-[#f1e6cc] narrow:text-[14.5px] narrow:leading-[16.5px]">{text}</div></div>
       {children && <div className="flex flex-none items-center gap-2.5">{children}</div>}
     </section>
   );
@@ -149,17 +150,17 @@ export function PendingPromptModal({ state, prompt, legal, isMine, ownerName, on
     }
     case 'shoggoth_tie_break':
       return (
-        <Banner art={<ShoggothTokenSvg size={82} />} title={PROMPT_TITLE.shoggoth_tie_break} text={<>From {LOCATIONS[prompt.shoggothFrom].name}, two roads to an open Gate are equally short. Choose here or on the map.</>}>
-          {actionsOf(legal, 'resolve_shoggoth_tie_break').map((a) => <button key={a.chosenNextLocation} type="button" className={big} onClick={() => onAct(a)}>{LOCATIONS[a.chosenNextLocation].name}</button>)}
+        <Banner art={<ShoggothTokenSvg size={72} />} title={PROMPT_TITLE.shoggoth_tie_break} text={<>From {LOCATIONS[prompt.shoggothFrom].name}, two roads to an open Gate are equally short. Choose here or on the map.</>}>
+          {actionsOf(legal, 'resolve_shoggoth_tie_break').map((a) => <button key={a.chosenNextLocation} type="button" className={staged} onClick={() => onAct(a)}>{LOCATIONS[a.chosenNextLocation].name}</button>)}
         </Banner>
       );
     case 'insane_seal_sanctuary':
       return (
-        <Banner art={<InvestigatorPawnSvg id={prompt.investigatorId} size={78} />} title={PROMPT_TITLE.insane_seal_sanctuary} text={<>Sealing the Gate cures {find(prompt.investigatorId).displayName}. Choose where they wake, at full Sanity and with 1 extra action.</>}>
+        <Banner art={<InvestigatorPawnSvg id={prompt.investigatorId} size={70} />} title={PROMPT_TITLE.insane_seal_sanctuary} text={<>Sealing the Gate cures {find(prompt.investigatorId).displayName}. Choose where they wake, at full Sanity and with 1 extra action.</>}>
           {SANCTUARY_LOCATIONS.map((id) => {
             const shoggoth = state.locations[id].shoggoths > 0;
             const action = actionsOf(legal, 'resolve_insane_sanctuary').find((a) => a.sanctuary === id);
-            return <button key={id} type="button" disabled={!action} onClick={() => { if (action) onAct(action); }} className="gilt-btn flex h-[56px] items-center gap-2 px-4 text-left text-[15px] font-semibold leading-tight">{shoggoth ? <ShoggothTokenSvg size={32} /> : <SanctuaryBadgeSvg size={26} />}<span>{LOCATIONS[id].name}<span className="block text-[13px] font-medium" style={{ color: shoggoth ? '#7a1020' : '#24523f' }}>{shoggoth ? 'A Shoggoth is here' : 'Quiet for now'}</span></span></button>;
+            return <button key={id} type="button" disabled={!action} onClick={() => { if (action) onAct(action); }} className="gilt-btn flex h-[56px] items-center gap-2 px-4 text-left text-[15px] font-semibold leading-tight narrow:px-2.5 narrow:text-[14px]">{shoggoth ? <ShoggothTokenSvg size={32} /> : <SanctuaryBadgeSvg size={26} />}<span>{LOCATIONS[id].name}<span className="block text-[13px] font-medium" style={{ color: shoggoth ? '#7a1020' : '#24523f' }}>{shoggoth ? 'A Shoggoth is here' : 'Quiet for now'}</span></span></button>;
           })}
         </Banner>
       );
@@ -169,9 +170,9 @@ export function PendingPromptModal({ state, prompt, legal, isMine, ownerName, on
       const lose = options.find((a) => a.choice === 'lose_sanity');
       const place = options.find((a) => a.choice === 'place_cultist');
       return (
-        <Banner art={<OldOneArtworkSvg oldOneId="atlach_nacha" size={82} />} title={PROMPT_TITLE.atlach_nacha_choice} text={<>{inv.displayName} must pay in Sanity or let a Cultist come.{!lose && <span className="block text-[14.5px] italic text-[#ffc9a0]">{inv.isInsane ? 'An Insane investigator has no Sanity to give.' : 'The last Sanity cannot be given up here.'}</span>}{prompt.pendingInvestigatorIds.length > 1 && <span className="block text-[14.5px] italic opacity-80">{prompt.pendingInvestigatorIds.length - 1} more to choose after this.</span>}</>}>
-          <button type="button" disabled={!lose} className={`${big} flex items-center gap-2`} onClick={() => { if (lose) onAct(lose); }}><SanityOrbSvg filled size={20} />Lose 1 Sanity</button>
-          <button type="button" disabled={!place} className={`${big} flex items-center gap-2`} onClick={() => { if (place) onAct(place); }}><CultistTokenSvg size={24} />Place 1 Cultist at {LOCATIONS[inv.locationId].name}</button>
+        <Banner art={<OldOneArtworkSvg oldOneId="atlach_nacha" size={72} />} title={PROMPT_TITLE.atlach_nacha_choice} text={<>{inv.displayName} must pay in Sanity or let a Cultist come.{!lose && <span className="italic text-[#ffc9a0]"> {inv.isInsane ? 'An Insane investigator has no Sanity to give.' : 'The last Sanity cannot be given up here.'}</span>}{prompt.pendingInvestigatorIds.length > 1 && <span className="italic opacity-80"> {prompt.pendingInvestigatorIds.length - 1} more to choose after this.</span>}</>}>
+          <button type="button" disabled={!lose} className={staged} onClick={() => { if (lose) onAct(lose); }}><SanityOrbSvg filled size={20} />Lose 1 Sanity</button>
+          <button type="button" disabled={!place} className={`${staged} text-left`} onClick={() => { if (place) onAct(place); }}><CultistTokenSvg size={26} className="flex-none" /><span>Place 1 Cultist at {LOCATIONS[inv.locationId].name}</span></button>
         </Banner>
       );
     }
@@ -183,7 +184,7 @@ export function PendingPromptModal({ state, prompt, legal, isMine, ownerName, on
       return <FolioOrder key={prompt.peekedCards.map((c) => c.uid).join()} cards={prompt.peekedCards} onAct={onAct} onPeek={onPeek} />;
     case 'between_dread_rising':
       return (
-        <Banner art={<DreadEyeSvg size={84} />} title={PROMPT_TITLE.between_dread_rising} text={<>The coast draws one breath. {prompt.remainingDreadRisingCount === 1 ? 'One more card' : `${prompt.remainingDreadRisingCount} more cards`} must resolve. {playable.size > 0 ? 'Any investigator may play a glowing Relic first.' : 'No Relic can be played now.'}</>}>
+        <Banner art={<DreadEyeSvg size={74} />} title={PROMPT_TITLE.between_dread_rising} text={<>The coast draws one breath. {prompt.remainingDreadRisingCount === 1 ? 'One more card' : `${prompt.remainingDreadRisingCount} more cards`} must resolve. {playable.size > 0 ? 'Any investigator may play a glowing Relic first.' : 'No Relic can be played now.'}</>}>
           {actionsOf(legal, 'continue_after_dread_rising').map((a) => <button key={a.type} type="button" className="gilt-btn h-[48px] px-6 font-display text-[16px] font-bold" onClick={() => onAct(a)}>Resolve Next Dread Rising</button>)}
         </Banner>
       );
