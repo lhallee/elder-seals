@@ -2,7 +2,7 @@ import { Bus, DoorOpen, Footprints, HandHelping, Hourglass, Lock, Sparkles, Stam
 import { useEffect, type ComponentType } from 'react';
 import type { ActionCategory, BlockedActionReason, LegalAction } from '../engine/types';
 
-export interface PhaseCommand { readonly label: string; readonly note: string; readonly onRun: () => void }
+export interface PhaseCommand { readonly label: string; /** Fits across a phone. */ readonly brief: string; readonly note: string; readonly onRun: () => void }
 
 export interface ActionDockProps {
   readonly legalActions: readonly LegalAction[];
@@ -24,7 +24,7 @@ export interface ActionDockProps {
   readonly pinnedTooltipCategory?: ActionCategory | null;
 }
 
-interface DockButton {
+export interface DockButton {
   readonly category: ActionCategory;
   /** Categories this one button stands for, in priority order. */
   readonly covers: readonly ActionCategory[];
@@ -33,7 +33,7 @@ interface DockButton {
   readonly Icon: ComponentType<{ size?: number }>;
 }
 
-const BUTTONS: readonly DockButton[] = [
+export const DOCK_BUTTONS: readonly DockButton[] = [
   { category: 'walk', covers: ['walk'], label: 'Walk', hotkey: 'W', Icon: Footprints },
   { category: 'take_bus', covers: ['take_bus', 'correspondent_bus_hop'], label: 'Take Bus', hotkey: 'B', Icon: Bus },
   { category: 'use_gate', covers: ['use_gate'], label: 'Traverse Gate', hotkey: 'G', Icon: DoorOpen },
@@ -52,7 +52,7 @@ export function ActionDock({ legalActions, blockedReasons, activeMode, onSelectM
     if (suspended || !commanding) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.ctrlKey || e.metaKey || e.altKey || (e.target instanceof HTMLElement && e.target.closest('input, textarea, select, [role=dialog]'))) return;
-      const button = BUTTONS.find((b) => b.hotkey === e.key.toUpperCase());
+      const button = DOCK_BUTTONS.find((b) => b.hotkey === e.key.toUpperCase());
       if (button && legalActions.some((a) => button.covers.includes(a.category))) onSelectMode(button.category);
     };
     window.addEventListener('keydown', onKey);
@@ -74,7 +74,7 @@ export function ActionDock({ legalActions, blockedReasons, activeMode, onSelectM
   }
   return (
     <div className="flex h-[42px] w-full flex-none items-center gap-1.5 narrow:gap-1" role="toolbar" aria-label="Actions">
-      {BUTTONS.map(({ category, covers, label, hotkey, Icon }, i) => {
+      {DOCK_BUTTONS.map(({ category, covers, label, hotkey, Icon }, i) => {
         const legal = legalActions.filter((a) => covers.includes(a.category));
         const blocked = legal.length ? undefined : blockedReasons.find((b) => covers.includes(b.category));
         const locked = legal.length === 0;

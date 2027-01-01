@@ -46,7 +46,7 @@ export function ClueCardView({ town, ...base }: CardBaseProps & { town: TownId }
       </span>
       <span className={`absolute left-1/2 -translate-x-1/2 ${hand ? 'top-[27px]' : 'top-[52px]'}`}><TownEmblemSvg town={town} size={hand ? 58 : 142} /></span>
       <span className={`absolute inset-x-0 text-center ${hand ? 'bottom-[5px]' : 'bottom-[14px]'}`}>
-        <span className={`block font-display font-bold tracking-[.16em] ${hand ? 'text-[11px]' : 'text-[17px]'}`} style={{ color: TOWN_SECONDARY[town] }}>CLUE</span>
+        <span className={`block font-display font-bold tracking-[.16em] ${hand ? 'text-[11px] phone:text-[12px]' : 'text-[17px]'}`} style={{ color: TOWN_SECONDARY[town] }}>CLUE</span>
         {!hand && <span className="block px-4 text-[13.5px] italic leading-tight">{t.region}, {t.subtitle.toLowerCase()}</span>}
       </span>
       <Filigree color={TOWN_SECONDARY[town]} inset={hand ? 26 : 40} size={hand ? 12 : 22} />
@@ -57,7 +57,7 @@ export function ClueCardView({ town, ...base }: CardBaseProps & { town: TownId }
 
 export function RelicPills({ relicId }: { relicId: RelicId }) {
   const relic = RELICS[relicId];
-  const pill = 'rounded-[2px] border border-[#241b13]/50 px-1.5 text-[11.5px] font-semibold leading-[17px]';
+  const pill = 'rounded-[2px] border border-[#241b13]/50 px-1.5 text-[11.5px] font-semibold leading-[17px] phone:text-[12.5px]';
   return (
     <span className="flex justify-center gap-1">
       <span className={pill} style={{ background: relic.actionsPhaseOnly ? '#7a2c24' : '#1f5557', color: '#fff3d6' }}>{relic.actionsPhaseOnly ? 'Actions Only' : 'Any Time'}</span>
@@ -75,7 +75,7 @@ export function RelicCardView({ relicId, ...base }: CardBaseProps & { relicId: R
       {hand ? (
         <>
           <span className="absolute inset-x-0 top-[6px] flex justify-center"><RelicArtworkSvg relicId={relicId} size={58} /></span>
-          <span className="absolute inset-x-[7px] bottom-[7px] flex h-[34px] items-center justify-center text-center font-display text-[11.5px] font-bold leading-[13px]">{relic.name}</span>
+          <span className="absolute inset-x-[7px] bottom-[7px] flex h-[34px] items-center justify-center text-center font-display text-[11.5px] font-bold leading-[13px] phone:text-[12px] phone:tracking-[-.02em]">{relic.name}</span>
           {relic.requiresSanityRoll && <span className="absolute right-[7px] top-[7px] flex h-[17px] w-[17px] items-center justify-center rounded-[3px] bg-[#211e2d] text-[#f1e8d3]" title="Roll Sanity"><svg viewBox="-9 -9 18 18" width="13" height="13"><path d="M-7 0Q0-6 7 0 0 6-7 0z" fill="none" stroke="currentColor" strokeWidth="1.500" /><circle r="2" fill="currentColor" /></svg></span>}
         </>
       ) : (

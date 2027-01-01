@@ -51,6 +51,51 @@ function Banner({ art, title, text, children }: { art: ReactNode; title: string;
   );
 }
 
+export interface PromptChoice { readonly key: string; readonly label: string; readonly note?: string; readonly icon?: ReactNode; /** Null when the rules forbid it now. */ readonly run: (() => void) | null }
+export interface PromptBrief { readonly art: ReactNode; readonly title: string; readonly text: string; readonly choices: readonly PromptChoice[] }
+
+/** A banner prompt as a phone tells it: a line for the stage, and its answers for the thumb row. */
+export function promptBrief({ state, prompt, legal, isMine, ownerName, onAct }: Pick<PendingPromptProps, 'state' | 'prompt' | 'legal' | 'isMine' | 'ownerName' | 'onAct'>): PromptBrief | null {
+  const title = PROMPT_TITLE[prompt.kind];
+  const find = (id: InvestigatorId) => state.investigators.find((i) => i.id === id)!;
+  const relics = actionsOf(legal, 'play_relic').length > 0;
+  const answer = (action: GameAction | undefined) => (action ? () => onAct(action) : null);
+  if (!isMine) return { art: <Hourglass size={34} className="text-[#f0a44c]" />, title, text: `Waiting for ${ownerName} to resolve it.${relics ? ' You may still play a Relic.' : ''}`, choices: [] };
+  switch (prompt.kind) {
+    case 'shoggoth_tie_break':
+      return {
+        art: <ShoggothTokenSvg size={46} />, title, text: `From ${LOCATIONS[prompt.shoggothFrom].name}, two roads are equally short. Choose below or on the map.`,
+        choices: actionsOf(legal, 'resolve_shoggoth_tie_break').map((a) => ({ key: a.chosenNextLocation, label: LOCATIONS[a.chosenNextLocation].name, run: answer(a) })),
+      };
+    case 'insane_seal_sanctuary':
+      return {
+        art: <InvestigatorPawnSvg id={prompt.investigatorId} size={46} />, title, text: `The seal cures ${find(prompt.investigatorId).displayName}. Choose where they wake.`,
+        choices: SANCTUARY_LOCATIONS.map((id) => {
+          const shoggoth = state.locations[id].shoggoths > 0;
+          return { key: id, label: LOCATIONS[id].name, note: shoggoth ? 'A Shoggoth is here' : 'Quiet for now', icon: shoggoth ? <ShoggothTokenSvg size={28} /> : <SanctuaryBadgeSvg size={24} />, run: answer(actionsOf(legal, 'resolve_insane_sanctuary').find((a) => a.sanctuary === id)) };
+        }),
+      };
+    case 'atlach_nacha_choice': {
+      const inv = find(prompt.pendingInvestigatorIds[0]!);
+      const options = actionsOf(legal, 'resolve_atlach_nacha');
+      return {
+        art: <OldOneArtworkSvg oldOneId="atlach_nacha" size={48} />, title, text: `${inv.displayName} must pay in Sanity or let a Cultist come.`,
+        choices: [
+          { key: 'lose_sanity', label: 'Lose 1 Sanity', icon: <SanityOrbSvg filled size={20} />, run: answer(options.find((a) => a.choice === 'lose_sanity')) },
+          { key: 'place_cultist', label: 'Place 1 Cultist', note: `at ${LOCATIONS[inv.locationId].name}`, icon: <CultistTokenSvg size={26} />, run: answer(options.find((a) => a.choice === 'place_cultist')) },
+        ],
+      };
+    }
+    case 'between_dread_rising':
+      return {
+        art: <DreadEyeSvg size={48} />, title, text: `${prompt.remainingDreadRisingCount === 1 ? 'One more card' : `${prompt.remainingDreadRisingCount} more cards`} must resolve. ${relics ? 'A glowing Relic may be played first.' : 'No Relic can be played now.'}`,
+        choices: actionsOf(legal, 'continue_after_dread_rising').map((a) => ({ key: a.type, label: 'Resolve Next Dread Rising', run: answer(a) })),
+      };
+    default:
+      return null;
+  }
+}
+
 function ShuddeMell({ state, total, onAct, onPeek }: { state: GameState; total: number; onAct: PendingPromptProps['onAct']; onPeek: () => void }) {
   const [loss, setLoss] = useState<Readonly<Record<string, number>>>({});
   const need = Math.min(total, state.investigators.reduce((s, i) => s + i.sanity, 0));
@@ -64,7 +109,7 @@ function ShuddeMell({ state, total, onAct, onPeek }: { state: GameState; total: 
         {state.investigators.map((i) => {
           const v = loss[i.id] ?? 0;
           return (
-            <li key={i.id} className="flex items-center gap-3 rounded-[3px] border border-[#241b13]/30 bg-white/25 px-3 py-2">
+            <li key={i.id} className="flex items-center gap-3 rounded-[3px] border border-[#241b13]/30 bg-white/25 px-3 py-2 phone:flex-wrap phone:justify-end phone:gap-x-2 phone:gap-y-1 phone:px-2">
               <InvestigatorPawnSvg id={i.id} isInsane={i.isInsane} size={42} />
               <div className="min-w-0 flex-1 leading-tight"><div className="truncate text-[16.5px] font-semibold">{i.displayName}</div><div className="text-[14px] italic">{i.isInsane ? 'Already Insane' : i.sanity - v <= 0 ? 'Will go Insane' : INVESTIGATORS[i.id].name}</div></div>
               <SanityRow sanity={i.sanity - v} max={i.maxSanity} size={19} />
@@ -87,7 +132,7 @@ function Tsathoggua({ state, total, onAct, onPeek }: { state: GameState; total: 
       footer={<><span className="mr-auto text-[16px]"><span className="num text-[19px] font-semibold">{picked.length}</span> of <span className="num">{need}</span> chosen</span><button type="button" disabled={!ready} className={big} onClick={() => onAct(action)}>Surrender the Cards</button></>}>
       <div className="space-y-3">
         {state.investigators.map((i) => (
-          <section key={i.id} className="flex items-start gap-3 border-b border-[#241b13]/25 pb-3">
+          <section key={i.id} className="flex items-start gap-3 border-b border-[#241b13]/25 pb-3 phone:flex-col phone:gap-1.5">
             <div className="flex w-[204px] flex-none items-center gap-2"><InvestigatorPawnSvg id={i.id} isInsane={i.isInsane} size={36} /><span className="truncate text-[16px] font-semibold">{i.displayName}</span></div>
             <div className="flex flex-wrap gap-2 pt-1">{i.hand.map((c) => { const on = picked.includes(c.uid); return <CardChip key={c.uid} card={c} selected={on} disabled={!on && picked.length >= need} onClick={() => setPicked((all) => (on ? all.filter((u) => u !== c.uid) : [...all, c.uid]))} />; })}{i.hand.length === 0 && <span className="italic">No cards</span>}</div>
           </section>
@@ -106,7 +151,7 @@ function FolioOrder({ cards, onAct, onPeek }: { cards: readonly PlayerCard[]; on
   return (
     <Dialog title={PROMPT_TITLE.bowdoin_folio_order} width={720} onPeek={onPeek} note="These cards return to the top of the Player deck in the order you set. The leftmost is drawn first."
       footer={<button type="button" className={big} onClick={() => onAct({ type: 'resolve_folio_order', orderedCardUids: order.map((c) => c.uid) })}>Close the Folio</button>}>
-      <ol className="flex justify-center gap-4 pt-2">
+      <ol className="flex justify-center gap-4 pt-2 phone:grid phone:grid-cols-2 phone:justify-items-center phone:gap-x-2 phone:gap-y-3 lying:grid-cols-4">
         {order.map((c, i) => (
           <li key={c.uid} className="flex w-[142px] flex-col items-center gap-2">
             <span className="whitespace-nowrap font-display text-[13px] font-bold text-[#7a2c24]">{ORDINALS[i]}</span>
@@ -133,11 +178,11 @@ export function PendingPromptModal({ state, prompt, legal, isMine, ownerName, on
       const extra = inv.hand.length - prompt.mustReduceTo;
       return (
         <Dialog title={PROMPT_TITLE.hand_limit_discard} width={1190} onPeek={onPeek} note={<><b>{inv.displayName}</b> holds <span className="num">{inv.hand.length}</span> cards and may keep <span className="num">{prompt.mustReduceTo}</span>. Discard {extra} more, or play a Relic instead.</>}>
-          <div className="flex flex-wrap justify-center gap-3 pt-1">
+          <div className="flex flex-wrap justify-center gap-3 pt-1 phone:gap-x-1.5">
             {inv.hand.map((c) => {
               const discard = discardFor(c);
               return (
-                <div key={c.uid} className="flex w-[112px] flex-col items-center gap-1.5">
+                <div key={c.uid} className="flex w-[112px] flex-col items-center gap-1.5 phone:w-[104px]">
                   <HandCardView card={c} scale="hand" />
                   <button type="button" disabled={!discard} aria-label={`Discard ${cardName(c)}`} onClick={() => { if (discard) onAct(discard); }} className="brass-btn h-8 w-full text-[14px] font-semibold">Discard</button>
                   {c.kind === 'relic' && <button type="button" disabled={!playable.has(c.uid)} aria-label={`Play ${cardName(c)}`} title={RELICS[c.relicId].rulesText} onClick={() => onPlayRelic(inv.id, c.uid)} className="gilt-btn h-8 w-full text-[14px] font-semibold">Play</button>}

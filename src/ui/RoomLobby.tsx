@@ -1,4 +1,4 @@
-import { Check, Copy, Dices, FileUp, History, LibraryBig, RotateCw, Shuffle, Undo2, Users, Wifi, WifiOff } from 'lucide-react';
+import { Check, Copy, Dices, DoorOpen, FileUp, History, LibraryBig, LockKeyhole, LogOut, RotateCw, Share2, Shuffle, Undo2, Users, Wifi, WifiOff } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
 import { ElderCrestSvg, InvestigatorPawnSvg } from '../assets/svgArtwork';
 import { DIFFICULTIES, INVESTIGATOR_IDS, INVESTIGATORS } from '../engine/catalog';
@@ -7,15 +7,16 @@ import type { LobbyPlayer, LocalSeatDraft } from '../net';
 import type { GameControllerViewModel } from '../state/useGameController';
 import { ArchiveModal } from './ArchiveModal';
 import { Filigree } from './Cards';
-import { CONNECTION, ErrorToast, useCopied } from './SessionMenu';
+import { usePhoneLayout } from './mobileViewport';
+import { CONNECTION, ErrorToast, useInvite } from './SessionMenu';
 import { useGithubSubmit } from './telemetryUi';
 
 type LobbyMode = 'online' | 'local' | 'solo';
 
-const MODES: readonly { id: LobbyMode; label: string; note: string }[] = [
-  { id: 'online', label: 'Online Room (WebRTC)', note: 'Each player on their own screen' },
-  { id: 'local', label: 'Local Pass-and-Play', note: 'One screen, passed at each turn' },
-  { id: 'solo', label: 'Solo Multi-Hand', note: 'One player runs every investigator' },
+const MODES: readonly { id: LobbyMode; label: string; brief: string; note: string }[] = [
+  { id: 'online', label: 'Online Room (WebRTC)', brief: 'Online', note: 'Each player on their own screen' },
+  { id: 'local', label: 'Local Pass-and-Play', brief: 'Pass & Play', note: 'One screen, passed at each turn' },
+  { id: 'solo', label: 'Solo Multi-Hand', brief: 'Solo', note: 'One player runs every investigator' },
 ];
 
 const H = ({ children }: { children: ReactNode }) => <h2 className="mb-1.5 whitespace-nowrap font-display text-[15.500px] font-bold text-[#f3dda0]">{children}</h2>;
@@ -40,7 +41,7 @@ function InvestigatorCard({ id, claim, idleLabel, onChoose }: { id: Investigator
       <Filigree size={15} />
       <div className="flex items-center gap-2 narrow:gap-1.5">
         <InvestigatorPawnSvg id={id} size={50} isInsane={insane} className="flex-none narrow:h-[40px] narrow:w-[40px]" />
-        <div className="min-w-0"><h3 className="font-display text-[12.25px] font-bold leading-[15px] tracking-[-0.015em] narrow:text-[11.5px] narrow:leading-[14px]">{def.name}</h3><p className="mt-0.5 text-[14px] italic leading-[15px] narrow:text-[13px]">{def.personaName}</p><p className="text-[11.5px] leading-[13.5px] text-[#55432f] short:hidden">{def.hometown}</p></div>
+        <div className="min-w-0"><h3 className="font-display text-[12.25px] font-bold leading-[15px] tracking-[-0.015em] narrow:text-[11.5px] narrow:leading-[14px] phone:text-[14px] phone:leading-[16px]">{def.name}</h3><p className="mt-0.5 text-[14px] italic leading-[15px] narrow:text-[13px]">{def.personaName}</p><p className="text-[11.5px] phone:text-[12.5px] leading-[13.5px] text-[#55432f] short:hidden">{def.hometown}</p></div>
       </div>
       <div className="mt-2 flex items-center justify-between whitespace-nowrap text-[13px] short:mt-1">
         <span><span className="num text-[14px] font-semibold">{side.maxActions}</span> <span className="narrow:hidden">actions</span><span className="hidden narrow:inline">acts</span>, hand <span className="num text-[14px] font-semibold">{side.handLimit}</span></span>
@@ -58,7 +59,7 @@ function RecoveryBar({ controller: c }: { controller: GameControllerViewModel })
   const saved = c.mirroredSnapshot!;
   const b = 'h-9 whitespace-nowrap px-3.5 text-[14.5px] font-semibold';
   return (
-    <div className="parchment relative z-10 flex h-[54px] flex-none items-center gap-3 px-6" style={{ borderBottom: '3px solid #8d6d30' }} role="region" aria-label="Saved expedition">
+    <div className="parchment relative z-10 flex h-[54px] flex-none items-center gap-3 px-6 phone:h-auto phone:flex-wrap phone:gap-2 phone:rounded-[4px] phone:px-3 phone:py-2 phone:[&>p]:min-w-[70%] phone:[&>p]:flex-1" style={{ borderBottom: '3px solid #8d6d30' }} role="region" aria-label="Saved expedition">
       <History size={22} className="flex-none text-[#7a2c24]" />
       <p className="mr-auto text-[16px] leading-tight"><b>An expedition is still under way.</b> Turn <span className="num">{saved.state.turnNumber}</span>, {saved.state.investigators.map((i) => i.displayName).join(', ')}{saved.roomCode && <>, room <span className="num">{saved.roomCode}</span></>}.</p>
       <button type="button" className={`gilt-btn ${b}`} onClick={() => c.resumeMirroredSnapshot('solo')}>Resume Solo</button>
@@ -68,33 +69,71 @@ function RecoveryBar({ controller: c }: { controller: GameControllerViewModel })
   );
 }
 
-function RoomPanel({ controller: c, onNotice }: { controller: GameControllerViewModel; onNotice: (text: string | null) => void }) {
+const REASSURANCE = 'Anyone with the Ward passphrase can host a table directly from their browser — no account needed.';
+
+/** Host a table or join one, in a single step either way. A row on the desktop, a card on a phone. */
+function OnlineTable({ controller: c, onNotice, onLeave }: { controller: GameControllerViewModel; onNotice: (text: string | null) => void; onLeave: () => void }) {
   const [code, setCode] = useState(c.pendingInviteRoomCode ?? '');
+  const [name, setName] = useState(c.playerName);
   const [notice, setNotice] = useState<string | null>(null);
-  const [copied, copy] = useCopied();
   const online = c.mode === 'online_host' || c.mode === 'online_guest';
   const { roomCode, inviteUrl, status, errorMessage } = c.roomStatus;
+  const invite = useInvite(roomCode, inviteUrl);
+  useEffect(() => setName(c.playerName), [c.playerName]);
+  const playerName = name.trim() || c.playerName;
+  const host = () => {
+    setNotice(null);
+    onNotice(null);
+    setCode('');
+    c.hostOnlineRoom({ playerName, difficulty: c.lobby?.difficulty, allowUndo: c.allowUndo });
+  };
   const join = () => {
-    const result = c.joinOnlineRoom(code);
+    const result = c.joinOnlineRoom(code, { playerName });
     setNotice(result.ok ? null : result.reason ?? 'That room code was not recognized.');
     c.clearError();
     if (result.ok) onNotice(null);
   };
+  const problem = notice ?? (online ? errorMessage : null);
+  const paper = 'flex h-11 items-center justify-center gap-1.5 whitespace-nowrap rounded-[3px] border border-[#241b13]/60 bg-white/35 px-3.5 text-[14.5px] font-semibold hover:bg-white/70 phone:flex-1';
+  const lead = 'font-display text-[13.5px] font-bold leading-[17px]';
   return (
-    <div><H>Room</H>
-      <div className="parchment rounded-[3px] p-3">
+    <section aria-label="Online table" data-online-table={online ? c.mode : 'none'} className="parchment flex-none rounded-[4px] px-4 py-2.5 phone:p-3" style={{ boxShadow: 'inset 0 0 0 2px #8d6d30, inset 0 0 26px rgb(110 72 28 / .3)' }}>
+      <p className="mb-2.5 hidden text-[15px] italic leading-[19px] phone:block" data-reassurance>{REASSURANCE}</p>
+      <div className="flex items-end justify-center gap-4 phone:flex-col phone:items-stretch phone:gap-3">
         {online && roomCode ? (
-          <div className="space-y-1.5">
-            <span className="num block text-center text-[23px] font-semibold tracking-wide">{roomCode}</span>
-            <span className="mx-auto flex w-fit items-center gap-1.5 rounded-[2px] bg-[#1a1814] px-2 py-0.5 text-[13.5px] font-semibold" style={{ color: CONNECTION[status].ink }} role="status">{status === 'connected' ? <Wifi size={13} /> : <WifiOff size={13} />}{CONNECTION[status].label}</span>
-            {inviteUrl && <button type="button" onClick={() => copy(inviteUrl)} className="flex h-8 w-full items-center justify-center gap-1.5 whitespace-nowrap rounded-[2px] border border-[#241b13]/60 bg-white/30 px-2 text-[13.500px] font-semibold hover:bg-white/70">{copied ? <Check size={14} /> : <Copy size={14} />}{copied ? 'Copied' : 'Copy Invite Link'}</button>}
+          <>
+            <div className="flex items-center gap-3 self-center phone:w-full phone:justify-between phone:self-auto">
+              <div><div className={lead}>{c.mode === 'online_host' ? 'You are hosting' : 'You have joined'}</div><span className="num block whitespace-nowrap text-[25px] font-semibold leading-[29px] tracking-wide" data-room-code>{roomCode}</span></div>
+              <span className="flex flex-none items-center gap-1.5 rounded-[3px] bg-[#1a1814] px-2 py-1 text-[13.5px] font-semibold" style={{ color: CONNECTION[status].ink }} role="status">{status === 'connected' ? <Wifi size={13} /> : <WifiOff size={13} />}{CONNECTION[status].label}</span>
+            </div>
+            {inviteUrl && (
+              <div className="flex gap-2">
+                <button type="button" data-copy-invite onClick={invite.copy} className={paper}>{invite.outcome === 'copied' ? <Check size={16} /> : <Copy size={16} />}{invite.outcome === 'copied' ? 'Link Copied' : 'Copy Invite Link'}</button>
+                <button type="button" data-share-invite onClick={invite.share} className="gilt-btn flex h-11 items-center justify-center gap-1.5 whitespace-nowrap px-4 font-display text-[15px] font-bold phone:flex-1">{invite.outcome === 'shared' ? <Check size={16} /> : <Share2 size={16} />}{invite.outcome === 'shared' ? 'Invite Sent' : 'Share Invite'}</button>
+              </div>
+            )}
+          </>
+        ) : (
+          <div className="flex items-end gap-2.5 phone:flex-col phone:items-stretch lying:flex-row lying:items-end">
+            <label className="block lying:min-w-0 lying:flex-1"><span className={`${lead} mb-1 block`}>Your Nickname</span><input data-nickname className="field h-11 w-[196px] text-[16px] font-semibold phone:w-full" maxLength={24} autoComplete="nickname" value={name} onChange={(e) => setName(e.target.value)} onBlur={() => { if (name.trim()) c.setPlayerName(name.trim()); else setName(c.playerName); }} /></label>
+            <button type="button" data-host-table onClick={host} className="gilt-btn flex h-11 items-center justify-center gap-2 whitespace-nowrap px-6 font-display text-[16px] font-bold phone:h-[52px] phone:text-[18px] lying:h-11 lying:px-3.5 lying:text-[15px]"><DoorOpen size={19} />Host New Table</button>
           </div>
-        ) : <button type="button" onClick={() => c.hostOnlineRoom({ difficulty: c.lobby?.difficulty, allowUndo: c.allowUndo })} className="gilt-btn h-10 w-full font-display text-[15px] font-bold">Host a New Room</button>}
-        <form className="mt-2.5 flex gap-1.5" onSubmit={(e) => { e.preventDefault(); join(); }}><input className="field num h-9 text-[14px] uppercase" placeholder="CASCO-4821" aria-label="Room code" aria-invalid={notice !== null} value={code} onChange={(e) => { setCode(e.target.value.toUpperCase()); setNotice(null); }} /><button type="submit" disabled={!code.trim()} className="brass-btn h-9 px-3 text-[14px] font-semibold disabled:opacity-60">Join</button></form>
-        {(notice ?? (online ? errorMessage : null)) && <p role="alert" className="mt-1.5 text-[14px] font-medium leading-[17px] text-[#8d1f31]">{notice ?? errorMessage}</p>}
-        {online && <button type="button" onClick={() => c.hostOnlineRoom({ difficulty: c.lobby?.difficulty, allowUndo: c.allowUndo })} className="mt-1.5 text-[14px] font-semibold text-[#7a2c24] underline underline-offset-2">Open a new room instead</button>}
+        )}
+        <span className="h-11 w-px flex-none bg-[#241b13]/35 phone:h-px phone:w-full" />
+        <form onSubmit={(e) => { e.preventDefault(); join(); }}>
+          <label htmlFor="room-code" className={`${lead} mb-1 block`}>{online ? 'Join another table' : 'Join Friend’s Table'}</label>
+          <div className="flex gap-2"><input id="room-code" className="field num h-11 w-[164px] text-[16px] uppercase phone:w-auto phone:min-w-0 phone:flex-1" placeholder="CASCO-4821" autoCapitalize="characters" autoCorrect="off" spellCheck={false} aria-label="Room code" aria-invalid={notice !== null} value={code} onChange={(e) => { setCode(e.target.value.toUpperCase()); setNotice(null); }} /><button type="submit" disabled={!code.trim()} className="brass-btn h-11 px-5 text-[15px] font-semibold disabled:opacity-60">Join</button></div>
+        </form>
+        {online && (
+          <div className="ml-auto flex gap-2 phone:ml-0">
+            <button type="button" data-host-table onClick={host} className={paper}><DoorOpen size={16} />Host New Table</button>
+            <button type="button" data-leave-table onClick={() => { setNotice(null); onLeave(); }} className={`${paper} text-[#7a2c24]`}><LogOut size={16} />Leave</button>
+          </div>
+        )}
       </div>
-    </div>
+      {invite.outcome === 'failed' && <p className="mt-2 break-all text-[14px] leading-[17px]">Copy this link by hand: <span className="num select-text font-semibold">{inviteUrl}</span></p>}
+      {problem && <p role="alert" className="mt-2 text-[14.5px] font-medium leading-[18px] text-[#8d1f31]">{problem}</p>}
+    </section>
   );
 }
 
@@ -208,52 +247,127 @@ export function RoomLobby({ controller: c, initialArchive = false }: { controlle
           : waitingOn.length ? `Waiting on ${waitingOn.join(' and ')}.` : isHost ? 'All hands are ready.' : 'Ready. The host will launch.';
   const canLaunch = mode !== 'online' || (online && isHost && players.length >= 2 && waitingOn.length === 0);
 
+  const { isPhone } = usePhoneLayout();
+  const leave = () => { setNotice(null); setWantsOnline(true); c.leaveRoom(); };
+  const choose = (id: InvestigatorId) => (mode === 'online' ? c.updateLocalPlayer({ selectedInvestigatorId: id }) : assign(id));
+  const idleLabel = mode === 'online' ? (lobby && online ? 'Choose' : null) : `Give to Seat ${seatIndex + 1}`;
+  const importer = <label className="brass-btn flex cursor-pointer items-center justify-center gap-2 px-3 py-2 text-[14.500px] font-semibold phone:min-h-[44px]"><FileUp size={16} />Import JSON Save<input type="file" accept="application/json,.json" className="sr-only" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void importFile(f); }} /></label>;
+  const partySize = <div className="flex gap-1.5" role="radiogroup" aria-label="Investigators in play">{([2, 3, 4] as const satisfies readonly PlayerCount[]).map((n) => <button key={n} type="button" role="radio" aria-checked={count === n} aria-label={`${n} Investigators`} data-party={n} onClick={() => (mode === 'solo' ? c.setSoloPartyCount(n) : c.updateLobbySettings({ targetPlayerCount: n }))} className={`brass-btn num h-9 flex-1 text-[17px] font-semibold ${count === n ? 'is-on' : ''}`}>{n}</button>)}</div>;
+  const seats = mode === 'online'
+    ? players.map((p) => <PlayerRow key={p.playerId} player={p} isMe={p.playerId === c.localPlayerId} controller={c} />)
+    : c.localSeats.map((s, i) => <SeatRow key={i} seat={s} index={i} selected={i === seatIndex} onSelect={() => setSeat(i)} onChange={(patch) => patchSeat(i, patch)} />);
+  const saved = c.mirroredSnapshot && c.mirroredSnapshot.state.outcome.status === 'ongoing' && <RecoveryBar controller={c} />;
+  const launchLabel = mode === 'online' && !isHost ? 'Host Launches' : 'Launch Expedition';
+  const extras = (
+    <>
+      {c.lastError && c.lastError !== c.roomStatus.errorMessage && <ErrorToast message={c.lastError} onDismiss={c.clearError} bottom={isPhone ? 96 : 28} />}
+      {archive && <ArchiveModal telemetry={c.telemetry} github={github} onClose={() => setArchive(false)} />}
+    </>
+  );
+
+  if (isPhone) {
+    const panel = 'iron rounded-[6px] p-3';
+    const edge = { boxShadow: 'inset 0 0 0 1.500px #8d6d30' };
+    const chosen = DIFFICULTIES[difficulty];
+    return (
+      <main data-phone-lobby className="oak app-shell safe-left safe-right relative flex w-full flex-col overflow-hidden">
+        <header className="iron safe-top flex-none">
+          <div className="flex h-[54px] items-center gap-2 pl-3 pr-2">
+            <ElderCrestSvg size={38} className="flex-none" />
+            <h1 className="brass-text min-w-0 flex-1 truncate font-display text-[clamp(14px,4vw,19px)] font-bold leading-[24px]">Gather the Expedition</h1>
+            <button type="button" onClick={() => setArchive(true)} aria-label="Study Archive" className="brass-btn relative flex h-11 w-11 flex-none items-center justify-center"><LibraryBig size={19} />{c.telemetry.archive.length > 0 && <span data-archive-count className="num absolute -right-1 -top-1 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-[#d9b563] px-1 text-[12px] font-semibold text-[#221706]">{c.telemetry.archive.length}</span>}</button>
+            <button type="button" onClick={c.lockWard} aria-label="Lock Ward" className="brass-btn flex h-11 w-11 flex-none items-center justify-center"><LockKeyhole size={19} /></button>
+          </div>
+        </header>
+        <div className="brass-rail flex-none" />
+        <div className="scroll-brass min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain p-2.5" data-lobby-scroll>
+          <div className="grid gap-2.5 lying:grid-cols-2 lying:items-start [&>*]:min-w-0">
+            {saved && <div className="lying:col-span-2">{saved}</div>}
+            <div className="space-y-2.5">
+              <section className={panel} style={edge}>
+                <div className="grid grid-cols-3 gap-1.5" role="radiogroup" aria-label="Mode">{MODES.map((m) => <button key={m.id} type="button" role="radio" aria-checked={mode === m.id} aria-label={m.label} data-mode={m.id} onClick={() => { if (m.id !== mode) chooseMode(m.id); }} className={`brass-btn h-11 whitespace-nowrap px-1 text-[15px] font-semibold ${mode === m.id ? 'is-on' : ''}`}>{m.brief}</button>)}</div>
+                <p className="mt-1.5 text-center text-[14px] italic leading-[17px] text-[#dcc899] lying:hidden">{MODES.find((m) => m.id === mode)!.note}</p>
+              </section>
+              <OnlineTable controller={c} onNotice={setNotice} onLeave={leave} />
+            </div>
+            <section className={panel} style={edge}>
+              <H>Difficulty{!isHost && <span className="ml-1.5 text-[13px] font-normal text-[#cdb98c]">set by the host</span>}</H>
+              <div className="grid grid-cols-3 gap-1.5" role="radiogroup" aria-label="Difficulty">{Object.values(DIFFICULTIES).map((d) => <button key={d.id} type="button" role="radio" aria-checked={difficulty === d.id} disabled={!isHost} onClick={() => c.updateLobbySettings({ difficulty: d.id })} className={`brass-btn flex h-[50px] flex-col items-center justify-center px-1 text-[15px] font-semibold leading-[17px] ${difficulty === d.id ? 'is-on' : ''}`}>{d.label}<span className="num text-[12px] font-medium leading-[14px]">{d.totalClueCards} Clues</span></button>)}</div>
+              <p className="mb-2.5 mt-1.5 text-[14px] leading-[17px] text-[#dcc899]">{chosen.description}</p>
+              <SafeUndoSetting on={c.allowUndo} canEdit={isHost} onChange={(allowUndo) => c.updateLobbySettings({ allowUndo })} />
+            </section>
+            <section className={panel} style={edge}>
+              <div className="flex items-center justify-between gap-2"><H>Seated party</H>{mode !== 'online' && <button type="button" onClick={c.randomizeLocalSeats} className="brass-btn mb-1.5 flex h-11 items-center gap-1.5 whitespace-nowrap px-3 text-[14px] font-semibold"><Shuffle size={15} />Randomize Party</button>}</div>
+              {mode !== 'online' && <div className="mb-2.5">{partySize}</div>}
+              <div className="space-y-2">
+                {seats}
+                {mode === 'online' && players.length < 4 && <div className="flex h-[46px] items-center justify-center gap-2 rounded-[3px] border border-dashed border-[#8d6d30] text-[14px] italic text-[#cdb98c]"><Users size={15} />{4 - players.length} empty {players.length === 3 ? 'seat' : 'seats'}</div>}
+              </div>
+            </section>
+            <section className="min-w-0" aria-label="Investigators">
+              <div className="px-1"><H>Investigators</H></div>
+              <div className="thumb-row -mx-2.5 snap-x gap-2.5 px-2.5 pb-1.5 pt-1" data-investigator-strip>
+                {INVESTIGATOR_IDS.map((id) => <div key={id} className="flex h-[322px] w-[242px] flex-none snap-center flex-col [&>article]:flex-1 lying:h-[268px]"><InvestigatorCard id={id} claim={claimOf(id)} idleLabel={idleLabel} onChoose={() => choose(id)} /></div>)}
+              </div>
+            </section>
+            <section className={`${panel} lying:col-span-2`} style={edge}>
+              <div className="grid grid-cols-2 gap-2"><button type="button" onClick={() => setArchive(true)} className="brass-btn flex h-11 items-center justify-center gap-2 text-[14.5px] font-semibold"><LibraryBig size={16} />Study Archive</button>{importer}</div>
+              <p role={importError ? 'alert' : undefined} className="mt-2 text-center text-[14px] italic leading-snug" style={{ color: importError ? '#ffb3a8' : '#dcc899' }}>{importError ?? 'Resume an expedition from a saved file.'}</p>
+            </section>
+          </div>
+        </div>
+        <footer className="iron safe-bottom flex-none" style={{ borderTop: '3px solid #8d6d30' }}>
+          <div className="flex flex-col gap-1.5 px-3 pb-2.5 pt-1.5 lying:flex-row-reverse lying:items-center lying:gap-3 lying:py-1.5">
+            <p className="min-w-0 flex-1 truncate text-center text-[14px] italic leading-[18px]" style={{ color: notice ? '#ffb3a8' : '#e6d3a4' }} role="status">{notice ?? status}</p>
+            <button type="button" data-launch disabled={!canLaunch} onClick={launch} className="gilt-btn h-[50px] flex-none px-8 font-display text-[18px] font-bold">{launchLabel}</button>
+          </div>
+        </footer>
+        {extras}
+      </main>
+    );
+  }
+
   return (
-    <main className="oak relative flex h-screen w-full flex-col overflow-hidden">
+    <main className="oak app-shell relative flex w-full flex-col overflow-hidden">
       <header className="iron flex h-[80px] flex-none items-center gap-4 px-6">
         <ElderCrestSvg size={58} />
         <div><h1 className="brass-text font-display text-[27px] font-bold leading-none tracking-[.03em]">Gather the Expedition</h1><p className="mt-1 text-[15.500px] italic leading-none text-[#cdb98c]">Elder Seals, The Four Thresholds of Maine</p></div>
-        <button type="button" onClick={() => setArchive(true)} className="brass-btn ml-auto flex h-9 items-center gap-2 px-3.5 text-[14.5px] font-semibold"><LibraryBig size={16} />Study Archive{c.telemetry.archive.length > 0 && <span className="num rounded-[2px] bg-[#d9b563] px-1.5 text-[12.5px] font-semibold text-[#221706]" data-archive-count title="Expeditions on file">{c.telemetry.archive.length}</span>}</button>
+        <p className="mx-auto max-w-[400px] text-center text-[15.5px] leading-[19px] text-[#eadfc8]" data-reassurance>{REASSURANCE}</p>
+        <button type="button" onClick={() => setArchive(true)} className="brass-btn flex h-9 items-center gap-2 px-3.5 text-[14.5px] font-semibold"><LibraryBig size={16} />Study Archive{c.telemetry.archive.length > 0 && <span className="num rounded-[2px] bg-[#d9b563] px-1.5 text-[12.5px] font-semibold text-[#221706]" data-archive-count title="Expeditions on file">{c.telemetry.archive.length}</span>}</button>
         <button type="button" onClick={c.lockWard} className="brass-btn h-9 px-3.5 text-[14.5px] font-semibold">Lock Ward</button>
       </header>
       <div className="brass-rail flex-none" />
-      {c.mirroredSnapshot && c.mirroredSnapshot.state.outcome.status === 'ongoing' && <RecoveryBar controller={c} />}
+      {saved}
+      {mode === 'online' && <div className="flex-none px-4 pt-4 narrow:pt-3"><OnlineTable controller={c} onNotice={setNotice} onLeave={leave} /></div>}
       <div className="grid min-h-0 flex-1 grid-cols-[292px_1fr_292px] gap-4 p-4 narrow:grid-cols-[264px_1fr_264px] narrow:gap-3 short:p-3">
         <section className="iron scroll-brass flex min-h-0 flex-col gap-3.5 overflow-y-auto rounded-[4px] p-4 short:gap-2.5 short:p-3" style={{ boxShadow: 'inset 0 0 0 1.500px #8d6d30' }}>
           <div><H>How you will play</H>
-            <div className="space-y-1.5" role="radiogroup" aria-label="Mode">{MODES.map((m) => <button key={m.id} type="button" role="radio" aria-checked={mode === m.id} data-mode={m.id} onClick={() => { if (m.id !== mode) chooseMode(m.id); }} className={`brass-btn block w-full px-3 py-1.5 text-left ${mode === m.id ? 'is-on' : ''}`}><span className="block text-[15.500px] font-semibold leading-tight">{m.label}</span><span className="block text-[13.500px] leading-tight opacity-80">{m.note}</span></button>)}</div>
+            <div className="space-y-1.5" role="radiogroup" aria-label="Mode">{MODES.map((m) => <button key={m.id} type="button" role="radio" aria-checked={mode === m.id} data-mode={m.id} onClick={() => { if (m.id !== mode) chooseMode(m.id); }} className={`brass-btn block w-full px-3 py-1.5 text-left ${mode === m.id ? 'is-on' : ''}`}><span className="block text-[15.500px] font-semibold leading-tight">{m.label}</span><span className={`block text-[13.500px] leading-tight opacity-80 ${mode === 'online' && m.id !== mode ? 'short:hidden' : ''}`}>{m.note}</span></button>)}</div>
           </div>
-          {mode === 'online' ? <RoomPanel controller={c} onNotice={setNotice} /> : (
-            <div><H>Investigators in play</H>
-              <div className="flex gap-1.5" role="radiogroup" aria-label="Investigators in play">{([2, 3, 4] as const satisfies readonly PlayerCount[]).map((n) => <button key={n} type="button" role="radio" aria-checked={count === n} aria-label={`${n} Investigators`} data-party={n} onClick={() => (mode === 'solo' ? c.setSoloPartyCount(n) : c.updateLobbySettings({ targetPlayerCount: n }))} className={`brass-btn num h-9 flex-1 text-[17px] font-semibold ${count === n ? 'is-on' : ''}`}>{n}</button>)}</div>
-            </div>
-          )}
+          {mode !== 'online' && <div><H>Investigators in play</H>{partySize}</div>}
           <div><H>Difficulty{!isHost && <span className="ml-1.5 text-[13px] font-normal text-[#cdb98c]">set by the host</span>}</H>
             <div className="space-y-1.5" role="radiogroup" aria-label="Difficulty">{Object.values(DIFFICULTIES).map((d) => <button key={d.id} type="button" role="radio" aria-checked={difficulty === d.id} disabled={!isHost} onClick={() => c.updateLobbySettings({ difficulty: d.id })} className={`brass-btn block w-full px-3 py-1.5 text-left ${difficulty === d.id ? 'is-on' : ''}`}><span className="flex justify-between text-[15.500px] font-semibold leading-tight">{d.label}<span className="num text-[13px]">{d.totalClueCards} Clues</span></span><span className="mt-0.5 block text-[13px] leading-[15px] opacity-85">{d.description}</span></button>)}</div>
           </div>
           <SafeUndoSetting on={c.allowUndo} canEdit={isHost} onChange={(allowUndo) => c.updateLobbySettings({ allowUndo })} />
         </section>
         <section className="grid min-h-0 grid-cols-4 grid-rows-2 gap-3" aria-label="Investigators">
-          {INVESTIGATOR_IDS.map((id) => <InvestigatorCard key={id} id={id} claim={claimOf(id)} idleLabel={mode === 'online' ? (lobby && online ? 'Choose' : null) : `Give to Seat ${seatIndex + 1}`} onChoose={() => (mode === 'online' ? c.updateLocalPlayer({ selectedInvestigatorId: id }) : assign(id))} />)}
+          {INVESTIGATOR_IDS.map((id) => <InvestigatorCard key={id} id={id} claim={claimOf(id)} idleLabel={idleLabel} onChoose={() => choose(id)} />)}
           <div className="flex flex-col items-center justify-center gap-2 rounded-[4px] p-4 text-center" style={{ boxShadow: 'inset 0 0 0 1.500px rgb(217 181 99 / .45)', background: 'rgb(12 8 4 / .4)' }}>
-            <label className="brass-btn flex cursor-pointer items-center gap-2 px-3 py-2 text-[14.500px] font-semibold"><FileUp size={16} />Import JSON Save<input type="file" accept="application/json,.json" className="sr-only" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void importFile(f); }} /></label>
+            {importer}
             {importError ? <p role="alert" className="text-[14px] font-medium leading-snug text-[#ffb3a8]">{importError}</p> : <p className="text-[14px] italic leading-snug text-[#dcc899]">Resume an expedition from a saved file.</p>}
           </div>
         </section>
         <section className="iron flex min-h-0 flex-col rounded-[4px] p-4 short:p-3" style={{ boxShadow: 'inset 0 0 0 1.500px #8d6d30' }}>
           <div className="flex items-start justify-between gap-2"><H>Seated party</H>{mode !== 'online' && <button type="button" onClick={c.randomizeLocalSeats} title="Deal a fresh team to every seat" className="brass-btn mb-2 flex h-[27px] items-center gap-1.5 whitespace-nowrap px-2 text-[13px] font-semibold"><Shuffle size={13} className="narrow:hidden" />Randomize Party</button>}</div>
           <div className="scroll-brass -m-1 min-h-0 flex-1 space-y-2.5 overflow-y-auto p-1 short:space-y-2">
-            {mode === 'online'
-              ? players.map((p) => <PlayerRow key={p.playerId} player={p} isMe={p.playerId === c.localPlayerId} controller={c} />)
-              : c.localSeats.map((s, i) => <SeatRow key={i} seat={s} index={i} selected={i === seatIndex} onSelect={() => setSeat(i)} onChange={(patch) => patchSeat(i, patch)} />)}
+            {seats}
             {mode === 'online' && Array.from({ length: Math.max(0, 4 - players.length) }, (_, i) => <div key={i} className="flex h-[66px] items-center justify-center gap-2 rounded-[3px] border border-dashed border-[#8d6d30] text-[14px] italic text-[#cdb98c]"><Users size={15} />Empty seat</div>)}
           </div>
           <p className="my-2.5 text-center short:my-2 text-[14.500px] italic leading-snug" style={{ color: notice ? '#ffb3a8' : '#e6d3a4' }} role="status">{notice ?? status}</p>
-          <button type="button" disabled={!canLaunch} onClick={launch} className="gilt-btn h-[56px] flex-none font-display short:h-[50px] text-[18px] font-bold">{mode === 'online' && !isHost ? 'Host Launches' : 'Launch Expedition'}</button>
+          <button type="button" disabled={!canLaunch} onClick={launch} className="gilt-btn h-[56px] flex-none font-display short:h-[50px] text-[18px] font-bold">{launchLabel}</button>
         </section>
       </div>
-      {c.lastError && c.lastError !== c.roomStatus.errorMessage && <ErrorToast message={c.lastError} onDismiss={c.clearError} bottom={28} />}
-      {archive && <ArchiveModal telemetry={c.telemetry} github={github} onClose={() => setArchive(false)} />}
+      {extras}
     </main>
   );
 }

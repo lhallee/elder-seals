@@ -2,6 +2,7 @@ import { Eye, EyeOff } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { ElderCrestSvg } from '../assets/svgArtwork';
 import type { WardUnlockResult } from '../auth/wardGate';
+import { useKeyboardInset } from './mobileViewport';
 
 export interface WardGateProps {
   readonly onSubmit: (passphrase: string, remember: boolean) => Promise<WardUnlockResult>;
@@ -18,7 +19,7 @@ const GLYPHS = ['M-5-8V8M-5-2L5-8M-5 4L5-1', 'M0-8V8M-6-3L0-8 6-3', 'M-5 8V-8L5 
 
 function VaultDoor() {
   return (
-    <svg viewBox="-500 -500 1000 1000" className="absolute left-1/2 top-1/2 h-[1060px] w-[1060px] -translate-x-1/2 -translate-y-1/2" aria-hidden>
+    <svg viewBox="-500 -500 1000 1000" className="absolute left-1/2 top-1/2 h-[min(1060px,132vmin)] w-[min(1060px,132vmin)] max-w-none -translate-x-1/2 -translate-y-1/2 phone:h-[min(1060px,172vmin)] phone:w-[min(1060px,172vmin)]" aria-hidden>
       <defs>
         <radialGradient id="wg-door" cx=".42" cy=".34" r=".75"><stop offset="0" stopColor="#4d5557" /><stop offset=".5" stopColor="#262c2f" /><stop offset="1" stopColor="#0c1013" /></radialGradient>
         <filter id="wg-hammer" x="0" y="0" width="1" height="1"><feTurbulence type="turbulence" baseFrequency=".045" numOctaves="2" seed="5" result="n" /><feDiffuseLighting in="n" lightingColor="#d9c9a0" surfaceScale="2.200" result="l"><feDistantLight azimuth="235" elevation="58" /></feDiffuseLighting><feComposite in="l" in2="SourceGraphic" operator="in" /></filter>
@@ -63,6 +64,7 @@ export function WardGate({ onSubmit, inviteRoomCode = null }: WardGateProps) {
   const [remember, setRemember] = useState(true);
   const [failed, setFailed] = useState<WardUnlockResult['reason']>();
   const [busy, setBusy] = useState(false);
+  const keyboard = useKeyboardInset();
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -74,28 +76,31 @@ export function WardGate({ onSubmit, inviteRoomCode = null }: WardGateProps) {
   }
 
   return (
-    <main className="relative h-screen w-full overflow-hidden">
+    <main className="app-shell relative w-full overflow-hidden">
       <Headland />
       <VaultDoor />
       <svg style={{ overflow: 'visible' }} className="a-fog pointer-events-none absolute inset-x-[-10%] bottom-0 h-[420px] w-[120%]" viewBox="0 0 1700 420" preserveAspectRatio="none" aria-hidden>
         {([[200, 330, 430, 100], [760, 380, 520, 90], [1380, 310, 460, 120], [1000, 220, 340, 60]] as const).map(([x, y, rx, ry]) => <ellipse key={x} cx={x} cy={y} rx={rx} ry={ry} fill="url(#wg-fog)" />)}
       </svg>
-      <div className="relative z-10 flex h-full items-center justify-center">
-        <form onSubmit={submit} className={`parchment relative w-[416px] rounded-[4px] px-9 pb-7 pt-14 ${failed ? 'a-shudder' : ''}`} style={{ border: '3px solid #8d6d30', boxShadow: '0 0 0 1px #1b1206, 0 24px 60px rgb(0 0 0 / .75), inset 0 0 30px rgb(110 72 28 / .4)' }}>
+      {/* A keyboard takes its height from this layer alone, so the card centres in what is left and can still be scrolled. */}
+      <div className="absolute inset-x-0 top-0 z-10 overflow-y-auto overflow-x-hidden overscroll-none" style={{ bottom: keyboard }}>
+      <div className="flex min-h-full items-center justify-center px-[14px] py-14 phone:pb-5">
+        <form onSubmit={submit} className={`parchment relative w-[min(416px,calc(100vw-28px))] rounded-[4px] px-9 pb-7 pt-14 phone:px-6 phone:pb-5 phone:pt-12 ${failed ? 'a-shudder' : ''}`} style={{ border: '3px solid #8d6d30', boxShadow: '0 0 0 1px #1b1206, 0 24px 60px rgb(0 0 0 / .75), inset 0 0 30px rgb(110 72 28 / .4)' }}>
           <div className="absolute left-1/2 top-[-46px] -translate-x-1/2"><ElderCrestSvg size={92} /></div>
           <h1 className="text-center font-display text-[33px] font-bold leading-none tracking-[.03em]">Elder Seals</h1>
           <p className="mt-1.5 text-center text-[17px] italic text-[#7a2c24]">The Four Thresholds of Maine</p>
-          <div className="rule-ink my-4" />
+          <div className="rule-ink my-4 phone:my-3" />
           {inviteRoomCode && <p role="status" className="-mt-1 mb-3.5 rounded-[3px] px-3 py-2 text-center text-[15px] font-semibold leading-[19px] text-[#4a3208]" style={{ background: 'linear-gradient(180deg, rgb(246 224 160 / .85), rgb(208 168 80 / .55))', boxShadow: 'inset 0 0 0 1px #a37e38' }}>Invited to Room <span className="num whitespace-nowrap">{inviteRoomCode}</span> — Speak the Ward to join</p>}
           <label htmlFor="ward" className="font-display text-[15px] font-bold">Speak the Ward</label>
           <div className="relative mt-1.5">
-            <input id="ward" className="field h-[44px] pr-11 text-[18px]" type={visible ? 'text' : 'password'} value={phrase} onChange={(e) => { setPhrase(e.target.value); setFailed(undefined); }} placeholder="Passphrase" autoComplete="current-password" aria-invalid={failed !== undefined} aria-describedby={failed ? 'ward-error' : undefined} style={failed ? { boxShadow: '0 0 0 2px #a12b3d' } : undefined} />
-            <button type="button" onClick={() => setVisible((v) => !v)} aria-label={visible ? 'Hide passphrase' : 'Show passphrase'} className="absolute right-1.5 top-1/2 -translate-y-1/2 rounded p-1.5 hover:bg-black/10">{visible ? <EyeOff size={18} /> : <Eye size={18} />}</button>
+            <input id="ward" className="field h-[44px] pr-11 phone:!pr-12 text-[18px]" type={visible ? 'text' : 'password'} value={phrase} onChange={(e) => { setPhrase(e.target.value); setFailed(undefined); }} placeholder="Passphrase" autoComplete="current-password" aria-invalid={failed !== undefined} aria-describedby={failed ? 'ward-error' : undefined} style={failed ? { boxShadow: '0 0 0 2px #a12b3d' } : undefined} />
+            <button type="button" onClick={() => setVisible((v) => !v)} aria-label={visible ? 'Hide passphrase' : 'Show passphrase'} className="absolute right-1.5 top-1/2 -translate-y-1/2 rounded p-1.5 hover:bg-black/10 phone:right-0 phone:flex phone:items-center phone:justify-center">{visible ? <EyeOff size={18} /> : <Eye size={18} />}</button>
           </div>
           <p id="ward-error" role="alert" className="mb-1.5 mt-1.5 min-h-[40px] text-[15px] font-medium leading-[19px] text-[#8d1f31]">{failed && REFUSAL[failed]}</p>
-          <label className="flex cursor-pointer items-center gap-2 text-[15.500px]"><input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} className="h-4 w-4 accent-[#2c8c6e]" />Remember on this browser</label>
-          <button type="submit" disabled={busy} className="gilt-btn mt-4 h-[48px] w-full font-display text-[17px] font-bold">{busy ? 'Turning the lock' : 'Unseal the Threshold'}</button>
+          <label className="flex cursor-pointer items-center gap-2 text-[15.500px] phone:min-h-[44px]"><input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} className="h-4 w-4 accent-[#2c8c6e]" />Remember on this browser</label>
+          <button type="submit" disabled={busy} className="gilt-btn mt-4 phone:mt-2 h-[48px] w-full font-display text-[17px] font-bold">{busy ? 'Turning the lock' : 'Unseal the Threshold'}</button>
         </form>
+      </div>
       </div>
     </main>
   );

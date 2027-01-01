@@ -1,4 +1,5 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Crosshair, Megaphone, Minus, Plus, X } from 'lucide-react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import {
   BusStopBadgeSvg, CultistTokenSvg, GateSigilSvg, InvestigatorPawnSvg, LOCATION_GLYPH, MaineNauticalBackdropSvg,
   SanctuaryBadgeSvg, ShoggothMoveIconSvg, ShoggothTokenSvg, StartStationBadgeSvg, TOWN_SECONDARY, TownEmblemSvg, type GateSigilStatus,
@@ -8,7 +9,9 @@ import { computeShortestDistance } from '../engine/board';
 import type { BoardEdge, GateState, InvestigatorId, InvestigatorState, LocationId, LocationState, TownId } from '../engine/types';
 import type { BoardPing } from '../net';
 import { LABEL_HEIGHT, NODE_LAYOUT, TOWN_TITLE_OFFSET, edgePath, findEdge, labelWidth, nodeRadius, routePath } from './boardLayout';
+import { chartFrame } from './mobileViewport';
 import { entryRisk, shoggothRoute, walkActions, type RouteStep, type ShoggothRoute, type ThreatLens } from './tacticalCues';
+import { useChartGestures } from './useChartGestures';
 
 export type TravelMode = 'walk' | 'bus' | 'gate' | 'target';
 
@@ -24,6 +27,16 @@ export interface BoardSpotlight {
   readonly towns?: readonly TownId[];
   /** `plan` lights a place in brass while the party weighs it up. Events keep the alarm red. */
   readonly tone?: 'alarm' | 'plan';
+  /** Number of the event behind it, so two in one place still count as two. */
+  readonly seq?: number;
+}
+
+/** What a phone adds to the board: a chart moved by touch, and a card for the place last tapped. */
+export interface TouchBoard {
+  readonly landscape: boolean;
+  /** Offered on the card when the place tapped can be walked to at once. */
+  readonly walkTo: ((id: LocationId) => void) | null;
+  readonly onClosePeek: () => void;
 }
 
 export interface BoardMapProps {
@@ -51,6 +64,8 @@ export interface BoardMapProps {
   readonly onPing?: (id: LocationId) => void;
   /** Pixels at the left edge lying under the Chronicle, which the hover card stays clear of. */
   readonly coveredLeft?: number;
+  /** Set on a phone, where the chart pans and zooms. */
+  readonly touch?: TouchBoard | null;
 }
 
 /** The chart cropped to its content, so the board fills as much of its fixed slot as it can. */
@@ -147,14 +162,14 @@ function Medallion({ id, gate }: { id: LocationId; gate: GateState | undefined }
   );
 }
 
-function LabelPill({ id, hot }: { id: LocationId; hot: boolean }) {
+function LabelPill({ id, hot, keep = false }: { id: LocationId; hot: boolean; keep?: boolean }) {
   const loc = LOCATIONS[id];
   const [dx, dy] = NODE_LAYOUT[id].label;
   const w = labelWidth(loc.name);
   const [x, y] = [loc.coords.x + dx, loc.coords.y + dy];
   const h = LABEL_HEIGHT;
   return (
-    <g transform={`translate(${x} ${y})`} data-label={id}><g className="map-label">
+    <g transform={`translate(${x} ${y})`} data-label={id} data-keep={keep || undefined}><g className="map-label">
       <path d={`M${-w / 2} ${-h / 2}H${w / 2}L${w / 2 - 4} 0 ${w / 2} ${h / 2}H${-w / 2}L${-w / 2 + 4} 0Z`} fill={hot ? '#fff3cf' : '#f1e6cb'} stroke="#241b13" strokeWidth="1.100" />
       <path d={`M${-w / 2 + 6} ${h / 2 - 2.200}H${w / 2 - 6}`} stroke={TOWNS[loc.town].accentHex} strokeWidth="1.700" />
       <text y="3.300" textAnchor="middle" fontSize="12.400" fontWeight="600" fill="#1c130b" fontFamily="var(--font-body)">{loc.name}</text>
@@ -166,12 +181,12 @@ function TownTitle({ id, warded }: { id: TownId; warded: boolean }) {
   const t = TOWNS[id];
   const [ox, oy] = TOWN_TITLE_OFFSET[id];
   return (
-    <g transform={`translate(${t.labelPosition.x + ox} ${t.labelPosition.y + oy})`} data-town={id}>
+    <g transform={`translate(${t.labelPosition.x + ox} ${t.labelPosition.y + oy})`} data-town={id}><g className="map-town">
       {warded && <ellipse rx="86" ry="22" cy="-3" fill="url(#es-halo-ward)" className="a-glow" />}
       <TownEmblemSvg town={id} cx={-t.name.length * 6.6 - 19} cy={0} size={27} />
       <text textAnchor="middle" x="4" fontSize="16.5" fontWeight="700" letterSpacing="1.8" fill="#1f140a" stroke="#eadab4" strokeWidth="3.200" paintOrder="stroke" fontFamily="var(--font-display)">{t.name.toUpperCase()}</text>
-      <text textAnchor="middle" x="4" y="11.500" fontSize="10" fontWeight="600" fontStyle="italic" fill="#3e2412" stroke="#eadab4" strokeWidth="2.400" paintOrder="stroke" fontFamily="var(--font-body)">{t.region}</text>
-    </g>
+      <text className="map-region" textAnchor="middle" x="4" y="11.500" fontSize="10" fontWeight="600" fontStyle="italic" fill="#3e2412" stroke="#eadab4" strokeWidth="2.400" paintOrder="stroke" fontFamily="var(--font-body)">{t.region}</text>
+    </g></g>
   );
 }
 
@@ -256,6 +271,59 @@ function Inspector({ id, props, route, box, brief }: { id: LocationId; props: Bo
   );
 }
 
+const PEEK_CHIP = 'rounded-[3px] px-2 py-[3px] text-[13px] font-semibold leading-[17px]';
+const PLAIN = { color: '#2b1d10', background: 'rgb(90 62 28 / .18)' };
+const DIRE = { color: '#fff0dc', background: '#9c1530' };
+
+/** The phone's answer to the hover card: one tapped place, docked over the foot of the chart. */
+function LocationPeek({ id, props, touch, route }: { id: LocationId; props: BoardMapProps; touch: TouchBoard; route: ShoggothRoute | null }) {
+  const loc = LOCATIONS[id];
+  const { cultists } = props.locations[id];
+  const gate = loc.isGate ? props.gates[loc.town] : undefined;
+  const mover = props.traveller ?? null;
+  const risk = mover && mover.locationId !== id ? entryRisk(id, props.locations, mover, props.immune ?? false) : 'none';
+  const here = props.pawns.filter((p) => p.locationId === id);
+  const journey = mover && journeyNote(id, mover);
+  const kinds = [gate && (gate.warded ? 'Warded Gate' : gate.sealed ? 'Sealed Gate' : 'Open Gate'), loc.isBusStop && 'Bus Stop', loc.isSanctuary && 'Sanctuary', loc.isStart && 'Start'].filter(Boolean);
+  const near = route !== null && (route.onGate || route.distance === 1);
+  const steps = route && (route.onGate ? 'Shoggoth on an open Gate: awakens on its next move!' : !Number.isFinite(route.distance) ? 'Shoggoth, with no open Gate to seek' : route.distance === 1 ? 'Shoggoth 1 step from a Gate, then an Awakening!' : `Shoggoth ${route.distance} steps from a Gate`);
+  return (
+    <section data-peek={id} aria-label={`${loc.name}, ${TOWNS[loc.town].name}`} className="parchment a-stage absolute inset-x-2 bottom-2 z-20 mx-auto max-w-[520px] rounded-[6px] p-2" style={{ border: '2px solid #8d6d30', boxShadow: '0 10px 26px rgb(0 0 0 / .7)' }}>
+      <div className="flex items-center gap-2">
+        <TownEmblemSvg town={loc.town} size={38} className="flex-none" />
+        <div className="min-w-0 flex-1 leading-tight"><h2 className="truncate font-display text-[15px] font-bold leading-[18px]">{loc.name}</h2><p className="truncate text-[13px] italic" style={{ color: TOWN_SECONDARY[loc.town] }}>{[TOWNS[loc.town].name, ...kinds].join(' · ')}</p></div>
+        {props.onPing && <button type="button" data-peek-ping onClick={() => props.onPing!(id)} className="brass-btn flex h-11 flex-none items-center gap-1.5 px-3 text-[14px] font-semibold"><Megaphone size={16} />Ping</button>}
+        <button type="button" onClick={touch.onClosePeek} aria-label="Close" className="-mr-1 flex h-11 w-11 flex-none items-center justify-center rounded-[4px] active:bg-black/10"><X size={20} /></button>
+      </div>
+      <div className="mt-1.5 flex flex-wrap gap-1.5">
+        <span className={PEEK_CHIP} style={cultists === 3 ? DIRE : PLAIN}>{cultists === 3 ? 'Cultists 3 of 3. One more awakens an Old One!' : `Cultists ${cultists} of 3`}</span>
+        {steps && <span data-peek-shoggoth className={PEEK_CHIP} style={near ? DIRE : { color: '#f6e8ff', background: '#4b2a7c' }}>{steps}</span>}
+        {journey && <span data-peek-roads className={PEEK_CHIP} style={PLAIN}>{journey}</span>}
+        {risk === 'insanity' && <span data-entry-risk={risk} className={PEEK_CHIP} style={{ color: '#ffe3f2', background: '#8a1060' }}>Sanity roll on entry. Insanity risk!</span>}
+        {risk === 'roll' && <span data-entry-risk={risk} className={PEEK_CHIP} style={{ color: '#f1e2ff', background: '#5b2a8c' }}>Sanity roll on entry</span>}
+        {risk === 'immune' && <span data-entry-risk={risk} className={PEEK_CHIP} style={{ color: '#dcffef', background: '#1f5a47' }}>No roll while the Strongbox holds</span>}
+        {here.length > 0 && <span className={PEEK_CHIP} style={{ color: '#2b1d10', background: 'rgb(217 164 65 / .42)' }}>{here.map((p) => INVESTIGATORS[p.id].name).join(', ')}</span>}
+      </div>
+      {touch.walkTo && <button type="button" data-peek-walk onClick={() => touch.walkTo!(id)} className="gilt-btn mt-2 h-11 w-full font-display text-[15px] font-bold">Walk Here</button>}
+    </section>
+  );
+}
+
+/** Map controls at the chart's corner. Each answers to a full thumb, though it looks smaller. */
+function ZoomPills({ landscape, onZoom, onFit, onMe }: { landscape: boolean; onZoom: (factor: number) => void; onFit: () => void; onMe: () => void }) {
+  const pill = (name: string, label: string, icon: ReactNode, run: () => void) => (
+    <button type="button" data-map-control={name} aria-label={label} onClick={run} className="group flex h-11 w-11 items-center justify-center"><span className="flex h-[36px] w-[38px] items-center justify-center rounded-[7px] text-[13px] font-bold text-[#ffe9b8] group-active:brightness-150" style={{ background: 'rgb(20 16 10 / .82)', boxShadow: 'inset 0 0 0 1.5px #a37e38, 0 2px 6px rgb(0 0 0 / .5)' }}>{icon}</span></button>
+  );
+  return (
+    <div className={`absolute right-0.5 top-0.5 z-10 flex ${landscape ? 'flex-col' : ''}`} role="group" aria-label="Map view">
+      {pill('in', 'Zoom in', <Plus size={18} />, () => onZoom(1.45))}
+      {pill('out', 'Zoom out', <Minus size={18} />, () => onZoom(1 / 1.45))}
+      {pill('fit', 'Fit the whole chart', 'Fit', onFit)}
+      {pill('me', 'Find my investigator', <span className="flex flex-col items-center"><Crosshair size={14} /><span className="text-[12px] leading-[12px]">Me</span></span>, onMe)}
+    </div>
+  );
+}
+
 /** A point two thirds along a road, with its heading, where an arrowhead clears both medallions. */
 function roadArrow({ from, to }: RouteStep): { readonly x: number; readonly y: number; readonly angle: number } {
   const edge = findEdge(from, to);
@@ -317,7 +385,7 @@ const LEGEND: readonly { readonly ink: string; readonly label: string; readonly 
 /** Kept to the open margin west of the chart, clear of every name on it. */
 function LensLegend({ left }: { left: number }) {
   return (
-    <ul className="a-stage pointer-events-none absolute bottom-2 z-10 space-y-1 whitespace-nowrap rounded-[3px] px-3 py-2 text-[13.5px] leading-[17px] font-semibold text-[#f3e6c6]" style={{ left, background: 'rgb(18 14 9 / .88)', boxShadow: 'inset 0 0 0 1px #8d6d30' }} aria-label="Threat Lens key" data-lens-legend>
+    <ul className="a-stage pointer-events-none absolute bottom-2 z-10 space-y-1 whitespace-nowrap rounded-[3px] px-3 py-2 phone:bottom-auto phone:top-2 phone:space-y-0 phone:px-2 phone:py-1 phone:text-[12.5px] text-[13.5px] leading-[17px] font-semibold text-[#f3e6c6]" style={{ left, background: 'rgb(18 14 9 / .88)', boxShadow: 'inset 0 0 0 1px #8d6d30' }} aria-label="Threat Lens key" data-lens-legend>
       {LEGEND.map((l) => <li key={l.label} className="flex items-center gap-2"><span className="flex w-[20px] justify-center"><span className={l.dashed ? 'w-full border-t-[3px] border-dashed' : 'h-[13px] w-[13px] rounded-full border-[3px]'} style={{ borderColor: l.ink }} /></span>{l.label}</li>)}
     </ul>
   );
@@ -364,7 +432,7 @@ function TravelLines({ from, to, mode, via, hovered }: { from: LocationId; to: r
 const MODE_INK: Readonly<Record<TravelMode, string>> = { walk: '#ffe08a', bus: '#ffcf62', gate: '#d98bff', target: '#7fffd0' };
 
 export function BoardMap(props: BoardMapProps) {
-  const { locations, gates, pawns, activeInvestigatorId, reachable = [], travelMode = null, travelFrom = null, travelVia = {}, spotlight = null, focusLocation = null, onLocationClick, lens = null, pings = [], onPing } = props;
+  const { locations, gates, pawns, activeInvestigatorId, reachable = [], travelMode = null, travelFrom = null, travelVia = {}, spotlight = null, focusLocation = null, onLocationClick, lens = null, pings = [], onPing, touch = null } = props;
   const [hovered, setHovered] = useState<LocationId | null>(null);
   const frame = useRef<HTMLDivElement>(null);
   const [box, setBox] = useState<{ readonly w: number; readonly h: number } | null>(null);
@@ -374,6 +442,19 @@ export function BoardMap(props: BoardMapProps) {
     watch.observe(el);
     return () => watch.disconnect();
   }, []);
+  const touched = touch !== null;
+  const chartBox = useMemo(() => (touched && box && box.w > 0 && box.h > 0 ? chartFrame(box.w, box.h, VIEW.width, VIEW.height) : null), [touched, box]);
+  const gestures = useChartGestures({
+    enabled: touched, frame: chartBox, chartTop: VIEW.y, home: pawns.find((p) => p.id === activeInvestigatorId)?.locationId ?? null,
+    onTapNode: (id) => onLocationClick?.(id), onTapOpen: () => touch?.onClosePeek(), onHoldNode: (id) => onPing?.(id),
+  });
+  const { reveal } = gestures;
+  // A phone zoomed in on one town still follows the story to the next, and the aim to its targets.
+  const stageKey = touched && spotlight && spotlight.locations.length > 0 ? `${spotlight.seq ?? ''}:${spotlight.locations.join()}` : '';
+  useEffect(() => { if (stageKey) reveal(spotlight!.locations); }, [stageKey, reveal]);
+  const aimKey = touched && travelMode && reachable.length > 0 ? `${travelMode}:${reachable.join()}` : '';
+  useEffect(() => { if (aimKey) reveal(travelFrom ? [travelFrom, ...reachable] : reachable); }, [aimKey, reveal]);
+  useEffect(() => { if (touched && focusLocation) reveal([focusLocation], 130); }, [touched, focusLocation, reveal]);
   const hot = useMemo(() => new Set(reachable), [reachable]);
   const lit = new Set(spotlight?.locations ?? []);
   const planning = spotlight?.tone === 'plan';
@@ -392,10 +473,12 @@ export function BoardMap(props: BoardMapProps) {
 
   return (
     <div ref={frame} className="relative h-full w-full">
-      <svg data-board viewBox={`0 ${VIEW.y} ${VIEW.width} ${VIEW.height}`} preserveAspectRatio="xMidYMid meet" className="block h-full w-full" style={{ overflow: 'visible' }} role="group" aria-label="Chart of the Maine coast with 24 locations">
+      {touch && <div ref={gestures.paper} className="chart-paper absolute inset-0"><svg viewBox={`0 ${VIEW.y} ${VIEW.width} ${VIEW.height}`} preserveAspectRatio="xMidYMid meet" className="block h-full w-full" style={{ overflow: 'visible' }} aria-hidden><MaineNauticalBackdropSvg /></svg></div>}
+      <svg ref={gestures.svg} data-board data-board-map viewBox={`0 ${VIEW.y} ${VIEW.width} ${VIEW.height}`} preserveAspectRatio="xMidYMid meet" className={`block h-full w-full ${touch ? 'touch-chart relative' : ''}`} style={{ overflow: 'visible' }} role="group" aria-label="Chart of the Maine coast with 24 locations" {...(touch ? gestures.handlers : {})}>
         <defs><radialGradient id="es-halo-plan"><stop offset="0" stopColor="#ffe9a8" stopOpacity=".85" /><stop offset=".55" stopColor="#f0b84a" stopOpacity=".38" /><stop offset="1" stopColor="#f0b84a" stopOpacity="0" /></radialGradient><marker id="es-arrow" viewBox="0 0 12 12" refX="7" refY="6" markerWidth="4.200" markerHeight="4.200" orient="auto-start-reverse"><path d="M0 0L12 6 0 12 3 6Z" fill="#ffd6e6" stroke="#5a0f3a" strokeWidth=".8" /></marker></defs>
-        <MaineNauticalBackdropSvg />
-  
+        <g ref={gestures.chart}>
+        {!touch && <MaineNauticalBackdropSvg />}
+
         {TOWN_IDS.filter((t) => gates[t].warded).map((t) => {
           const own = LOCATION_IDS.filter((id) => LOCATIONS[id].town === t).map((id) => LOCATIONS[id].coords);
           const cx = own.reduce((s, p) => s + p.x, 0) / own.length;
@@ -431,15 +514,18 @@ export function BoardMap(props: BoardMapProps) {
               role="button"
               aria-label={`${loc.name}, ${TOWNS[loc.town].name}. ${locations[id].cultists} Cultists, ${locations[id].shoggoths} Shoggoths.`}
               style={{ cursor: 'pointer', outline: 'none', opacity: lens && !lens.marked.has(id) ? 0.4 : 1, transition: 'opacity .25s' }}
-              onMouseEnter={() => setHovered(id)}
-              onMouseLeave={() => setHovered(null)}
-              onFocus={() => setHovered(id)}
-              onBlur={() => setHovered(null)}
-              onMouseDown={(e) => { if (e.shiftKey) e.preventDefault(); }}
-              onClick={(e) => { if (e.shiftKey && onPing) onPing(id); else onLocationClick?.(id); }}
-              onContextMenu={(e) => { if (onPing) { e.preventDefault(); onPing(id); } }}
+              {...(touch ? {} : {
+                onMouseEnter: () => setHovered(id),
+                onMouseLeave: () => setHovered(null),
+                onFocus: () => setHovered(id),
+                onBlur: () => setHovered(null),
+                onMouseDown: (e: MouseEvent) => { if (e.shiftKey) e.preventDefault(); },
+                onClick: (e: MouseEvent) => { if (e.shiftKey && onPing) onPing(id); else onLocationClick?.(id); },
+                onContextMenu: (e: MouseEvent) => { if (onPing) { e.preventDefault(); onPing(id); } },
+              })}
               onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onLocationClick?.(id); } }}
             >
+              {touch && <g transform={`translate(${x} ${y})`}><circle r="1" className="map-hit" data-hit={id} fill="transparent" /></g>}
               {hot.has(id) && <g transform={`translate(${x} ${y})`} data-hot={id}><circle r={r + 8} fill={ink} opacity={travelMode ? 0.34 : 0.2} /><circle r={r + 5} fill="none" stroke="#241204" strokeWidth="5" opacity=".55" /><circle r={r + 5} fill="none" stroke={ink} strokeWidth={travelMode || hovered === id ? 3.4 : 2.2} className="a-pulse" /></g>}
               {lit.has(id) && <g transform={`translate(${x} ${y})`} data-lit={id}><circle r={r + 26} fill={planning ? 'url(#es-halo-plan)' : 'url(#es-halo-red)'} className="a-glow" /><circle r={r + 9} fill="none" stroke={planning ? '#ffe08a' : '#ff5f8d'} strokeWidth="4" className="a-pulse" /><circle r={r + 14} fill="none" stroke={planning ? '#8d6d30' : '#c79bff'} strokeWidth="2" strokeDasharray="12 7" className="a-spin-fast" /></g>}
               {wave !== undefined && <g transform={`translate(${x} ${y})`} data-lens-hot={wave}><circle r={r + 12} fill="#ffb02e" opacity=".26" /><circle r={r + 9} fill="none" stroke="#2a1603" strokeWidth="6" opacity=".7" /><circle r={r + 9} fill="none" stroke="#ffb02e" strokeWidth="3.4" opacity={wave === 1 ? 1 : 0.6} /></g>}
@@ -449,7 +535,7 @@ export function BoardMap(props: BoardMapProps) {
               <Medallion id={id} gate={gate} />
               {lens?.movers.has(id) && <g data-lens-mover={id}><circle cx={x - r * 0.78} cy={y - r * 0.78} r="12" fill="#0b1f19" stroke="#7fe0a8" strokeWidth="2" /><ShoggothMoveIconSvg cx={x - r * 0.78} cy={y - r * 0.78} size={19} /></g>}
               {wave !== undefined && lens!.waves > 1 && <g transform={`translate(${x + r * 0.82} ${y - r * 0.82})`}><circle r="9.5" fill="#3a1d02" stroke="#ffb02e" strokeWidth="2" /><text y="4.400" textAnchor="middle" fontSize="12.500" fontWeight="700" fill="#ffe3a0" fontFamily="var(--font-mono)">{wave}</text></g>}
-              <LabelPill id={id} hot={hot.has(id) || inspected === id || hovered === id} />
+              <LabelPill id={id} hot={hot.has(id) || inspected === id || hovered === id} keep={inspected === id || lit.has(id)} />
             </g>
           );
         })}
@@ -474,9 +560,12 @@ export function BoardMap(props: BoardMapProps) {
           })}
         </g>
         {pings.map((p) => <PingRipple key={p.id} ping={p} />)}
+        </g>
       </svg>
       {lens && <LensLegend left={(props.coveredLeft ?? 0) + 8} />}
-      {inspected && box && <Inspector key={`${inspected}-${brief}`} id={inspected} props={props} route={hunting} box={box} brief={brief} />}
+      {touch && <ZoomPills landscape={touch.landscape} onZoom={gestures.zoomBy} onFit={gestures.fit} onMe={gestures.toMe} />}
+      {touch && focusLocation && <LocationPeek id={focusLocation} props={props} touch={touch} route={hunting} />}
+      {!touch && inspected && box && <Inspector key={`${inspected}-${brief}`} id={inspected} props={props} route={hunting} box={box} brief={brief} />}
     </div>
   );
 }

@@ -8,6 +8,7 @@ import { tradeInvolves, tradesOf } from './ActionModals';
 import { ClueCardView, RelicPills } from './Cards';
 import { Dialog } from './Dialog';
 import { HandCount, MindPill, RoleSideCard, SanityRow, sideRules } from './InvestigatorSheet';
+import { usePhoneLayout } from './mobileViewport';
 import { SEAL_STRIP_ORDER, clueGroups, relicsIn, sealModifiers, sealReadiness, type ClueGroup, type SealReadiness } from './teamInventory';
 
 export interface TeamInventoryModalProps {
@@ -39,7 +40,7 @@ function SealTile({ seal }: { seal: SealReadiness }) {
       <div className="min-w-0 flex-1">
         <div className="flex items-baseline justify-between gap-1"><span className="truncate font-display text-[14px] font-bold leading-[17px]">{name}</span><span className="num flex-none text-[13px] font-semibold">{closed ? `${seal.held} held` : `${seal.held}/${seal.needed}${seal.needsConnected ? ' +1' : ''}`}</span></div>
         <div className="mt-[3px] flex items-center justify-between gap-1">
-          <span className="flex items-center gap-[3px]" aria-hidden>
+          <span className="flex items-center gap-[3px] phone:hidden" aria-hidden>
             {!closed && Array.from({ length: seal.needed }, (_, i) => <span key={i} className="h-[12px] w-[9px] rounded-[1.5px]" style={i < seal.held ? { background: accentHex, boxShadow: 'inset 0 0 0 1px #241b13' } : { boxShadow: 'inset 0 0 0 1px rgb(36 27 19 / .55)' }} />)}
           </span>
           <span className="flex flex-none items-center gap-[3px] whitespace-nowrap rounded-[2px] px-1.5 text-[12.5px] font-semibold leading-[17px]" style={pill}>{seal.status !== 'open' && <Check size={12} strokeWidth={3} />}{word}</span>
@@ -86,7 +87,7 @@ function RelicRow({ card, onPlay }: { card: RelicCard; onPlay: (() => void) | nu
 
 /* ------------------------------------ Columns ------------------------------------ */
 
-function Whereabouts({ inv, active, table, onTrade }: { inv: InvestigatorState; active: InvestigatorState; table: GameState; onTrade: (() => void) | null }) {
+export function Whereabouts({ inv, active, table, onTrade }: { inv: InvestigatorState; active: InvestigatorState; table: GameState; onTrade: (() => void) | null }) {
   const loc = LOCATIONS[inv.locationId];
   const town = TOWNS[loc.town].name;
   const box = 'flex min-h-[40px] items-center gap-1.5 rounded-[3px] px-2 py-1 text-[13px] leading-[15.500px]';
@@ -142,7 +143,7 @@ function HandColumn({ inv, active, table, focused, playableUids, onTrade, onPlay
         </div>
       </header>
       <div className="flex-none"><Whereabouts inv={inv} active={active} table={table} onTrade={onTrade} /></div>
-      <div className="card-tray scroll-brass min-h-[120px] flex-1 space-y-2.5 overflow-y-auto overflow-x-hidden rounded-[3px] px-2 pb-2 pt-3">
+      <div className="card-tray scroll-brass min-h-[120px] flex-1 phone:min-h-0 space-y-2.5 overflow-y-auto overflow-x-hidden rounded-[3px] px-2 pb-2 pt-3">
         {side && <RoleSideCard id={inv.id} insane={side === 'insane'} onFlip={() => setSide(side === 'insane' ? 'sane' : 'insane')} />}
         {inv.hand.length === 0 && <p className="py-6 text-center text-[15px] italic text-[#cdb98c]">Empty hand</p>}
         {groups.length > 0 && <div className="flex flex-wrap justify-center gap-x-2.5 gap-y-1.5">{groups.map((g) => <ClueFan key={g.town} group={g} tradeable={g.town === here} />)}</div>}
@@ -158,13 +159,14 @@ export function TeamInventoryModal({ table, activeId, legal, playableUids, focus
   const active = party.find((i) => i.id === activeId)!;
   const trades = useMemo(() => tradesOf(table, legal), [table, legal]);
   const modifiers = sealModifiers(table);
+  const { isPhone, isLandscapePhone } = usePhoneLayout();
   return (
     <Dialog
       title="All Hands" dense width={WIDTH[party.length]} onClose={onClose}
       note={<span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[14.5px] leading-[19px]"><span className="italic">{modifiers.length > 0 ? 'One investigator must hold every Clue a seal costs.' : 'A seal costs 5 matching Clues, all from one hand.'}</span>{modifiers.map((m) => <span key={m} className="rounded-[2px] border border-[#8d6d30] bg-white/35 px-1.5 text-[13px] font-semibold leading-[18px]">{m}</span>)}</span>}
     >
-      <div className="grid flex-none grid-cols-4 gap-2" role="group" aria-label="Team Clues by town">{SEAL_STRIP_ORDER.map((t) => <SealTile key={t} seal={sealReadiness(table, t)} />)}</div>
-      <div className="mt-2.5 grid min-h-0 flex-1 gap-2.5 short:mt-2 short:gap-2" style={{ gridTemplateColumns: `repeat(${party.length}, minmax(0, 1fr))`, gridTemplateRows: 'minmax(0, 1fr)' }}>
+      <div className="grid flex-none grid-cols-4 gap-2 phone:grid-cols-2 phone:gap-1.5 lying:grid-cols-4" role="group" aria-label="Team Clues by town">{SEAL_STRIP_ORDER.map((t) => <SealTile key={t} seal={sealReadiness(table, t)} />)}</div>
+      <div className="mt-2.5 grid min-h-0 flex-1 gap-2.5 short:mt-2 short:gap-2" style={isPhone ? { gridTemplateColumns: `repeat(${isLandscapePhone ? 2 : 1}, minmax(0, 1fr))` } : { gridTemplateColumns: `repeat(${party.length}, minmax(0, 1fr))`, gridTemplateRows: 'minmax(0, 1fr)' }}>
         {party.map((inv) => (
           <HandColumn
             key={inv.id} inv={inv} active={active} table={table} focused={inv.id === focusId} playableUids={playableUids} onPlayRelic={onPlayRelic}

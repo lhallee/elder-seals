@@ -76,16 +76,16 @@ export function RulesModal({ initialTab = 'Turn Flow', onClose }: RulesModalProp
   const q = query.trim().toLowerCase();
   const shown = useMemo(() => ENTRIES.filter((x) => (q ? `${x.title} ${x.note ?? ''} ${x.body.join(' ')}`.toLowerCase().includes(q) : x.tab === tab)), [q, tab]);
   return (
-    <div className="absolute inset-0 z-[80] flex items-center justify-center bg-[#050302]/75 p-6" onClick={onClose}>
-      <div role="dialog" aria-modal="true" aria-label="Field manual" onClick={(ev) => ev.stopPropagation()} className="parchment a-rise flex h-[800px] max-h-full w-[1120px] max-w-full flex-col rounded-[4px] p-7" style={{ border: '3px solid #8d6d30', boxShadow: '0 30px 80px rgb(0 0 0 / .8)' }}>
-        <div className="flex items-center justify-between gap-6">
-          <div><h2 className="font-display text-[28px] font-bold leading-none">Field Manual, 1926</h2><p className="mt-1.5 text-[16px] italic text-[#7a2c24]">For investigators on the coast of Maine</p></div>
-          <div className="flex items-center gap-3"><div className="relative w-[290px]"><Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2" /><input className="field h-10 pl-9 text-[16px]" style={{ paddingLeft: 36 }} placeholder="Search every rule" aria-label="Search the rules" value={query} onChange={(ev) => setQuery(ev.target.value)} /></div><button type="button" onClick={onClose} aria-label="Close the manual" className="rounded p-1.5 hover:bg-black/10"><X size={24} /></button></div>
+    <div className="absolute inset-0 z-[80] flex items-center justify-center bg-[#050302]/75 p-6 phone:px-1.5 phone:pb-[max(6px,env(safe-area-inset-bottom))] phone:pt-[max(6px,env(safe-area-inset-top))]" onClick={onClose}>
+      <div role="dialog" aria-modal="true" aria-label="Field manual" onClick={(ev) => ev.stopPropagation()} className="parchment a-rise flex h-[800px] max-h-full w-[1120px] max-w-full flex-col rounded-[4px] p-7 phone:max-h-[min(100%,92dvh)] phone:p-3" style={{ border: '3px solid #8d6d30', boxShadow: '0 30px 80px rgb(0 0 0 / .8)' }}>
+        <div className="flex items-center justify-between gap-6 phone:flex-col phone:items-stretch phone:gap-1.5 lying:flex-row lying:items-center">
+          <div><h2 className="font-display text-[28px] font-bold leading-none phone:text-[20px]">Field Manual, 1926</h2><p className="mt-1.5 text-[16px] italic text-[#7a2c24] phone:hidden">For investigators on the coast of Maine</p></div>
+          <div className="flex items-center gap-3 phone:gap-1"><div className="relative w-[290px] phone:w-auto phone:flex-1"><Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2" /><input className="field h-10 pl-9 text-[16px]" style={{ paddingLeft: 36 }} placeholder="Search every rule" aria-label="Search the rules" value={query} onChange={(ev) => setQuery(ev.target.value)} /></div><button type="button" onClick={onClose} aria-label="Close the manual" className="rounded p-1.5 hover:bg-black/10 phone:flex phone:items-center phone:justify-center"><X size={24} /></button></div>
         </div>
-        <div className="mt-5 flex gap-1 border-b-2 border-[#241b13]" role="tablist">
+        <div className="thumb-row mt-5 flex-none gap-1 border-b-2 border-[#241b13] phone:mt-2 phone:[&>button]:flex-none phone:[&>button]:px-3" role="tablist">
           {RULE_TABS.map((t) => <button key={t} type="button" role="tab" aria-selected={!q && t === tab} onClick={() => { setTab(t); setQuery(''); }} className="flex-1 whitespace-nowrap rounded-t-[3px] px-2 py-2 font-display text-[13.500px] font-bold" style={!q && t === tab ? { background: '#241b13', color: '#f3dda0' } : { background: 'rgb(90 62 28 / .16)' }}>{t}</button>)}
         </div>
-        <div className="scroll-brass mt-4 grid min-h-0 flex-1 auto-rows-min grid-cols-2 gap-x-10 gap-y-5 short:gap-y-3.5 overflow-y-auto pr-3" role="tabpanel">
+        <div className="scroll-brass mt-4 grid min-h-0 flex-1 auto-rows-min grid-cols-2 gap-x-10 gap-y-5 short:gap-y-3.5 overflow-y-auto pr-3 phone:mt-2.5 phone:grid-cols-1 phone:overscroll-contain phone:pr-1 lying:grid-cols-2 lying:gap-x-5" role="tabpanel">
           {shown.map((x) => x.keys ? (
             <section key={x.tab + x.title} data-hotkey className="flex items-center justify-between gap-4 border-b border-[#241b13]/25 pb-3 short:pb-1.5">
               <div className="min-w-0"><h3 className="font-display text-[16px] font-bold leading-tight">{x.title}</h3><p className="text-[15px] leading-[18px]">{x.body[0]}</p></div>
@@ -97,7 +97,7 @@ export function RulesModal({ initialTab = 'Turn Flow', onClose }: RulesModalProp
               <div><h3 className="font-display text-[17px] font-bold leading-tight">{x.title}</h3>{x.note && <div className="text-[14.500px] italic text-[#7a2c24]">{x.note}</div>}{x.body.map((b) => <p key={b} className="mt-1 text-[16px] leading-[20px]">{b}</p>)}</div>
             </section>
           ))}
-          {shown.length === 0 && <p className="col-span-2 py-16 text-center text-[17px] italic">No rule mentions “{query}”. Try a shorter word, such as seal or bus.</p>}
+          {shown.length === 0 && <p className="col-span-2 phone:col-span-1 py-16 text-center text-[17px] italic">No rule mentions “{query}”. Try a shorter word, such as seal or bus.</p>}
         </div>
       </div>
     </div>

@@ -13,13 +13,17 @@ import { EndGameModal } from './EndGameModal';
 import { CHRONICLE_WIDTH, ChronicleDrawer } from './EventTheater';
 import { GameStageBar, type StageGuard } from './GameStageBar';
 import { InvestigatorSheet, PartyRosterRail } from './InvestigatorSheet';
-import { PROMPT_TITLE, PendingPromptModal, isBannerPrompt } from './PendingPromptModal';
+import { HandSheet, MenuSheet, OldOnesSheet, TeamSheet, ToolsSheet } from './MobileSheets';
+import { MobileDock, MobileStage, MobileTopBar, type PhoneSheet } from './MobileTabletop';
+import { PROMPT_TITLE, PendingPromptModal, isBannerPrompt, promptBrief } from './PendingPromptModal';
 import { RelicModal } from './RelicModal';
 import { RulesModal, type RuleTab } from './RulesModal';
 import { CONNECTION, ErrorToast, HostLostRibbon, MovedRoomRibbon, SessionMenu, hostIsLost } from './SessionMenu';
-import { TargetingTray } from './TargetingTray';
+import { TargetingTray, type TargetingTrayProps } from './TargetingTray';
 import { TeamInventoryModal } from './TeamInventoryModal';
 import { TopAltarBar } from './TopAltarBar';
+import { usePhoneLayout } from './mobileViewport';
+import { SEAL_STRIP_ORDER, sealReadiness } from './teamInventory';
 import { dreadOutlook, entryRisk, folioDrawCount, readSummoningLedger, threatLens, type SummoningLedger } from './tacticalCues';
 import { useGithubSubmit } from './telemetryUi';
 import { FREE_HOP, actionForClick, actionsOf, nextLooseMoves, targetingView, type Targeting } from './targeting';
@@ -61,6 +65,16 @@ const AIM: Readonly<Record<Targeting['kind'], readonly [string, string]>> = {
   key: [RELICS.silver_harbor_key.name, 'Click any highlighted location (Esc cancels)'],
 };
 
+/** The same, for a thumb. */
+const PHONE_AIM: Readonly<Record<Targeting['kind'], readonly [string, string]>> = {
+  walk: ['Walk', 'Tap a lit place on the map, or its name below.'],
+  bus: ['Take Bus', 'Choose the fare, then a lit place or its name below.'],
+  gate: ['Traverse Gate', 'Choose another open Gate. You roll Sanity on arrival.'],
+  shift: ['Turn the Lantern', 'Choose what to drive, then where it goes.'],
+  loose: ['Loose the Lantern', 'Move up to 2 Cultists 1 step each.'],
+  key: [RELICS.silver_harbor_key.name, 'Tap any lit place, or its name below.'],
+};
+
 const typing = (target: EventTarget | null) => target instanceof HTMLElement && (target.isContentEditable || target.closest('input, textarea, select') !== null);
 
 /** Where an action would set its investigator down, if it moves one at all. */
@@ -73,6 +87,9 @@ export function LiveTabletop({ controller: c, initialRules = false, initialLedge
   const state = c.liveState!;
   const board = c.displaySnapshot!;
   const { playback, activeEvent } = c;
+  const { isPhone, isLandscapePhone } = usePhoneLayout();
+  /** The phone drawer now open. A desktop has none. */
+  const [sheet, setSheet] = useState<PhoneSheet | null>(null);
   const [mode, setMode] = useState<Targeting | null>(null);
   const [modal, setModal] = useState<OpenModal | null>(null);
   /** All Hands, when open, and whose hand it was opened for. */
@@ -94,6 +111,8 @@ export function LiveTabletop({ controller: c, initialRules = false, initialLedge
 
   // Any accepted action retires whatever was being aimed or chosen against the old board.
   useEffect(() => { setMode(null); setModal(null); setPeeking(false); setGuard(null); }, [state]);
+  // On a phone the card for a tapped place covers chart, so it gives way to whatever happens next.
+  useEffect(() => { if (isPhone) setFocus(null); }, [state, mode, isPhone]);
 
   const locked = playback.inputsLocked;
   const legal = useMemo(() => (c.canActNow ? c.legalActions : []), [c.canActNow, c.legalActions]);
@@ -125,7 +144,7 @@ export function LiveTabletop({ controller: c, initialRules = false, initialLedge
   const tie = prompt?.kind === 'shoggoth_tie_break' ? prompt : null;
   const focusedEvent = playback.focusedEventSeq === null ? undefined : playback.eventHistory.find((e) => e.seq === playback.focusedEventSeq);
   const lit = activeEvent ?? focusedEvent;
-  const spotlight: BoardSpotlight | null = lit ? { locations: lit.affectedLocations, route: lit.affectedRoute, towns: lit.affectedTowns } : tie ? { locations: [tie.shoggothFrom] }
+  const spotlight: BoardSpotlight | null = lit ? { locations: lit.affectedLocations, route: lit.affectedRoute, towns: lit.affectedTowns, seq: lit.seq } : tie ? { locations: [tie.shoggothFrom] }
     : hoverTown ? { locations: [TOWNS[hoverTown].gateLocationId], towns: [hoverTown], tone: 'plan' } : null;
 
   const playable = useMemo(() => new Set(actionsOf(legal, 'play_relic').map((a) => a.cardUid)), [legal]);
@@ -164,10 +183,12 @@ export function LiveTabletop({ controller: c, initialRules = false, initialLedge
         return;
       }
     }
-    const action = prompt ? null : actionForClick(mode, legal, id);
+    // With nothing armed, a phone answers a tap with the place's card, which offers the walk. A thumb slips too easily to spend an action on.
+    const action = prompt || (isPhone && mode === null) ? null : actionForClick(mode, legal, id);
     if (action) propose(action);
-    else if (mode === null) setFocus((f) => (f === id ? null : id));
+    else if (mode === null || isPhone) setFocus((f) => (f === id ? null : id));
   };
+  const closePeek = () => { setFocus(null); playback.clearFocus(); };
 
   const armBus = (uid?: string) => {
     const cards = actionsOf(legal, 'take_bus').map((a) => a.discardCardUid);
@@ -214,7 +235,7 @@ export function LiveTabletop({ controller: c, initialRules = false, initialLedge
   const epilogue = over && !playback.isPlayingSequence && !reviewing;
   // Anything that already covers the table keeps All Hands closed, and closes it on arrival.
   const covered = modal !== null || rules !== null || ledgerTab !== null || session || archive || epilogue || (prompt !== undefined && !over && !banner && !peeking);
-  useEffect(() => { if (covered) setInventory(null); }, [covered]);
+  useEffect(() => { if (covered) { setInventory(null); setSheet(null); } }, [covered]);
   useEffect(() => {
     if (covered) return;
     const onKey = (e: KeyboardEvent) => {
@@ -295,6 +316,7 @@ export function LiveTabletop({ controller: c, initialRules = false, initialLedge
   const toggleChronicle = () => { if (chronicle) { playback.clearFocus(); setFocus(null); } setChronicle(!chronicle); };
   const phaseCommand: PhaseCommand | null = advance ? {
     label: advance.action.type === 'advance_draw' ? 'Draw 2 Player Cards' : state.activeRelicEffects.skipNextSummoningStep ? `Skip the Summoning (${RELICS.granite_fetish.name})` : `Reveal Summoning Cards (Rate ${board.summoningRate})`,
+    brief: advance.action.type === 'advance_draw' ? 'Draw 2 Cards' : state.activeRelicEffects.skipNextSummoningStep ? 'Skip the Summoning' : 'Reveal Summoning',
     note: playable.size > 0 ? 'A glowing Relic may still be played first.' : advance.summary,
     onRun: () => act(advance.action),
   } : null;
@@ -309,16 +331,27 @@ export function LiveTabletop({ controller: c, initialRules = false, initialLedge
   const given = (inv: InvestigatorState) => inv.displayName.replace(/^Dr\.?\s+/, '').split(' ')[0]!;
   const name = investigators.some((i) => i.id !== acting.id && given(i) === given(acting)) ? callName(acting) : given(acting);
   const left = board.actionsRemaining;
+  const study = isPhone ? 'Study the board, or hold a location to ping it.' : 'Study the board, or right-click a location to ping it.';
   const [heading, hint]: readonly [string, string] = over ? ['The expedition is over', reviewing ? 'Look back through the Chronicle, then return to the epilogue.' : 'Its story is set down in the Chronicle.']
-    : prompt ? (c.isMyTurn ? [PROMPT_TITLE[prompt.kind], `${name} must choose before play goes on.`] : [`Waiting for ${name} to choose`, 'Study the board, or right-click a location to ping it.'])
-      : !c.isMyTurn ? [`Waiting for ${name} to act`, 'Study the board, or right-click a location to ping it.']
-        : mode ? AIM[mode.kind]
-          : advance ? (advance.action.type === 'advance_draw' ? [`${name} draws 2 cards`, 'Draw when the party is ready.'] : ['The Summoning', 'Reveal the cards when the party is ready.'])
-            : [`${name}’s Turn (${left} action${left === 1 ? '' : 's'})`, left === 0 ? 'No actions left. End Actions to draw cards.' : view.reachable.length > 0 ? 'Click a lit neighbor to Walk, or pick an action below' : 'Pick an action below'];
+    : prompt ? (c.isMyTurn ? [PROMPT_TITLE[prompt.kind], `${name} must choose before play goes on.`] : [`Waiting for ${name} to choose`, study])
+      : !c.isMyTurn ? [`Waiting for ${name} to act`, study]
+        : mode ? (isPhone ? PHONE_AIM : AIM)[mode.kind]
+          : advance ? (isPhone && playable.size > 0 ? [advance.action.type === 'advance_draw' ? `${name} draws 2 cards` : 'The Summoning', 'A glowing Relic may still be played first.'] : advance.action.type === 'advance_draw' ? [`${name} draws 2 cards`, 'Draw when the party is ready.'] : ['The Summoning', 'Reveal the cards when the party is ready.'])
+            : [`${name}’s Turn (${left} action${left === 1 ? '' : 's'})`, left === 0 ? 'No actions left. End Actions to draw cards.' : isPhone ? 'Tap a place to study it, or pick an action below.' : view.reachable.length > 0 ? 'Click a lit neighbor to Walk, or pick an action below' : 'Pick an action below'];
   const relicCard = modal?.kind === 'relic' ? state.investigators.find((i) => i.id === modal.actorId)?.hand.find((x): x is RelicCard => x.uid === modal.uid && x.kind === 'relic') : undefined;
   const modalProps = { state, legal, onAct: propose, onClose: () => setModal(null) };
   const roleRules = INVESTIGATORS[active.id][active.isInsane ? 'insane' : 'sane'];
-  const tray = mode && mode.kind !== 'walk' ? <TargetingTray mode={mode} view={view} state={state} legal={legal} hand={seated.hand} onMode={setMode} onLocation={clickLocation} onAct={propose} /> : null;
+  const aim: TargetingTrayProps | null = mode && { mode, view, state, legal, hand: seated.hand, onMode: setMode, onLocation: clickLocation, onAct: propose };
+  const tray = aim && aim.mode.kind !== 'walk' ? <TargetingTray {...aim} /> : null;
+  const activeMode = mode && ({ walk: 'walk', bus: 'take_bus', gate: 'use_gate', shift: 'role_ability', loose: 'role_ability', key: 'play_relic' } as const)[mode.kind];
+  const roleAbilityLabel = active.id === 'esotericist' ? (active.isInsane ? 'Loose the Lantern' : 'Turn the Lantern') : active.id === 'correspondent' && active.isInsane ? 'Reclaim a Clue' : undefined;
+  const turnNumber = nextTurnQueued ? state.turnNumber - 1 : state.turnNumber;
+  const onBoard = (kind: 'cultists' | 'shoggoths') => Object.values(board.locations).reduce((sum, l) => sum + l[kind], 0);
+  const theater = activeEvent && {
+    event: activeEvent, beat, total: beat + playback.queueLength, durationMs: playback.activeEventDurationMs!, speed: playback.speed, isPaused: playback.isPaused, onSpeedChange: playback.setSpeed,
+    onTogglePause: playback.togglePaused, onStepNext: playback.stepNext, onSkipRemaining: () => { playback.skipRemaining(); playback.setPaused(false); },
+  };
+  const toggleLens = () => setLensPinned((on) => !on);
 
   const playAgain = () => {
     const seats = state.investigators.map((i) => ({ name: i.displayName, investigatorId: i.id }));
@@ -328,53 +361,20 @@ export function LiveTabletop({ controller: c, initialRules = false, initialLedge
     else c.startQuickSoloGame({ ...setup, seats });
   };
 
-  return (
-    <div className="oak relative flex h-screen w-full flex-col overflow-hidden">
-      <TopAltarBar
-        turnNumber={nextTurnQueued ? state.turnNumber - 1 : state.turnNumber} phase={board.turnPhase} sealedGates={Object.values(board.gates).filter((g) => g.sealed).length} oldOneTrack={track}
-        cultistSupply={board.cultistSupply} shoggothSupply={board.shoggothSupply} azathothRemoved={state.azathothRemovedCultists}
-        cultistsOnBoard={Object.values(board.locations).reduce((s, l) => s + l.cultists, 0)} shoggothsOnBoard={Object.values(board.locations).reduce((s, l) => s + l.shoggoths, 0)}
-        playerDeckCount={decks.playerDeck.length} dread={dread} summoningDiscardCount={ledger.discard.length}
-        roomLabel={c.roomStatus.roomCode ?? (c.mode === 'local' ? 'Pass-and-Play' : 'Solo')} roomInk={CONNECTION[c.roomStatus.status].ink} isSessionOpen={session} onToggleSession={() => setSession((v) => !v)}
-        isMuted={c.sound.muted} isChronicleOpen={chronicle} onToggleMute={c.sound.toggleMute} onToggleChronicle={toggleChronicle}
-        onOpenSummoningDiscard={() => setLedgerTab('summoning')} onOpenPlayerDeck={() => setLedgerTab('player')} onOpenRules={() => setRules('Turn Flow')}
-      />
-      <div className="brass-rail z-30 flex-none" />
-      <div className="flex min-h-0 flex-1">
-        {/* The stage here and the ledger below hold one height each in every phase, so the board between them never moves. */}
-        <div className="flex min-w-0 flex-1 flex-col">
-          <GameStageBar
-            theater={activeEvent && {
-              event: activeEvent, beat, total: beat + playback.queueLength, durationMs: playback.activeEventDurationMs!, speed: playback.speed, isPaused: playback.isPaused, onSpeedChange: playback.setSpeed,
-              onTogglePause: playback.togglePaused, onStepNext: playback.stepNext, onSkipRemaining: () => { playback.skipRemaining(); playback.setPaused(false); },
-            }}
-            guard={guard} onCancelGuard={() => setGuard(null)}
-            prompt={prompt && !over && banner && <PendingPromptModal state={state} prompt={prompt} legal={legal} isMine={c.isMyTurn} ownerName={ownerName} onAct={act} onPlayRelic={openRelic} onPeek={() => setPeeking(true)} />}
-            actorId={acting.id} actorInsane={acting.isInsane} heading={heading} hint={hint}
-            canUndo={c.canUndo} undoBlockedReason={c.undoBlockedReason} undoNudged={undoNudged} onUndo={undo}
-            lensOn={lensOn} onToggleLens={() => setLensPinned((on) => !on)} speed={playback.speed} onSpeedChange={playback.setSpeed} chronicleOpen={chronicle} onToggleChronicle={toggleChronicle}
-          />
-          <div className="vignette relative min-h-0 flex-1 overflow-hidden" data-board-slot>
-            <BoardMap
-              locations={board.locations} gates={board.gates} pawns={pawns} activeInvestigatorId={active.id}
-              reachable={tie && c.isMyTurn ? tie.candidateNextLocations : inActions || mode ? view.reachable : []} travelMode={tie ? 'target' : view.travelMode} travelFrom={tie ? tie.shoggothFrom : view.travelFrom} travelVia={view.via}
-              spotlight={spotlight} focusLocation={focus} onLocationClick={clickLocation}
-              traveller={active} immune={immune} lens={lens} pings={c.activePings} onPing={c.sendBoardPing} coveredLeft={chronicle ? CHRONICLE_WIDTH : 0}
-            />
-            {/* Connection notices lie over the board's top edge. In the flow they would push it down. */}
-            {hostIsLost(c) ? <div className="absolute inset-x-0 top-0 z-40"><HostLostRibbon controller={c} /></div>
-              : c.pendingInviteRoomCode && <div className="absolute inset-x-0 top-0 z-40"><MovedRoomRibbon roomCode={c.pendingInviteRoomCode} onFollow={() => c.joinOnlineRoom(c.pendingInviteRoomCode!)} /></div>}
-            {chronicle && <ChronicleDrawer history={playback.eventHistory} focusedSeq={playback.focusedEventSeq} onFocusEvent={(seq) => playback.focusHistoryEvent(seq === playback.focusedEventSeq ? null : seq)} onFocusLocation={(seq, id) => { playback.focusHistoryEvent(seq); setFocus(id); }} onClose={toggleChronicle} />}
-          </div>
-        </div>
-        <PartyRosterRail table={table} activeId={active.id} actingId={acting.id} playableUids={playable} onRelicClick={openRelic} onOpenInventory={(focusId) => setInventory({ focusId })} onHoverTown={setHoverTown} />
-      </div>
-      <div className="brass-rail z-30 flex-none" />
-      <InvestigatorSheet
-        investigator={seated} actionsRemaining={seated.id === active.id ? board.actionsRemaining : 0} selectedCardUids={[]} playableUids={playable} onCardClick={clickCard} tray={tray}
-        dock={<ActionDock legalActions={legal} blockedReasons={c.blockedReasons} activeMode={mode && { walk: 'walk', bus: 'take_bus', gate: 'use_gate', shift: 'role_ability', loose: 'role_ability', key: 'play_relic' }[mode.kind] as ActionCategory | null} onSelectMode={selectAction} roleAbilityLabel={active.id === 'esotericist' ? (active.isInsane ? 'Loose the Lantern' : 'Turn the Lantern') : active.id === 'correspondent' && active.isInsane ? 'Reclaim a Clue' : undefined} roleNote={roleRules.summary} phaseCommand={phaseCommand} waiting={waiting} onReopenPrompt={peeking ? () => setPeeking(false) : undefined} suspended={quiet} pinnedTooltipCategory={pinnedTooltip} />}
-      />
-
+  const map = (
+    <BoardMap
+      locations={board.locations} gates={board.gates} pawns={pawns} activeInvestigatorId={active.id}
+      reachable={tie && c.isMyTurn ? tie.candidateNextLocations : inActions || mode ? view.reachable : []} travelMode={tie ? 'target' : view.travelMode} travelFrom={tie ? tie.shoggothFrom : view.travelFrom} travelVia={view.via}
+      spotlight={spotlight} focusLocation={focus} onLocationClick={clickLocation}
+      traveller={active} immune={immune} lens={lens} pings={c.activePings} onPing={c.sendBoardPing} coveredLeft={chronicle && !isPhone ? CHRONICLE_WIDTH : 0}
+      touch={isPhone ? { landscape: isLandscapePhone, onClosePeek: closePeek, walkTo: focus && mode === null && inActions && !locked && view.reachable.includes(focus) ? (id) => { const walk = actionForClick(null, legal, id); if (walk) propose(walk); } : null } : null}
+    />
+  );
+  // Connection notices lie over the board's top edge. In the flow they would push it down.
+  const notices = hostIsLost(c) ? <div className="absolute inset-x-0 top-0 z-40"><HostLostRibbon controller={c} /></div>
+    : c.pendingInviteRoomCode && <div className="absolute inset-x-0 top-0 z-40"><MovedRoomRibbon roomCode={c.pendingInviteRoomCode} onFollow={() => c.joinOnlineRoom(c.pendingInviteRoomCode!)} /></div>;
+  const windows = (
+    <>
       {prompt && !over && !banner && !peeking && <PendingPromptModal state={state} prompt={prompt} legal={legal} isMine={c.isMyTurn} ownerName={ownerName} onAct={act} onPlayRelic={openRelic} onPeek={() => setPeeking(true)} />}
       {inventory && !covered && <TeamInventoryModal table={table} activeId={active.id} legal={legal} playableUids={playable} focusId={inventory.focusId} onTrade={(mateId) => { setInventory(null); setModal({ kind: 'share', mateId }); }} onPlayRelic={(actorId, uid) => { setInventory(null); openRelic(actorId, uid); }} onClose={() => setInventory(null)} />}
       {modal?.kind === 'share' && <ShareModal {...modalProps} focusId={modal.mateId} />}
@@ -387,12 +387,98 @@ export function LiveTabletop({ controller: c, initialRules = false, initialLedge
       {state.outcome.status !== 'ongoing' && epilogue && (
         <EndGameModal
           outcome={state.outcome} gates={state.gates} tally={campaignStats(playback.eventHistory, state.oldOneTrack)} telemetry={c.telemetry} github={github} onOpenArchive={() => setArchive(true)}
-          onReviewChronicle={() => { setChronicle(true); setReviewing(true); }} onPlayAgain={c.mode === 'online_guest' ? undefined : playAgain} onReturnToLobby={c.leaveRoom}
+          onReviewChronicle={() => { if (isPhone) setSheet('tools'); else setChronicle(true); setReviewing(true); }} onPlayAgain={c.mode === 'online_guest' ? undefined : playAgain} onReturnToLobby={c.leaveRoom}
         />
       )}
-      {reviewing && <button type="button" className="gilt-btn absolute bottom-[196px] right-[292px] z-40 h-10 px-4 font-display text-[14.5px] font-bold" onClick={() => setReviewing(false)}>Return to the Epilogue</button>}
       {archive && <ArchiveModal telemetry={c.telemetry} github={github} inGame={!over} onClose={() => setArchive(false)} />}
-      {c.lastError && <ErrorToast message={c.lastError} onDismiss={c.clearError} bottom={196} />}
+      {c.lastError && <ErrorToast message={c.lastError} onDismiss={c.clearError} bottom={isPhone ? (isLandscapePhone ? 12 : 132) : 196} />}
+    </>
+  );
+
+  if (isPhone) {
+    const closeSheet = () => setSheet(null);
+    const brief = prompt && !over && banner ? promptBrief({ state, prompt, legal, isMine: c.isMyTurn, ownerName, onAct: act }) : null;
+    const fares = new Set(actionsOf(legal, 'take_bus').map((a) => a.discardCardUid));
+    const effects = table.activeRelicEffects;
+    const calm = over ? (reviewing ? 'The Chronicle waits in Tools' : 'The expedition is over') : prompt ? (c.isMyTurn ? PROMPT_TITLE[prompt.kind] : `Waiting for ${ownerName} to resolve it`) : c.isMyTurn ? null : `Waiting for ${callName(active)} to act`;
+    return (
+      <div data-phone={isLandscapePhone ? 'landscape' : 'portrait'} className={`oak app-shell relative flex w-full overflow-hidden ${isLandscapePhone ? 'safe-left' : 'flex-col'}`}>
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+          <MobileTopBar
+            landscape={isLandscapePhone} turnNumber={turnNumber} phase={board.turnPhase} gates={board.gates} cultistSupply={board.cultistSupply} shoggothSupply={board.shoggothSupply} deckCount={decks.playerDeck.length}
+            summoningRate={board.summoningRate} awake={track.filter((s) => s.revealed).length} lineInk={online ? CONNECTION[c.roomStatus.status].ink : null} onOpenOldOnes={() => setSheet('old_ones')} onOpenMenu={() => setSheet('menu')}
+          />
+          <MobileStage
+            landscape={isLandscapePhone} theater={theater} guard={guard} onCancelGuard={() => setGuard(null)} prompt={brief} actor={acting} heading={heading} hint={hint} canUndo={c.canUndo} onUndo={undo} lensOn={lensOn} onToggleLens={toggleLens}
+            atWork={[
+              ...(effects.strongboxImmunity ? [{ relicId: 'caulked_iron_box' as const, label: 'No Sanity rolls for now' }] : []),
+              ...(effects.nextGateSealCostReduction > 0 ? [{ relicId: 'fresnel_lens' as const, label: `Next seal costs ${effects.nextGateSealCostReduction} fewer Clue` }] : []),
+              ...(effects.skipNextSummoningStep ? [{ relicId: 'granite_fetish' as const, label: 'Next Summoning is skipped' }] : []),
+            ]}
+          />
+          <div className="vignette relative min-h-0 flex-1 overflow-hidden bg-[#0f2330]" data-board-slot>{map}{notices}</div>
+        </div>
+        <MobileDock
+          landscape={isLandscapePhone} playing={theater && { beat: theater.beat, total: theater.total, isPaused: theater.isPaused, onSkip: theater.onSkipRemaining }} choices={brief?.choices ?? []}
+          phaseCommand={phaseCommand} waiting={calm} onReopenPrompt={reviewing ? () => setReviewing(false) : peeking && mode === null ? () => setPeeking(false) : null} reopenLabel={reviewing ? 'Return to the Epilogue' : 'Return to the Choice'}
+          legal={legal} blockedReasons={c.blockedReasons} activeMode={activeMode} onSelectMode={selectAction} roleName={roleAbilityLabel} roleNote={roleRules.summary} aim={aim}
+          investigator={seated} actionsRemaining={seated.id === active.id ? board.actionsRemaining : 0} seals={SEAL_STRIP_ORDER.map((t) => sealReadiness(table, t))} toolsLit={lensOn} sheet={sheet} onSheet={(next) => setSheet((now) => (now === next ? null : next))}
+        />
+        {sheet === 'hand' && <HandSheet investigator={seated} playableUids={playable} fareTowns={new Set(seated.hand.flatMap((x) => (x.kind === 'clue' && fares.has(x.uid) ? [x.town] : [])))} landscape={isLandscapePhone} onCard={(card) => { closeSheet(); clickCard(card); }} onClose={closeSheet} />}
+        {sheet === 'team' && <TeamSheet table={table} activeId={active.id} legal={legal} playableUids={playable} landscape={isLandscapePhone} onTrade={(mateId) => { closeSheet(); setModal({ kind: 'share', mateId }); }} onPlayRelic={(actorId, uid) => { closeSheet(); openRelic(actorId, uid); }} onOpenAll={() => { closeSheet(); setInventory({ focusId: null }); }} onClose={closeSheet} />}
+        {sheet === 'tools' && (
+          <ToolsSheet
+            landscape={isLandscapePhone} canUndo={c.canUndo} undoBlockedReason={c.undoBlockedReason} onUndo={() => { closeSheet(); undo(); }} lensOn={lensOn} onToggleLens={toggleLens} speed={playback.speed} onSpeedChange={playback.setSpeed}
+            history={playback.eventHistory} focusedSeq={playback.focusedEventSeq} onFocusEvent={(seq) => { if (seq === playback.focusedEventSeq) playback.focusHistoryEvent(null); else { playback.focusHistoryEvent(seq); closeSheet(); } }}
+            onFocusLocation={(seq, id) => { playback.focusHistoryEvent(seq); setFocus(id); closeSheet(); }} onOpenOldOnes={() => setSheet('old_ones')} onOpenLedger={() => { closeSheet(); setLedgerTab('summoning'); }} onClose={closeSheet}
+          />
+        )}
+        {sheet === 'old_ones' && <OldOnesSheet track={track} rate={board.summoningRate} cultists={{ supply: board.cultistSupply, board: onBoard('cultists') }} shoggoths={{ supply: board.shoggothSupply, board: onBoard('shoggoths') }} deckCount={decks.playerDeck.length} dread={dread} landscape={isLandscapePhone} onOpenLedger={(tab) => { closeSheet(); setLedgerTab(tab); }} onClose={closeSheet} />}
+        {sheet === 'menu' && <MenuSheet controller={c} landscape={isLandscapePhone} onOpenArchive={() => { closeSheet(); setArchive(true); }} onOpenRules={(tab) => { closeSheet(); setRules(tab); }} onClose={closeSheet} />}
+        {windows}
+      </div>
+    );
+  }
+
+  return (
+    <div className="oak app-shell relative flex w-full flex-col overflow-hidden">
+      <TopAltarBar
+        turnNumber={turnNumber} phase={board.turnPhase} sealedGates={Object.values(board.gates).filter((g) => g.sealed).length} oldOneTrack={track}
+        cultistSupply={board.cultistSupply} shoggothSupply={board.shoggothSupply} azathothRemoved={state.azathothRemovedCultists}
+        cultistsOnBoard={onBoard('cultists')} shoggothsOnBoard={onBoard('shoggoths')}
+        playerDeckCount={decks.playerDeck.length} dread={dread} summoningDiscardCount={ledger.discard.length}
+        roomLabel={c.roomStatus.roomCode ?? (c.mode === 'local' ? 'Pass-and-Play' : 'Solo')} roomInk={CONNECTION[c.roomStatus.status].ink} isSessionOpen={session} onToggleSession={() => setSession((v) => !v)}
+        isMuted={c.sound.muted} isChronicleOpen={chronicle} onToggleMute={c.sound.toggleMute} onToggleChronicle={toggleChronicle}
+        onOpenSummoningDiscard={() => setLedgerTab('summoning')} onOpenPlayerDeck={() => setLedgerTab('player')} onOpenRules={() => setRules('Turn Flow')}
+      />
+      <div className="brass-rail z-30 flex-none" />
+      <div className="flex min-h-0 flex-1">
+        {/* The stage here and the ledger below hold one height each in every phase, so the board between them never moves. */}
+        <div className="flex min-w-0 flex-1 flex-col">
+          <GameStageBar
+            theater={theater}
+            guard={guard} onCancelGuard={() => setGuard(null)}
+            prompt={prompt && !over && banner && <PendingPromptModal state={state} prompt={prompt} legal={legal} isMine={c.isMyTurn} ownerName={ownerName} onAct={act} onPlayRelic={openRelic} onPeek={() => setPeeking(true)} />}
+            actorId={acting.id} actorInsane={acting.isInsane} heading={heading} hint={hint}
+            canUndo={c.canUndo} undoBlockedReason={c.undoBlockedReason} undoNudged={undoNudged} onUndo={undo}
+            lensOn={lensOn} onToggleLens={toggleLens} speed={playback.speed} onSpeedChange={playback.setSpeed} chronicleOpen={chronicle} onToggleChronicle={toggleChronicle}
+          />
+          <div className="vignette relative min-h-0 flex-1 overflow-hidden" data-board-slot>
+            {map}
+            {notices}
+            {chronicle && <ChronicleDrawer history={playback.eventHistory} focusedSeq={playback.focusedEventSeq} onFocusEvent={(seq) => playback.focusHistoryEvent(seq === playback.focusedEventSeq ? null : seq)} onFocusLocation={(seq, id) => { playback.focusHistoryEvent(seq); setFocus(id); }} onClose={toggleChronicle} />}
+          </div>
+        </div>
+        <PartyRosterRail table={table} activeId={active.id} actingId={acting.id} playableUids={playable} onRelicClick={openRelic} onOpenInventory={(focusId) => setInventory({ focusId })} onHoverTown={setHoverTown} />
+      </div>
+      <div className="brass-rail z-30 flex-none" />
+      <InvestigatorSheet
+        investigator={seated} actionsRemaining={seated.id === active.id ? board.actionsRemaining : 0} selectedCardUids={[]} playableUids={playable} onCardClick={clickCard} tray={tray}
+        dock={<ActionDock legalActions={legal} blockedReasons={c.blockedReasons} activeMode={activeMode} onSelectMode={selectAction} roleAbilityLabel={roleAbilityLabel} roleNote={roleRules.summary} phaseCommand={phaseCommand} waiting={waiting} onReopenPrompt={peeking ? () => setPeeking(false) : undefined} suspended={quiet} pinnedTooltipCategory={pinnedTooltip} />}
+      />
+
+      {windows}
+      {reviewing &&<button type="button" className="gilt-btn absolute bottom-[196px] right-[292px] z-40 h-10 px-4 font-display text-[14.5px] font-bold" onClick={() => setReviewing(false)}>Return to the Epilogue</button>}
     </div>
   );
 }

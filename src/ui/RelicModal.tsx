@@ -6,9 +6,10 @@ import { INVESTIGATORS, LOCATION_IDS, LOCATIONS, OLD_ONES, RELICS, TOWN_IDS, TOW
 import { isExemptFromRelicSanityRoll } from '../engine/investigators';
 import { checkRelicTiming } from '../engine/relics';
 import type { ClueCard, GameAction, GameState, HandCard, InvestigatorId, LegalAction, LocationId, OldOneId, RelicCard, RelicId, RelicPlayPayload, TownId } from '../engine/types';
-import { RelicCardView } from './Cards';
+import { RelicCardView, RelicPills } from './Cards';
 import { CardChip, Dialog, Stepper } from './Dialog';
 import { SanityRow } from './InvestigatorSheet';
+import { usePhoneLayout } from './mobileViewport';
 import { actionsOf } from './targeting';
 
 export interface RelicModalProps {
@@ -41,6 +42,7 @@ function clueKinds(hand: readonly HandCard[]): readonly ClueCard[] {
 }
 
 export function RelicModal({ state, legal, actorId, card, initialTo = null, onPickOnMap, onPlay, onClose }: RelicModalProps) {
+  const { isPhone } = usePhoneLayout();
   const actor = state.investigators.find((i) => i.id === actorId)!;
   const active = state.investigators[state.activePlayerIndex]!;
   const relic = RELICS[card.relicId];
@@ -112,7 +114,7 @@ export function RelicModal({ state, legal, actorId, card, initialTo = null, onPi
             {beaconMode === 'cultists' ? (
               <>
                 <H>Chosen <span className="num">{purged}</span> of {BEACON_LIMIT}</H>
-                <ul className="grid grid-cols-2 gap-x-4 gap-y-1.5">
+                <ul className="grid grid-cols-2 gap-x-4 gap-y-1.5 phone:grid-cols-1 lying:grid-cols-2">
                   {cultistSpots.map((id) => (
                     <li key={id} className="flex items-center gap-2 border-b border-[#241b13]/20 pb-1.5 text-[15px]">
                       <TownEmblemSvg town={LOCATIONS[id].town} size={22} /><span className="min-w-0 flex-1 truncate font-semibold" title={`${state.locations[id].cultists} Cultists here`}>{LOCATIONS[id].name}<span className="num ml-1.5 text-[13px] font-normal text-[#7a2c24]">×{state.locations[id].cultists}</span></span>
@@ -140,7 +142,7 @@ export function RelicModal({ state, legal, actorId, card, initialTo = null, onPi
         return (
           <>
             <div className="mb-2 flex items-center justify-between"><H>{to ? `Bound for ${LOCATIONS[to].name}` : `Send ${active.displayName} anywhere`}</H><button type="button" onClick={onPickOnMap} className="brass-btn flex items-center gap-1.5 px-2.5 py-1 text-[14px] font-semibold"><MapPin size={14} />Choose on the map</button></div>
-            <div className="grid grid-cols-4 gap-2">
+            <div className="grid grid-cols-4 gap-2 phone:grid-cols-2 lying:grid-cols-4">
               {TOWN_IDS.map((t) => (
                 <div key={t}><div className="mb-1 flex items-center gap-1 font-display text-[13px] font-bold"><TownEmblemSvg town={t} size={22} />{TOWNS[t].name}</div>
                   {LOCATION_IDS.filter((id) => LOCATIONS[id].town === t).map((id) => <button key={id} type="button" disabled={id === active.locationId} aria-pressed={to === id} onClick={() => setTo(id)} className="mb-1 block w-full rounded-[2px] border px-1.5 py-[3px] text-left text-[13px] font-semibold leading-tight disabled:opacity-40" style={pickStyle(to === id)}>{LOCATIONS[id].name}</button>)}
@@ -163,7 +165,7 @@ export function RelicModal({ state, legal, actorId, card, initialTo = null, onPi
             <H>{actor.displayName} gives</H>
             <div className="mb-3 flex flex-wrap gap-2">{clueKinds(actor.hand).map((c) => <CardChip key={c.uid} card={c} selected={mine === c.uid} onClick={() => setMine(c.uid)} />)}</div>
             <H>And receives</H>
-            {teammates.map((i) => <div key={i.id} className="mb-2 flex items-center gap-2"><InvestigatorPawnSvg id={i.id} isInsane={i.isInsane} size={30} /><span className="w-[148px] truncate text-[15px] font-semibold">{i.displayName}</span><span className="flex flex-wrap gap-1.5">{clueKinds(i.hand).map((c) => <CardChip key={c.uid} card={c} selected={theirs?.uid === c.uid} onClick={() => setTheirs({ id: i.id, uid: c.uid })} />)}</span></div>)}
+            {teammates.map((i) => <div key={i.id} className="mb-2 flex items-center gap-2"><InvestigatorPawnSvg id={i.id} isInsane={i.isInsane} size={30} /><span className="w-[148px] truncate text-[15px] font-semibold phone:w-[84px]">{i.displayName}</span><span className="flex flex-wrap gap-1.5">{clueKinds(i.hand).map((c) => <CardChip key={c.uid} card={c} selected={theirs?.uid === c.uid} onClick={() => setTheirs({ id: i.id, uid: c.uid })} />)}</span></div>)}
           </>
         );
       default:
@@ -177,18 +179,19 @@ export function RelicModal({ state, legal, actorId, card, initialTo = null, onPi
       note={<span className="italic text-[#55432f]">Held by {actor.displayName}, {INVESTIGATORS[actorId].name}</span>}
       footer={(
         <>
-          <span className="mr-auto flex items-center gap-2 rounded-[3px] px-3 py-1.5 text-[15px] font-semibold" style={rolls ? { background: '#3a2558', color: '#f1e2ff' } : { background: '#1f5a47', color: '#dcffef' }}>{rolls ? <Dices size={17} /> : <ShieldCheck size={17} />}{rollText}</span>
+          <span className="mr-auto flex items-center gap-2 rounded-[3px] px-3 py-1.5 text-[15px] font-semibold phone:mr-0 phone:w-full phone:justify-center phone:text-[14px]" style={rolls ? { background: '#3a2558', color: '#f1e2ff' } : { background: '#1f5a47', color: '#dcffef' }}>{rolls ? <Dices size={17} /> : <ShieldCheck size={17} />}{rollText}</span>
           <button type="button" className="brass-btn h-11 px-5 text-[15.5px] font-semibold" onClick={onClose}>Keep It</button>
           <button type="button" className="gilt-btn h-11 px-7 font-display text-[16px] font-bold" disabled={!action || problem !== null || blocked !== null} onClick={() => { if (action && problem === null) onPlay(action); }}>{noTarget ? 'Play for No Effect' : 'Play Relic'}</button>
         </>
       )}
     >
-      <div className="flex gap-6">
-        <RelicCardView relicId={card.relicId} scale="full" />
+      <div className="flex gap-6 phone:flex-col phone:gap-3">
+        {/* A phone keeps the card small beside its rule, so the choices below stay in view. */}
+        {isPhone ? <div className="flex gap-3"><RelicCardView relicId={card.relicId} scale="hand" /><div className="min-w-0 flex-1"><div className="flex justify-start"><RelicPills relicId={card.relicId} /></div><p className="mt-1.5 text-[15px] font-medium leading-[18px]">{relic.rulesText}</p></div></div> : <RelicCardView relicId={card.relicId} scale="full" />}
         <div className="min-w-0 flex-1">
           {blocked && <p className="rounded-[3px] border-2 border-[#7a2c24]/60 bg-[#7a2c24]/10 p-3 text-[16px] font-medium leading-[21px] text-[#6a1f1a]">{blocked}</p>}
           {noTarget && <p className="text-[16.5px] leading-[22px]">There is nothing for this Relic to act on. The Insane Antiquarian Illusionist must still play one each turn, so it can be spent for no effect.</p>}
-          {!blocked && !noTarget && (chooser ?? <><p className="text-[18px] leading-[24px]">{relic.rulesText}</p>{relic.clarification && <p className="mt-2.5 text-[15.5px] italic leading-[20px] text-[#55432f]">{relic.clarification}</p>}</>)}
+          {!blocked && !noTarget && (chooser ?? <>{!isPhone && <p className="text-[18px] leading-[24px]">{relic.rulesText}</p>}{relic.clarification && <p className="mt-2.5 text-[15.5px] italic leading-[20px] text-[#55432f]">{relic.clarification}</p>}</>)}
           {!blocked && problem && <p className="mt-2 text-[14.5px] font-medium text-[#8d1f31]">{problem}</p>}
         </div>
       </div>

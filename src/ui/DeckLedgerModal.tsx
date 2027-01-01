@@ -44,7 +44,7 @@ function SummoningWaves({ ledger, rate }: { ledger: SummoningLedger; rate: numbe
   const layers = [...ledger.waves.map((w, i) => ({ key: `w${i}`, label: ledger.waves.length > 1 ? `Wave ${i + 1}` : 'Hot Top-Deck', n: w.length, style: HOT })), ...(ledger.deep.length > 0 ? [{ key: 'deep', label: 'Deep Deck', n: ledger.deep.length, style: { background: '#8f7a52', color: '#1c130b' } }] : [])];
   return (
     <>
-      <div className="flex items-stretch gap-5">
+      <div className="flex items-stretch gap-5 phone:flex-col phone:gap-2.5">
         <div data-move-odds className="flex flex-none items-center gap-3 rounded-[3px] px-4 py-2.5" style={{ background: '#1a1814', color: '#f3e6c6', boxShadow: 'inset 0 0 0 1.5px #8d6d30' }}>
           <ShoggothMoveIconSvg size={42} />
           <div className="leading-tight"><div className="num text-[22px] font-semibold text-[#b6f2cd]">{icons} / {size}<span className="ml-2 text-[15px] text-[#dcc899]">{size > 0 ? Math.round((100 * icons) / size) : 0}%</span></div><div className="text-[14px]">Next draw moves every Shoggoth</div></div>
@@ -59,7 +59,7 @@ function SummoningWaves({ ledger, rate }: { ledger: SummoningLedger; rate: numbe
           </p>
         </div>
       </div>
-      <div className="mt-4 grid grid-cols-4 gap-4 narrow:gap-3 short:mt-3">
+      <div className="mt-4 grid grid-cols-4 gap-4 narrow:gap-3 short:mt-3 phone:grid-cols-1 lying:grid-cols-2">
         {TOWN_IDS.map((town) => (
           <section key={town}>
             <div className="flex items-center gap-2 border-b-2 pb-1.5" style={{ borderColor: TOWNS[town].accentHex }}><TownEmblemSvg town={town} size={32} /><h3 className="font-display text-[16px] font-bold leading-tight">{TOWNS[town].name}</h3></div>
@@ -79,7 +79,7 @@ function PlayerDiscard({ table, dread }: Pick<DeckLedgerModalProps, 'table' | 'd
   const accounts = clueAccounts(table);
   return (
     <>
-      <div className="grid grid-cols-4 gap-4 narrow:gap-3">
+      <div className="grid grid-cols-4 gap-4 narrow:gap-3 phone:grid-cols-2 lying:grid-cols-4">
         {accounts.map((a) => {
           const { accentHex, name } = TOWNS[a.town];
           const parts = [
@@ -96,7 +96,7 @@ function PlayerDiscard({ table, dread }: Pick<DeckLedgerModalProps, 'table' | 'd
           );
         })}
       </div>
-      <div className="mt-5 grid grid-cols-[1fr_1fr_286px] gap-5 border-t border-[#241b13]/30 pt-4 short:mt-4 short:pt-3">
+      <div className="mt-5 grid grid-cols-[1fr_1fr_286px] gap-5 phone:grid-cols-1 phone:gap-3.5 border-t border-[#241b13]/30 pt-4 short:mt-4 short:pt-3">
         <section>
           <h3 className="font-display text-[15px] font-bold">Discarded Clues</h3>
           <div className="mt-2 flex flex-wrap gap-1.5">
@@ -127,14 +127,14 @@ const TABS: readonly { readonly id: LedgerTab; readonly label: string }[] = [{ i
 export function DeckLedgerModal({ tab, onTab, ledger, rate, table, dread, onClose }: DeckLedgerModalProps) {
   useEscape(onClose);
   return (
-    <div className="absolute inset-0 z-[80] flex items-center justify-center bg-[#050302]/75 p-6 short:p-4" onClick={onClose}>
-      <div role="dialog" aria-modal="true" aria-label="Deck ledger" onClick={(e) => e.stopPropagation()} className="parchment a-rise flex max-h-full w-[1060px] max-w-full flex-col rounded-[4px] p-6 short:p-5" style={{ border: '3px solid #8d6d30', boxShadow: '0 30px 80px rgb(0 0 0 / .8)' }}>
-        <div className="flex flex-none items-end gap-5 border-b-2 border-[#241b13]">
-          <h2 className="pb-2.5 font-display text-[24px] font-bold leading-none">Deck Ledger</h2>
-          <div className="ml-auto flex gap-1" role="tablist" aria-label="Deck">
+    <div className="absolute inset-0 z-[80] flex items-center justify-center bg-[#050302]/75 p-6 short:p-4 phone:px-1.5 phone:pb-[max(6px,env(safe-area-inset-bottom))] phone:pt-[max(6px,env(safe-area-inset-top))]" onClick={onClose}>
+      <div role="dialog" aria-modal="true" aria-label="Deck ledger" onClick={(e) => e.stopPropagation()} className="parchment a-rise flex max-h-full w-[1060px] max-w-full flex-col rounded-[4px] p-6 short:p-5 phone:max-h-[min(100%,92dvh)] phone:p-3" style={{ border: '3px solid #8d6d30', boxShadow: '0 30px 80px rgb(0 0 0 / .8)' }}>
+        <div className="flex flex-none items-end gap-5 border-b-2 border-[#241b13] phone:flex-wrap phone:items-center phone:justify-between phone:gap-x-2 phone:gap-y-0">
+          <h2 className="pb-2.5 font-display text-[24px] font-bold leading-none phone:pb-0 phone:text-[19px]">Deck Ledger</h2>
+          <div className="ml-auto flex gap-1 phone:order-last phone:ml-0 phone:w-full phone:[&>button]:flex-1 phone:[&>button]:px-2" role="tablist" aria-label="Deck">
             {TABS.map((t) => <button key={t.id} type="button" role="tab" aria-selected={t.id === tab} data-ledger-tab={t.id} onClick={() => onTab(t.id)} className="whitespace-nowrap rounded-t-[3px] px-5 py-2 font-display text-[14.5px] font-bold" style={t.id === tab ? { background: '#241b13', color: '#f3dda0' } : { background: 'rgb(90 62 28 / .16)' }}>{t.label}</button>)}
           </div>
-          <button type="button" onClick={onClose} aria-label="Close" className="mb-1.5 rounded p-1.5 hover:bg-black/10"><X size={22} /></button>
+          <button type="button" onClick={onClose} aria-label="Close" className="mb-1.5 rounded p-1.5 hover:bg-black/10 phone:-mr-1 phone:mb-0 phone:flex phone:items-center phone:justify-center"><X size={22} /></button>
         </div>
         <div className="scroll-brass -mx-1 mt-3 min-h-0 flex-1 overflow-y-auto px-1 py-1 short:mt-2" role="tabpanel">
           {tab === 'summoning' ? <SummoningWaves ledger={ledger} rate={rate} /> : <PlayerDiscard table={table} dread={dread} />}
