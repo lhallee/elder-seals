@@ -23,7 +23,12 @@ No game server, account, or token is required. Anyone who unlocks the Ward Gate 
 4. **Unlimited Live Spectators:** Any number of friends can join via **Watch** (`?room=CASCO-4821&watch=1`) in the lobby or mid-game (and extra joiners once all 4 seats are occupied are automatically admitted as spectators). Spectators get a dedicated read-only **Spectator Lens** (switch between any investigator's live hand, view All Hands / Deck Ledger, watch lockstep Event Theater, and send brass eye-crest Map Pings) without blocking readiness or launch.
 5. The host launches the game and remains the authoritative rules engine for all actions, while every peer sees synchronized Event Resolution Theater playback, Team Inventory / All Hands planning, collaborative Map Pings (right-click on desktop or long-press on phones), and configurable Safe Undo (before any Sanity roll or card reveal).
 
-### 4. Automatic Phone & Tablet UI
+### 4. Bot Investigators, Watch Bots & AI Strategy Coach
+- **Bot Teammates & Watch All-Bot Matches:** In Solo, Local, or Online Host lobbies, toggle any seat between **Human** and **Bot** (or click **+ Add Bot** in Online rooms to pair friends with AI teammates), or launch **Watch Bots** to spectate a live 2-4 Bot expedition with Event Theater, low-poly combat callouts, and live Win Prob %. Mid-game, the Host or Keeper can assign a Bot to any open or away seat, and the Bot yields automatically the instant a returning player rejoins or claims the seat.
+- **Winnable Deals Only (Default ON):** Enabled by default in the lobby (`winnableDealsOnly`), combining a curated bank of RL-verified winning deals (`public/ai/winnable_seeds.json`) with a deterministic fair-start screener while keeping 100% honest RNG once play begins. Toggle it off for completely unscreened raw RNG.
+- **Toggleable AI Strategy Coach (Default OFF):** Turn on **AI Strategy Coach** in the Lobby, Session Menu, or Phone Menu to lazy-load the compact `2.67 MB` quantized policy (`public/ai/coach_weights.bin`, **0 KB** fetched while off and no Bots are seated). Runs pure-TypeScript CPU inference in under 5 ms to display calibrated **Win Prob %**, top-3 legal move suggestions with plain-English explanations, and 1-tap **Apply**.
+
+### 5. Automatic Phone & Tablet UI
 On narrow viewports (below `900px` width, portrait or landscape), Elder Seals automatically switches to a thumb-friendly mobile layout with zero manual toggles: a compact top status bar, a fixed-height top Game Stage (zero map shift across phases), GPU-composited touch pan and pinch-to-zoom map controls (`+`, `-`, `Fit`, `Me`), long-press WebRTC map pings, and expandable bottom drawers for **Hand**, **Team & Seals**, and **Tools**. When a phone browser sleeps or switches apps during an online game, waking it back up automatically checks peer health and resyncs state from the host.
 
 **Persistent Room Codes, Mid-Game Seat Handoff & Keeper Console:** Each online game keeps its Maine room code in the URL (`?room=CODE`) and in saved bundles, so refreshing a browser or resuming a saved game preserves the same room code and automatically rebinds returning players to their exact investigator seat. Any player can open the **Session Menu** to **Step Away (Spectate)**, toggle **Play for Teammate** (proxy control for an away seat), let a spectator **Claim Seat** mid-game, or click **Claim Host & Resume** if the host disconnects. Hosts and designated Keepers can also unlock the **Keeper Console** (session-only SHA-256 passphrase override) to swap seats, promote spectators, demote AFK seats, or temporarily control all seats without breaking rules validation.
@@ -45,7 +50,7 @@ Every finished game (on both host and guest browsers) records its deterministic 
 
 | Artifact | Purpose | Key Columns / Fields |
 | :--- | :--- | :--- |
-| `data/games.jsonl` | One flat JSON object per verified completed game | `gameId`, `startedAt`, `finishedAt`, `durationSeconds`, `mode`, `difficulty`, `playerCount`, `seed`, `allowUndo`, `investigators`, `oldOneDeckOrder`, `outcome`, `victory`, `lossReason`, `turnsPlayed`, `totalActions`, `avgActionsPerTurn`, `gatesSealed`, `oldOnesAwakened`, `insaneAtEnd`, `totalSanityAtEnd`, `dreadRisingDrawn`, `cultistsLeft`, `shoggothsLeft`, `playerDeckLeft`, `actionCountsByType`, `replayFile` |
+| `data/games.jsonl` | One flat JSON object per verified completed game | `gameId`, `startedAt`, `finishedAt`, `durationSeconds`, `mode`, `difficulty`, `playerCount`, `seed`, `allowUndo`, `winnableDealsOnly`, `investigators`, `oldOneDeckOrder`, `outcome`, `victory`, `lossReason`, `turnsPlayed`, `totalActions`, `avgActionsPerTurn`, `gatesSealed`, `oldOnesAwakened`, `insaneAtEnd`, `totalSanityAtEnd`, `dreadRisingDrawn`, `cultistsLeft`, `shoggothsLeft`, `playerDeckLeft`, `actionCountsByType`, `replayFile` |
 | `data/replays/<YYYY-MM-DD>_<gameId>.json` | Full deterministic replay trace for step-level modeling | Full `GameTelemetryRecord` including `setup` and `actions[]` (`stepIndex`, `turn`, `phase`, `actorId`, `action`, `timestampMs`, `preFeatures`, `postFeatures`) |
 
 ### Loading in Python / pandas
@@ -90,4 +95,16 @@ To run the real-browser headless Chromium E2E suite against the production build
 
 ```bash
 ELDER_SEALS_WARD_PASS="<team-passphrase>" node tests/e2e/browser-e2e.mjs
+```
+
+---
+
+## RL Simulator, PPO Training & Weight Export (`rl/`)
+
+The `rl/` directory holds a bit-exact Numba-accelerated Python port of `src/engine/` (`rl/sim/`), a masked action-embedding ResMLP Pointer policy (`rl/model/policy.py`), a CUDA BF16 vectorized PPO trainer (`rl/train/train_ppo.py`), held-out evaluator (`rl/eval/evaluate.py`), FP16/FP32 browser exporter (`rl/export/export_web_weights.py`), and proven-winnable seed generator (`rl/export/generate_winnable_seeds.py`). Training checkpoints stay gitignored under `rl/checkpoints/`; exported browser artifacts live under `public/ai/`.
+
+```bash
+python rl/scripts/verify_parity.py
+python rl/train/train_ppo.py --preset lambda_h100
+python rl/export/export_web_weights.py --checkpoint rl/checkpoints/run_default/best.pt --out-dir public/ai
 ```

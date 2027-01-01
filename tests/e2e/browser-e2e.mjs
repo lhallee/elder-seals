@@ -60,8 +60,9 @@ function sha256(text) {
 }
 
 function auditRepoAndDistSecurity() {
-  const targets = ['src', 'dist', 'docs', 'tests', 'scripts', '.github', 'README.md'];
-  const exts = new Set(['.ts', '.tsx', '.js', '.mjs', '.cjs', '.css', '.html', '.json', '.md', '.yml', '.yaml', '.svg']);
+  const targets = ['src', 'dist', 'docs', 'tests', 'scripts', 'public/ai', 'rl', '.github', 'README.md'];
+  const skipDirs = new Set(['node_modules', '.git', 'checkpoints', '__pycache__', '.venv', '.numba_cache', 'traces']);
+  const exts = new Set(['.ts', '.tsx', '.js', '.mjs', '.cjs', '.py', '.css', '.html', '.json', '.md', '.yml', '.yaml', '.svg']);
   const files = [];
 
   const walk = (p) => {
@@ -73,7 +74,7 @@ function auditRepoAndDistSecurity() {
     for (const entry of readdirSync(p, { withFileTypes: true })) {
       const full = join(p, entry.name);
       if (entry.isDirectory()) {
-        if (entry.name === 'node_modules' || entry.name === '.git') continue;
+        if (skipDirs.has(entry.name)) continue;
         walk(full);
       } else if (entry.isFile()) {
         const dot = entry.name.lastIndexOf('.');
@@ -365,6 +366,11 @@ async function main() {
     pass9PreferencesAndCalloutsVerified: false,
     pass9PresenceToastsVerified: false,
     pass9ErrorBoundaryVerified: false,
+    pass10WinnableDealsVerified: false,
+    pass10LazyAiCoachVerified: false,
+    pass10WatchBotsVerified: false,
+    pass10EndGameCinemaVerified: false,
+    pass10SpawnCausePillVerified: false,
     perfRegressionGatePassed: true,
     viewportsChecked: [],
     mapRects: {},
@@ -384,10 +390,17 @@ async function main() {
   const reactChunk = jsChunks.find((c) => /^vendor-react-.*\.js$/i.test(c.name));
   const peerChunk = jsChunks.find((c) => /^vendor-peerjs-.*\.js$/i.test(c.name));
   const iconsChunk = jsChunks.find((c) => /^vendor-icons-.*\.js$/i.test(c.name));
+  const aiChunk = jsChunks.find((c) => /^ai-.*\.js$/i.test(c.name));
+  const cinemaChunk = jsChunks.find((c) => /^EndGameCinema-.*\.js$/i.test(c.name));
   assert.ok(entryChunk, 'Missing main entry index-*.js chunk in dist/assets/');
   assert.ok(reactChunk, 'Missing split vendor-react-*.js chunk in dist/assets/');
   assert.ok(peerChunk, 'Missing split vendor-peerjs-*.js chunk in dist/assets/');
   assert.ok(iconsChunk, 'Missing split vendor-icons-*.js chunk in dist/assets/');
+  assert.ok(aiChunk, 'Missing lazy split ai-*.js chunk in dist/assets/');
+  assert.ok(cinemaChunk, 'Missing lazy split EndGameCinema-*.js chunk in dist/assets/');
+  assert.ok(existsSync(join(REPO_ROOT, 'dist', 'ai', 'coach_weights.bin')), 'Missing dist/ai/coach_weights.bin');
+  assert.ok(existsSync(join(REPO_ROOT, 'dist', 'ai', 'coach_manifest.json')), 'Missing dist/ai/coach_manifest.json');
+  assert.ok(existsSync(join(REPO_ROOT, 'dist', 'ai', 'winnable_seeds.json')), 'Missing dist/ai/winnable_seeds.json');
   assert.ok(jsChunks.length >= 8, `Expected >= 8 split JS chunks, found ${jsChunks.length}`);
   assert.ok(
     entryChunk.bytes < 500 * 1024,
@@ -400,9 +413,11 @@ async function main() {
     vendorReactKb: Number((reactChunk.bytes / 1024).toFixed(1)),
     vendorPeerjsKb: Number((peerChunk.bytes / 1024).toFixed(1)),
     vendorIconsKb: Number((iconsChunk.bytes / 1024).toFixed(1)),
+    lazyAiKb: Number((aiChunk.bytes / 1024).toFixed(1)),
+    lazyCinemaKb: Number((cinemaChunk.bytes / 1024).toFixed(1)),
   };
   console.log(
-    `[2/7] Split bundle verified: ${jsChunks.length} JS chunks (entry=${summary.metrics.bundle.entryKb} kB, react=${summary.metrics.bundle.vendorReactKb} kB, peerjs=${summary.metrics.bundle.vendorPeerjsKb} kB, icons=${summary.metrics.bundle.vendorIconsKb} kB).`,
+    `[2/8] Split bundle verified: ${jsChunks.length} JS chunks (entry=${summary.metrics.bundle.entryKb} kB, react=${summary.metrics.bundle.vendorReactKb} kB, peerjs=${summary.metrics.bundle.vendorPeerjsKb} kB, icons=${summary.metrics.bundle.vendorIconsKb} kB, lazyAi=${summary.metrics.bundle.lazyAiKb} kB, lazyCinema=${summary.metrics.bundle.lazyCinemaKb} kB).`,
   );
 
   const server = await startPreviewServer();
@@ -459,7 +474,7 @@ async function main() {
       await assertZeroErrors(wardPage, 'Ward Gate security flow');
       summary.wardGateVerified = true;
       summary.viewportsChecked.push('WardGate@1440x900', 'Lobby@1440x900');
-      console.log('[3/7] Ward Gate security & bypass hardening verified (Desktop + Phone, 0 errors).');
+      console.log('[3/8] Ward Gate security & bypass hardening verified (Desktop + Phone, 0 errors).');
     } finally {
       await wardPage.close();
     }
@@ -493,6 +508,32 @@ async function main() {
         await soloPage.eval(() => document.querySelector('[data-safe-undo]')?.getAttribute('aria-checked')),
         'true',
       );
+
+      // Pass 10: Winnable Deals Only defaults ON & AI Strategy Coach defaults OFF
+      await soloPage.waitFor(() => Boolean(document.querySelector('[data-winnable-deals]')), {
+        label: 'Winnable Deals Only Lobby switch',
+      });
+      assert.equal(
+        await soloPage.eval(() => document.querySelector('[data-winnable-deals]')?.getAttribute('aria-checked')),
+        'true',
+        'Winnable Deals Only should default ON',
+      );
+      await soloPage.clickSelector('[data-winnable-deals]');
+      assert.equal(
+        await soloPage.eval(() => document.querySelector('[data-winnable-deals]')?.getAttribute('aria-checked')),
+        'false',
+      );
+      await soloPage.clickSelector('[data-winnable-deals]');
+      assert.equal(
+        await soloPage.eval(() => document.querySelector('[data-winnable-deals]')?.getAttribute('aria-checked')),
+        'true',
+      );
+      assert.equal(
+        await soloPage.eval(() => document.querySelector('[data-ai-coach-toggle]')?.getAttribute('aria-checked')),
+        'false',
+        'AI Strategy Coach should default OFF',
+      );
+      summary.pass10WinnableDealsVerified = true;
 
       await soloPage.clickSelector('[data-mode="solo"]');
       await soloPage.clickSelector('[data-party="4"]');
@@ -678,12 +719,18 @@ async function main() {
       });
       summary.deckLedgerVerified = true;
 
-      // Complete 4P Solo game to verify auto-archive + JSONL export
+      // Complete 4P Solo game to verify Coastal Destruction Defeat Cinema + auto-archive + JSONL export
       let loopGuard = 0;
       let reachedEnd = false;
+      let sawLiveCinema = false;
       while (loopGuard < 160) {
         loopGuard += 1;
         const status = await soloPage.eval(() => {
+          const cinemaSkip = document.querySelector('[data-cinema-skip]');
+          if (cinemaSkip instanceof HTMLElement) {
+            cinemaSkip.click();
+            return 'cinema_skipped';
+          }
           const body = document.body.textContent ?? '';
           if (/Log Game to GitHub DB/i.test(body)) return 'ended';
           const skip = [...document.querySelectorAll('button')].find((b) => /Skip All/i.test(b.textContent ?? ''));
@@ -710,6 +757,11 @@ async function main() {
           }
           return 'prompt';
         });
+        if (status === 'cinema_skipped') {
+          sawLiveCinema = true;
+          await sleep(120);
+          continue;
+        }
         if (status === 'ended') {
           reachedEnd = true;
           break;
@@ -718,6 +770,29 @@ async function main() {
         await sleep(55);
       }
       assert.equal(reachedEnd, true, 'Desktop 4P Solo game did not finish within 160 steps');
+      assert.equal(sawLiveCinema, true, 'Expected live EndGameCinema to play and skip cleanly on defeat');
+
+      // Verify Replay Finale button inside EndGameModal replays & skips cinema cleanly
+      await soloPage.clickSelector('[data-replay-cinema]');
+      await soloPage.waitFor(() => Boolean(document.querySelector('[data-cinema="defeat"]')), {
+        timeoutMs: 5000,
+        label: 'Replay Finale Defeat Cinema mounted',
+      });
+      await soloPage.clickSelector('[data-cinema-skip]');
+      await soloPage.waitFor(() => !document.querySelector('[data-cinema]'), {
+        timeoutMs: 3000,
+        label: 'Replay Finale dismissed on Skip',
+      });
+
+      // Verify 0 KB of AI weights / ai-*.js were fetched during an entire Solo game with AI Coach & Bots OFF!
+      const soloAiRequests = soloPage
+        .getNetworkRequests()
+        .filter((u) => /coach_weights\.bin|coach_manifest\.json|\/assets\/ai-/i.test(u));
+      assert.deepEqual(
+        soloAiRequests,
+        [],
+        `AI weights/chunk should NOT load while Coach & Bots are OFF: ${soloAiRequests.join(', ')}`,
+      );
 
       const archiveInfo = await soloPage.eval(() => {
         const raw = window.localStorage.getItem('elder_seals_telemetry_archive_v1');
@@ -750,7 +825,7 @@ async function main() {
       summary.metrics.solo4pTurns = archiveInfo[0].turnsPlayed;
       summary.metrics.solo4pActions = archiveInfo[0].totalActions;
       console.log(
-        `[4/7] Desktop Solo 4P + 0px-Shift Map + Team Inventory + Safe Undo + Table Preferences + Archive JSONL verified (${archiveInfo[0].outcome}, ${archiveInfo[0].turnsPlayed}T, 0 errors).`,
+        `[4/8] Desktop Solo 4P + 0px-Shift Map + Winnable Deals + 0-KB AI OFF + Defeat Cinema + Archive JSONL verified (${archiveInfo[0].outcome}, ${archiveInfo[0].turnsPlayed}T, 0 errors).`,
       );
     } finally {
       await soloPage.close();
@@ -922,7 +997,7 @@ async function main() {
 
       await assertZeroErrors(phonePage, 'Phone 390x844 & 844x390 suite');
       console.log(
-        `[5/7] Automatic Phone UI verified (390x844 0px shift ${phoneRectGuide.top}/${phoneRectGuide.height}, zoom/fit, Hand/Team/Menu Preferences sheets, 844x390 landscape, 0 errors).`,
+        `[5/8] Automatic Phone UI verified (390x844 0px shift ${phoneRectGuide.top}/${phoneRectGuide.height}, zoom/fit, Hand/Team/Menu Preferences sheets, 844x390 landscape, 0 errors).`,
       );
     } finally {
       await phonePage.close();
@@ -1049,10 +1124,196 @@ async function main() {
       await assertZeroHorizontalOverflow(crashPage, 'ErrorBoundary Phone 390x844');
       summary.pass9ErrorBoundaryVerified = true;
       console.log(
-        '[5.5/7] Pass 9 Low-Poly VFX (ON/OFF suppression + auto-unmount), Rejection Toast & ErrorBoundary verified (0px map shift, 0 errors).',
+        '[5.5/8] Pass 9 Low-Poly VFX (ON/OFF suppression + auto-unmount), Rejection Toast & ErrorBoundary verified (0px map shift, 0 errors).',
       );
     } finally {
       await crashPage.close();
+    }
+
+    // -----------------------------------------------------------------------
+    // TEST 3.6: Pass 10 Lazy AI Strategy Coach, Watch All-Bot Match,
+    //           Coastal Destruction Cinema & On-Map Spawn Cause Pills
+    // -----------------------------------------------------------------------
+    const pass10Page = await browser.newPage({ width: 1280, height: 720 });
+    try {
+      await pass10Page.goto(server.url);
+      await unlockWardOnPage(pass10Page, WARD_PASS);
+      await pass10Page.waitFor(() => Boolean(document.querySelector('[data-party="4"]')), {
+        label: 'Pass 10 Lobby ready',
+      });
+      await pass10Page.clickSelector('[data-mode="solo"]');
+      await pass10Page.clickSelector('[data-party="4"]');
+      await pass10Page.clickButtonByText('Launch Expedition');
+      await pass10Page.waitFor(
+        () => Boolean(document.querySelector('svg[aria-label*="Maine coast"]')),
+        { timeoutMs: 8000, label: 'Pass 10 Solo Tabletop mounted' },
+      );
+      await pass10Page.eval(() => {
+        const skip = [...document.querySelectorAll('button')].find((b) => /Skip All/i.test(b.textContent ?? ''));
+        if (skip) skip.click();
+      });
+      await pass10Page.waitFor(
+        () => [...document.querySelectorAll('[role="toolbar"] button')].some((b) => /Walk/i.test(b.textContent ?? '')),
+        { timeoutMs: 8000, label: 'Pass 10 Solo Walk ready' },
+      );
+
+      // 1) Assert 0 KB of AI weights / ai-*.js fetched while Coach & Bots are OFF
+      const preCoachAiReqs = pass10Page
+        .getNetworkRequests()
+        .filter((u) => /coach_weights\.bin|coach_manifest\.json|\/assets\/ai-/i.test(u));
+      assert.deepEqual(preCoachAiReqs, [], `Expected 0 AI fetches while OFF, got: ${preCoachAiReqs.join(', ')}`);
+      const coachBaseRect1280 = await getBoardMapRect(pass10Page);
+
+      // 2) Toggle AI Strategy Coach ON -> loads real public/ai/coach_weights.bin -> shows Win Prob % & Neural suggestions
+      await pass10Page.clickSelector('[data-session]');
+      await pass10Page.waitFor(() => Boolean(document.querySelector('[data-ai-coach-toggle]')), {
+        label: 'SessionMenu AI Strategy Coach toggle',
+      });
+      await pass10Page.clickSelector('[data-ai-coach-toggle]');
+      await pass10Page.clickSelector('[data-session]');
+
+      await pass10Page.waitFor(
+        () => {
+          const wp = document.querySelector('[data-coach-winprob]')?.textContent ?? '';
+          return /Win Prob:\s*\d+%/.test(wp) && Boolean(document.querySelector('[data-coach-apply]'));
+        },
+        { timeoutMs: 12000, label: 'AI Coach neural inference ready with Win Prob % & Apply button' },
+      );
+      const postCoachAiReqs = pass10Page.getNetworkRequests();
+      assert.ok(
+        postCoachAiReqs.some((u) => /coach_weights\.bin/i.test(u)),
+        'Expected coach_weights.bin to be fetched when AI Coach toggled ON',
+      );
+      assert.ok(
+        postCoachAiReqs.some((u) => /coach_manifest\.json/i.test(u)),
+        'Expected coach_manifest.json to be fetched when AI Coach toggled ON',
+      );
+
+      await pass10Page.clickSelector('[data-coach-expand]');
+      await pass10Page.waitFor(
+        () =>
+          Boolean(document.querySelector('[data-coach-popover]')) &&
+          document.querySelector('[data-coach-source]')?.getAttribute('data-coach-source') === 'neural' &&
+          document.querySelectorAll('[data-coach-suggestion]').length >= 1,
+        { timeoutMs: 5000, label: 'AI Coach popover shows Neural AI source & ranked suggestions' },
+      );
+      await sleep(220);
+      assertZeroMapShift(coachBaseRect1280, await getBoardMapRect(pass10Page), 'Desktop 1280x720 AI Coach Pill + Popover');
+      await assertZeroOverflow(pass10Page, 'Desktop 1280x720 AI Coach Pill + Popover');
+      const coachShot = await maybeCapture(pass10Page, 'e2e_pass10_ai_coach_1280.png');
+      if (coachShot) summary.screenshots.pass10AiCoach1280 = coachShot;
+
+      // 3) Click 1-tap Apply -> verify legal move executes (actions logged increments!)
+      const actionsBeforeApply = await pass10Page.eval(() => {
+        const undo = document.querySelector('[data-undo]')?.getAttribute('aria-disabled');
+        const txt = document.body.textContent ?? '';
+        const m = /(\d+)\/4/.exec(txt);
+        return { undo, actionsText: m?.[0] ?? '' };
+      });
+      await pass10Page.clickSelector('[data-coach-apply]');
+      await pass10Page.waitFor(
+        (prev) => {
+          const theater = Boolean(document.querySelector('[aria-label="Event Theater"]'));
+          const undo = document.querySelector('[data-undo]')?.getAttribute('aria-disabled');
+          const txt = document.body.textContent ?? '';
+          const m = /(\d+)\/4/.exec(txt);
+          return theater || undo !== prev.undo || (m?.[0] ?? '') !== prev.actionsText;
+        },
+        { args: [actionsBeforeApply], timeoutMs: 8000, label: 'AI Coach 1-tap Apply executes real legal action' },
+      );
+      // Turn Coach back OFF cleanly so subsequent Lobby tests start with clean default
+      await pass10Page.clickSelector('[data-session]');
+      await pass10Page.clickSelector('[data-ai-coach-toggle]');
+      await pass10Page.clickSelector('[data-session]');
+      summary.pass10LazyAiCoachVerified = true;
+
+      // 4) On-Map Floating Spawn Cause Pill (Desktop 1280x720 & Phone 390x844)
+      await pass10Page.goto(`${server.url}/?view=tabletop&fixture=midgame_crisis&spawn=ambush&clean=1`);
+      await pass10Page.waitFor(
+        () =>
+          Boolean(document.querySelector('[data-spawn-cause="ambush"]')) &&
+          Boolean(document.querySelector('[data-event-cause-pill="ambush"]')),
+        { timeoutMs: 8000, label: 'Desktop 1280x720 On-Map Ambush Spawn Cause Pill' },
+      );
+      await sleep(220);
+      assertZeroMapShift(summary.mapRects['desktop_1280x720'], await getBoardMapRect(pass10Page), 'Desktop 1280x720 Spawn Cause Pill');
+      await assertZeroOverflow(pass10Page, 'Desktop 1280x720 Spawn Cause Pill');
+      const spawnShot = await maybeCapture(pass10Page, 'e2e_pass10_spawn_cause_1280.png');
+      if (spawnShot) summary.screenshots.pass10SpawnCause1280 = spawnShot;
+
+      // 5) Coastal Destruction Defeat Cinema (Desktop 1280x720 & Phone 390x844) + Fun Animations OFF suppression
+      await pass10Page.goto(`${server.url}/?view=tabletop&fixture=defeat&cinema=defeat&freeze=1&clean=1`);
+      await pass10Page.waitFor(
+        () => Boolean(document.querySelector('[data-cinema="defeat"]')) && Boolean(document.querySelector('[data-cinema-skip]')),
+        { timeoutMs: 8000, label: 'Desktop 1280x720 Coastal Destruction Defeat Cinema' },
+      );
+      await sleep(220);
+      await assertZeroOverflow(pass10Page, 'Desktop 1280x720 Coastal Destruction Defeat Cinema');
+      const defeatCinemaShot = await maybeCapture(pass10Page, 'e2e_pass10_defeat_cinema_1280.png');
+      if (defeatCinemaShot) summary.screenshots.pass10DefeatCinema1280 = defeatCinemaShot;
+
+      // Phone 390x844 check for Spawn Cause Pill + Defeat Cinema + AI Coach Pill
+      await pass10Page.setViewport(390, 844);
+      await pass10Page.goto(`${server.url}/?view=tabletop&fixture=midgame_crisis&spawn=ambush&coach=1&clean=1`);
+      await pass10Page.waitFor(
+        () =>
+          Boolean(document.querySelector('[data-spawn-cause="ambush"]')) &&
+          Boolean(document.querySelector('[data-coach-pill="portrait"]')),
+        { timeoutMs: 12000, label: 'Phone 390x844 Spawn Cause Pill + Coach Pill' },
+      );
+      await sleep(240);
+      assertZeroMapShift(summary.mapRects['phone_390x844'], await getBoardMapRect(pass10Page), 'Phone 390x844 Spawn Cause + Coach Pill');
+      await assertZeroOverflow(pass10Page, 'Phone 390x844 Spawn Cause + Coach Pill');
+
+      await pass10Page.goto(`${server.url}/?view=tabletop&fixture=defeat&cinema=defeat&freeze=1&clean=1`);
+      await pass10Page.waitFor(() => Boolean(document.querySelector('[data-cinema="defeat"]')), {
+        timeoutMs: 8000,
+        label: 'Phone 390x844 Coastal Destruction Defeat Cinema',
+      });
+      await assertZeroOverflow(pass10Page, 'Phone 390x844 Coastal Destruction Defeat Cinema');
+      summary.pass10SpawnCausePillVerified = true;
+      summary.pass10EndGameCinemaVerified = true;
+
+      // 6) Watch All-Bot Match (Desktop 1280x720): Bots automatically advance legal moves using real coach_weights.bin!
+      await pass10Page.setViewport(1280, 720);
+      await pass10Page.goto(server.url);
+      await pass10Page.waitFor(() => Boolean(document.querySelector('[data-watch-bots]')), {
+        label: 'Lobby Watch Bots button',
+      });
+      await pass10Page.clickSelector('[data-watch-bots]');
+      await pass10Page.waitFor(
+        () =>
+          Boolean(document.querySelector('[data-spectator-lens]')) &&
+          document.querySelectorAll('[data-bot-badge]').length >= 2,
+        { timeoutMs: 12000, label: 'Watch Bots live tabletop with Spectator Lens & Bot badges' },
+      );
+      // Set playback speed to Fast so Bots visibly execute real turns quickly
+      await pass10Page.eval(() => {
+        const skip = [...document.querySelectorAll('button')].find((b) => /Skip All/i.test(b.textContent ?? ''));
+        if (skip) skip.click();
+      });
+      await pass10Page.waitFor(
+        () => {
+          const skip = [...document.querySelectorAll('button')].find((b) => /Skip All/i.test(b.textContent ?? ''));
+          if (skip) skip.click();
+          const body = document.body.textContent ?? '';
+          // Either a Bot spent an action (actions remaining < 4 or turn >= 2) OR Event Theater played a Bot action
+          return /Turn\s+[2-9]|([0-3])\/4\b/i.test(body);
+        },
+        { timeoutMs: 15000, intervalMs: 250, label: 'All-Bot Spectate bots autonomously executing legal actions' },
+      );
+      assertZeroMapShift(summary.mapRects['desktop_1280x720'], await getBoardMapRect(pass10Page), 'Desktop 1280x720 Watch Bots');
+      await assertZeroOverflow(pass10Page, 'Desktop 1280x720 Watch Bots');
+      const watchBotsShot = await maybeCapture(pass10Page, 'e2e_pass10_watch_bots_1280.png');
+      if (watchBotsShot) summary.screenshots.pass10WatchBots1280 = watchBotsShot;
+      summary.pass10WatchBotsVerified = true;
+
+      await assertZeroErrors(pass10Page, 'Pass 10 AI Coach, Watch Bots, Coastal Cinema & Spawn Cause Pill');
+      console.log(
+        '[6/8] Pass 10 Lazy AI Coach (0-KB OFF -> Neural ON -> Apply), Watch Bots, Coastal Destruction Cinema & Spawn Cause Pills verified (0px map shift, 0 errors).',
+      );
+    } finally {
+      await pass10Page.close();
     }
 
     // -----------------------------------------------------------------------
@@ -1568,7 +1829,7 @@ async function main() {
         summary.metrics.guestSawTheaterOnMove = guestSawSync.theater;
         summary.metrics.guestTurn2Title = guestTitle;
         console.log(
-          `[6/7] Live 4-Tab WebRTC (Host Sarah + Phone Logan + Lobby Spectator + Mid-Game Phone Spectator + Presence Toasts + Seat Handoff + Keeper Console) verified (room=${roomCode}, connect=${webrtcConnectMs}ms, launch=${launchSyncMs}ms, ping=${pingSyncMs}ms, specPing=${spectatorPingSyncMs}ms, lateJoin=${lateJoinSyncMs}ms, H->G=${hostToGuestSyncMs}ms, G->H=${guestToHostSyncMs}ms, 0 errors).`,
+          `[7/8] Live 4-Tab WebRTC (Host Sarah + Phone Logan + Lobby Spectator + Mid-Game Phone Spectator + Presence Toasts + Seat Handoff + Keeper Console) verified (room=${roomCode}, connect=${webrtcConnectMs}ms, launch=${launchSyncMs}ms, ping=${pingSyncMs}ms, specPing=${spectatorPingSyncMs}ms, lateJoin=${lateJoinSyncMs}ms, H->G=${hostToGuestSyncMs}ms, G->H=${guestToHostSyncMs}ms, 0 errors).`,
         );
       } finally {
         await hostPage.close();
@@ -1578,7 +1839,7 @@ async function main() {
       }
     }
 
-    console.log('[7/7] E2E Summary:', JSON.stringify(summary, null, 2));
+    console.log('[8/8] E2E Summary:', JSON.stringify(summary, null, 2));
   } finally {
     await browser.close();
     await server.stop();

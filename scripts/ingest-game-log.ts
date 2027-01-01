@@ -73,6 +73,7 @@ export interface VerifiedGameSummaryRow {
   readonly playerCount: GameTelemetryRecord['playerCount'];
   readonly seed: number;
   readonly allowUndo: boolean;
+  readonly winnableDealsOnly: boolean;
   readonly investigators: readonly string[];
   readonly oldOneDeckOrder: readonly string[];
   readonly outcome: 'victory' | 'defeat';
@@ -472,6 +473,7 @@ export function buildVerifiedSummaryRow(
     playerCount: record.playerCount,
     seed: record.seed,
     allowUndo: record.allowUndo ?? true,
+    winnableDealsOnly: record.winnableDealsOnly ?? true,
     investigators: record.investigators,
     oldOneDeckOrder: record.oldOneDeckOrder,
     outcome: stats.outcome,

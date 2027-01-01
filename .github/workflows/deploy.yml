@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths-ignore:
       - 'data/**'
+      - 'rl/**'
       - 'README.md'
   workflow_dispatch:
 

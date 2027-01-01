@@ -134,6 +134,14 @@ export class CdpPage {
     this.consoleErrors = [];
     this.pageErrors = [];
     this.consoleWarnings = [];
+    this.networkRequests = [];
+
+    cdp.on(sessionId, 'Network.requestWillBeSent', (params) => {
+      const reqUrl = params.request?.url;
+      if (typeof reqUrl === 'string') {
+        this.networkRequests.push(reqUrl);
+      }
+    });
 
     cdp.on(sessionId, 'Runtime.consoleAPICalled', (params) => {
       const text = (params.args ?? [])
@@ -362,6 +370,14 @@ export class CdpPage {
     this.pageErrors = [];
   }
 
+  getNetworkRequests() {
+    return [...this.networkRequests];
+  }
+
+  clearNetworkRequests() {
+    this.networkRequests = [];
+  }
+
   async close() {
     try {
       await this.cdp.send('Target.closeTarget', { targetId: this.targetId });
@@ -451,6 +467,7 @@ export async function launchBrowser() {
       await page.send('Page.enable');
       await page.send('Runtime.enable');
       await page.send('Log.enable');
+      await page.send('Network.enable');
       await page.setViewport(width, height);
       return page;
     },

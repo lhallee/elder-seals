@@ -132,6 +132,7 @@ describe('GitHub Game-Log Verification & Ingestion Pipeline (scripts/ingest-game
     expect(row.gatesSealed).toBe(record.gatesSealed);
     expect(row.oldOnesAwakened).toBe(record.oldOnesAwakened);
     expect(row.allowUndo).toBe(true);
+    expect(row.winnableDealsOnly).toBe(true);
     expect(row.replayFile).toBe(first.replayFile);
     expect(row.issueNumber).toBe(42);
 
@@ -154,6 +155,20 @@ describe('GitHub Game-Log Verification & Ingestion Pipeline (scripts/ingest-game
       .trim()
       .split(/\r?\n/);
     expect(linesAfterDup).toHaveLength(1);
+
+    // Explicit winnableDealsOnly: false is preserved in games.jsonl
+    const rawRngRecord: GameTelemetryRecord = {
+      ...playDeterministicRecordedGame(20261231, 'es_20261231_rawrng01'),
+      winnableDealsOnly: false,
+    };
+    const second = ingestGameLogFromIssue({
+      issueBody: formatGithubIssueBody(rawRngRecord),
+      issueNumber: 44,
+      repoRoot,
+      verifiedAt: '2026-12-31T19:10:00.000Z',
+    });
+    expect(second.status).toBe('ingested');
+    expect(second.summaryRow?.winnableDealsOnly).toBe(false);
   });
 
   it('rejects a tampered action trace with an illegal move without writing to data/', () => {
