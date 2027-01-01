@@ -78,6 +78,21 @@ export function SharedSvgDefs() {
         <radialGradient id="es-shog" cx=".38" cy=".28" r=".85">
           <stop offset="0" stopColor="#9be0b4" /><stop offset=".32" stopColor="#3f8a78" /><stop offset=".7" stopColor="#1b4150" /><stop offset="1" stopColor="#0b1526" />
         </radialGradient>
+        <radialGradient id="es-shog-limb" gradientUnits="userSpaceOnUse" cx="0" cy="3" r="35">
+          <stop offset=".25" stopColor="#4aa48a" /><stop offset=".62" stopColor="#1f5f62" /><stop offset=".9" stopColor="#0d2433" />
+        </radialGradient>
+        <radialGradient id="es-shog-sheen" cx=".76" cy=".62" r=".5">
+          <stop offset="0" stopColor="#b05cff" stopOpacity=".55" /><stop offset=".55" stopColor="#5a3fd0" stopOpacity=".26" /><stop offset="1" stopColor="#2a2a80" stopOpacity="0" />
+        </radialGradient>
+        <radialGradient id="es-shog-pool" cx=".5" cy=".5" r=".5">
+          <stop offset=".3" stopColor="#020a10" stopOpacity=".85" /><stop offset=".72" stopColor="#04212a" stopOpacity=".62" /><stop offset=".86" stopColor="#5fe3b6" stopOpacity=".4" /><stop offset="1" stopColor="#5fe3b6" stopOpacity="0" />
+        </radialGradient>
+        <radialGradient id="es-shog-eye" cx=".45" cy=".55" r=".6">
+          <stop offset="0" stopColor="#fff6a8" /><stop offset=".42" stopColor="#ffb321" /><stop offset=".8" stopColor="#e2401c" /><stop offset="1" stopColor="#8d0f1a" />
+        </radialGradient>
+        <radialGradient id="es-shog-maw" cx=".5" cy=".5" r=".6">
+          <stop offset="0" stopColor="#090107" /><stop offset=".55" stopColor="#3d0614" /><stop offset="1" stopColor="#8a1426" />
+        </radialGradient>
         <radialGradient id="es-rift" cx=".5" cy=".5" r=".5">
           <stop offset="0" stopColor="#ffe3f2" /><stop offset=".16" stopColor="#ff6f91" /><stop offset=".42" stopColor="#a32a5c" /><stop offset=".74" stopColor="#4b2286" /><stop offset="1" stopColor="#150a2b" />
         </radialGradient>
@@ -260,33 +275,75 @@ export function CultistTokenSvg({ count = 1, ...props }: ArtProps & { count?: nu
   );
 }
 
-const EYES: readonly [number, number, number][] = [[-9, -7, 6], [7, -11, 4.200], [9, 3, 6.500], [-5, 8, 4.400], [-15, 4, 3], [1, -1, 3.200], [16, -5, 2.600]];
+/** A limb drawn through these points, thick at the body and drawn out to a curling tip. */
+function tentacle(points: readonly (readonly [number, number])[], girth: number): string {
+  const at = (i: number) => points[Math.max(0, Math.min(points.length - 1, i))]!;
+  const spine: [number, number][] = [];
+  for (let i = 0; i < points.length - 1; i += 1) {
+    for (let k = 0; k < 5; k += 1) {
+      const t = k / 5;
+      const along = (d: 0 | 1) => 0.5 * (2 * at(i)[d] + (at(i + 1)[d] - at(i - 1)[d]) * t + (2 * at(i - 1)[d] - 5 * at(i)[d] + 4 * at(i + 1)[d] - at(i + 2)[d]) * t * t + (3 * at(i)[d] - at(i - 1)[d] - 3 * at(i + 1)[d] + at(i + 2)[d]) * t ** 3);
+      spine.push([along(0), along(1)]);
+    }
+  }
+  spine.push([...at(points.length - 1)]);
+  const side = (sign: 1 | -1) => spine.map(([x, y], i) => {
+    const [p, q] = [spine[Math.max(0, i - 1)]!, spine[Math.min(spine.length - 1, i + 1)]!];
+    const length = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1;
+    const half = 0.15 + (girth / 2) * (1 - i / (spine.length - 1)) ** 0.9;
+    return `${(x - (sign * half * (q[1] - p[1])) / length).toFixed(1)} ${(y + (sign * half * (q[0] - p[0])) / length).toFixed(1)}`;
+  });
+  return `M${[...side(1), ...side(-1).reverse()].join('L')}Z`;
+}
 
+/** No two limbs alike: the thing never settles on a shape. */
+const LIMBS: readonly { readonly path: string; readonly spine: readonly (readonly [number, number])[] }[] = ([
+  [[[-6, -8], [-12, -17], [-14, -25], [-8, -31], [-1, -29], [0, -24], [-4, -23]], 10],
+  [[[8, -8], [11, -18], [17, -27], [26, -31], [32, -27], [30, -21], [26, -23]], 11],
+  [[[-10, 4], [-22, 5], [-29, -2], [-31, -13], [-26, -22], [-19, -21], [-19, -15], [-23, -14]], 12],
+  [[[10, 5], [23, 6], [30, -1], [32, -10], [27, -16], [22, -12]], 11.5],
+  [[[-10, 14], [-21, 15], [-29, 11], [-33, 16], [-31, 24], [-25, 25], [-25, 21]], 9.5],
+  [[[10, 15], [21, 17], [28, 11], [33, 15], [32, 24], [25, 28], [22, 23]], 10],
+  [[[-9, 19], [-15, 25], [-22, 28], [-27, 31]], 7],
+  [[[7, 20], [13, 26], [19, 30], [25, 31]], 7],
+] as [[number, number][], number][]).map(([spine, girth]) => ({ spine, path: tentacle(spine, girth) }));
+
+const SHOGGOTH_BODY = 'M-20 19C-26 13-24 4-19 0-23-9-15-18-8-16-7-23 7-26 12-18 20-20 26-9 21-1 28 7 24 20 16 20 11 28 2 28-3 24-10 29-20 26-20 19z';
+const SHOGGOTH_OUTLINE = `${LIMBS.map((l) => l.path).join('')}${SHOGGOTH_BODY}`;
+const SUCKERS = LIMBS.map(({ spine }) => `M${spine.slice(1, -1).map((p) => p.join(' ')).join('L')}`).join('');
+
+/** Where each eye opens, how wide, and how far its slit leans. */
+const EYES: readonly (readonly [number, number, number, number])[] = [[-8.500, -4, 6.8, 20], [7.500, -6.500, 5.400, -22], [15.500, 3, 3.600, -28], [0.500, 3.500, 3, 6], [-16.800, 5.500, 2.700, 28], [1, -16, 3, 8], [-9.500, -13.500, 1.900, 14], [16, -11, 2.200, -18]];
+
+/** A heap of eyes and teeth on a pool of its own dark, ringed in sea-foam so it stands off parchment and deep water alike. */
 export function ShoggothTokenSvg({ count = 1, ...props }: ArtProps & { count?: number }) {
   return (
     <Art title={`${count} Shoggoth${count > 1 ? 's' : ''}`} size={42} {...props}>
-      <ellipse cy="25" rx="27" ry="5" fill="#000" opacity=".45" />
-      <g fill="none" stroke="#0a1420" strokeWidth="7.500">
-        <path d="M-14 8Q-31 6-28-12-26-20-20-17" /><path d="M14 6Q32 6 29-14 26-23 20-18" />
-        <path d="M-6-12Q-14-28-4-31" /><path d="M8-12Q18-27 9-31" />
-      </g>
-      <g fill="none" stroke="#3f8a78" strokeWidth="4">
-        <path d="M-14 8Q-31 6-28-12-26-20-20-17" /><path d="M14 6Q32 6 29-14 26-23 20-18" />
-        <path d="M-6-12Q-14-28-4-31" /><path d="M8-12Q18-27 9-31" />
-      </g>
+      <circle r="33" fill="url(#es-shog-pool)" />
+      <ellipse cy="26" rx="28" ry="5.500" fill="#02060a" opacity=".6" />
       <g className={onBoard(props) ? 'a-breathe' : undefined}>
-        <path d="M-22 14C-29 4-22-8-17-10-15-20-3-21 1-18 8-24 20-17 20-9 28-5 27 10 21 15 24 22 13 27 8 22 2 28-7 27-9 21-17 26-24 21-22 14z" fill="url(#es-shog)" stroke="#07101b" strokeWidth="2.200" />
-        <path d="M-18-3q3-7 8-9M4-16q7-3 11 2M-19 13q3 6 8 5M12 19q6 0 7-6" fill="none" stroke="#b6f2cd" strokeWidth="1.500" opacity=".75" />
-        {EYES.map(([x, y, r], i) => (
-          <g key={i} transform={`translate(${x} ${y})`}>
-            <circle r={r} fill="#ffe88f" stroke="#0a1420" strokeWidth="1.300" /><circle r={r * 0.62} fill="#e0622c" />
-            <ellipse rx={r * 0.2} ry={r * 0.72} fill="#120503" />
+        <path d={SHOGGOTH_OUTLINE} fill="none" stroke="#9ff5d2" strokeWidth="4.400" opacity=".75" />
+        <path d={SHOGGOTH_OUTLINE} fill="#03090f" stroke="#03090f" strokeWidth="2.600" />
+        {LIMBS.map(({ path }) => <path key={path} d={path} fill="url(#es-shog-limb)" />)}
+        <path d={SUCKERS} fill="none" stroke="#b9f7d8" strokeWidth="1.500" strokeDasharray=".1 3.600" opacity=".7" />
+        <path d={SHOGGOTH_BODY} fill="url(#es-shog)" stroke="#03090f" strokeWidth="2" />
+        <path d={SHOGGOTH_BODY} fill="url(#es-shog-sheen)" />
+        <path d="M-20-6q0-6 5-8M-5-18q4-5 10-4M19-14q4 4 2 9M-22 13q0 6 4 9M23 8q2 5-1 8" fill="none" stroke="#cffbe2" strokeWidth="1.400" opacity=".8" />
+        <path d="M11 19l6-5M14 21l7-6M18 21l5-4M-22 8l4 4M-22 3l3 3M20-2l3 3" fill="none" stroke="#03090f" strokeWidth="1.100" opacity=".7" />
+        {EYES.map(([x, y, r, lean]) => (
+          <g key={`${x},${y}`} transform={`translate(${x} ${y}) rotate(${lean})`}>
+            <circle r={r + 1.300} fill="#03090f" /><circle r={r} fill="url(#es-shog-eye)" />
+            <ellipse rx={r * 0.17} ry={r * 0.84} fill="#0d0204" />
+            <path d={`M${-r - 0.8} ${-r * 0.34}Q0 ${-r * 1.02} ${r + 0.8} ${-r * 0.34}L${r * 0.8} ${-r - 0.6}H${-r * 0.8}Z`} fill="#0b2a30" />
+            {r > 3 && <circle cx={-r * 0.36} cy={-r * 0.14} r={r * 0.15} fill="#fffbe0" />}
           </g>
         ))}
-        <path d="M-10 16q8 6 17 0l-2 4-3-2-3 3-3-3-3 2z" fill="#07101b" stroke="#d9f7e3" strokeWidth=".8" />
+        <path d="M-19 8.500Q-10 9 0 10.500 10 8 19.500 6.500 19 18 10 23.500 0 27-10 24.500-18.500 19-19 8.500z" fill="url(#es-shog-maw)" stroke="#03090f" strokeWidth="1.800" />
+        <path d="M-18 9.300L-15 14.200-13 9.800-9 19.500-6 10.300-3.500 14.500-1 10.700 2.500 17 4.500 10 9.500 20.500 11.500 8.900 14.300 13.800 16 7.800 17.600 10.500 18.600 7.200 9.500 8.600 0 10.800-9.500 9.400z" fill="#fbf3d6" stroke="#03090f" strokeWidth=".5" />
+        <path d="M-15.500 20L-13.500 15.500-11.300 22.300-6.500 17.500-4.500 24.300-.5 19 2 24.700 6 17.900 8 23 13 15.800 14 19.800 9.500 23 0 26-9 23.900z" fill="#e9dcb4" stroke="#03090f" strokeWidth=".5" />
       </g>
       {count > 1 && (
-        <g transform="translate(23 -22)"><circle r="9" fill="#0e3a3a" stroke="#ffe7b0" strokeWidth="2" /><text y="4.500" textAnchor="middle" fontSize="13" fontWeight="600" fill="#fff3d6" fontFamily="var(--font-mono)">{count}</text></g>
+        <g transform="translate(23 -23)"><circle r="10" fill="#0b2f33" stroke="#ffe7b0" strokeWidth="2.400" /><text y="5" textAnchor="middle" fontSize="14.500" fontWeight="700" fill="#fff3d6" fontFamily="var(--font-mono)">{count}</text></g>
       )}
     </Art>
   );

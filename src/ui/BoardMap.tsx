@@ -4,12 +4,12 @@ import {
   BusStopBadgeSvg, CultistTokenSvg, GateSigilSvg, InvestigatorPawnSvg, LOCATION_GLYPH, MaineNauticalBackdropSvg,
   SanctuaryBadgeSvg, ShoggothMoveIconSvg, ShoggothTokenSvg, StartStationBadgeSvg, TOWN_SECONDARY, TownEmblemSvg, type GateSigilStatus,
 } from '../assets/svgArtwork';
-import { BOARD_EDGES, BOARD_TOPOLOGY, INVESTIGATORS, LOCATION_IDS, LOCATIONS, TOWN_IDS, TOWNS } from '../engine/catalog';
+import { BOARD_EDGES, INVESTIGATORS, LOCATION_IDS, LOCATIONS, TOWN_IDS, TOWNS } from '../engine/catalog';
 import { computeShortestDistance } from '../engine/board';
 import type { BoardEdge, GateState, InvestigatorId, InvestigatorState, LocationId, LocationState, TownId } from '../engine/types';
 import type { BoardPing } from '../net';
 import { CalloutChart, type CalloutFeed } from './FunCallouts';
-import { LABEL_HEIGHT, NODE_LAYOUT, TOWN_TITLE_OFFSET, edgePath, findEdge, labelWidth, nodeRadius, routePath } from './boardLayout';
+import { CHART_BLEED, CHART_BOUNDS, CHART_VIEW, LABEL_HEIGHT, NODE_LAYOUT, edgePath, findEdge, labelWidth, nodeRadius, routePath } from './boardLayout';
 import { chartFrame } from './mobileViewport';
 import { entryRisk, shoggothRoute, walkActions, type RouteStep, type ShoggothRoute, type ThreatLens } from './tacticalCues';
 import { SpawnCauseTag } from './SpawnCauseTag';
@@ -75,9 +75,6 @@ export interface BoardMapProps {
   readonly cause?: PlacedCause | null;
 }
 
-/** The chart cropped to its content, so the board fills as much of its fixed slot as it can. */
-const VIEW = { y: 8, width: BOARD_TOPOLOGY.width, height: 662 } as const;
-
 const gateStatus = (gate: GateState): GateSigilStatus => (gate.warded ? 'warded' : gate.sealed ? 'sealed' : 'open');
 
 function EdgeInk({ edge, index }: { edge: BoardEdge; index: number }) {
@@ -104,7 +101,7 @@ function EdgeInk({ edge, index }: { edge: BoardEdge; index: number }) {
   const angle = (Math.atan2(b.y - a.y, b.x - a.x) * 180) / Math.PI + (flip ? 180 : 0);
   const label = edge.routeLabel && (
     <text
-      transform={`translate(${(a.x + b.x) / 2} ${(a.y + b.y) / 2}) rotate(${angle}) translate(0 -18)`}
+      transform={`translate(${(a.x + b.x) / 2} ${(a.y + b.y) / 2}) rotate(${angle}) translate(0 -20)`}
       textAnchor="middle" fontSize="10" fontWeight="600" fontStyle="italic" fill="#3a1f10" stroke="#e6d6b0" strokeWidth="2.600" paintOrder="stroke" fontFamily="var(--font-body)"
     >
       <tspan x="0">{edge.routeLabel.slice(0, edge.routeLabel.indexOf(' '))}</tspan>
@@ -191,9 +188,8 @@ const LabelPill = memo(function LabelPill({ id, hot, keep = false, echo = false 
 
 const TownTitle = memo(function TownTitle({ id, warded }: { id: TownId; warded: boolean }) {
   const t = TOWNS[id];
-  const [ox, oy] = TOWN_TITLE_OFFSET[id];
   return (
-    <g transform={`translate(${t.labelPosition.x + ox} ${t.labelPosition.y + oy})`} data-town={id}><g className="map-town">
+    <g transform={`translate(${t.labelPosition.x} ${t.labelPosition.y})`} data-town={id}><g className="map-town">
       {warded && <ellipse rx="86" ry="22" cy="-3" fill="url(#es-halo-ward)" opacity=".8" />}
       <TownEmblemSvg town={id} cx={-t.name.length * 6.6 - 19} cy={0} size={27} />
       <text textAnchor="middle" x="4" fontSize="16.5" fontWeight="700" letterSpacing="1.8" fill="#1f140a" stroke="#eadab4" strokeWidth="3.200" paintOrder="stroke" fontFamily="var(--font-display)">{t.name.toUpperCase()}</text>
@@ -228,10 +224,11 @@ function Inspector({ id, props, route, box, brief }: { id: LocationId; props: Bo
   const mover = props.traveller ?? null;
   const here = props.pawns.filter((p) => p.locationId === id);
   const risk = mover && mover.locationId !== id ? entryRisk(id, props.locations, mover, props.immune ?? false) : 'none';
-  const scale = Math.min(box.w / VIEW.width, box.h / VIEW.height);
-  const x = (box.w - VIEW.width * scale) / 2 + loc.coords.x * scale;
-  const y = (box.h - VIEW.height * scale) / 2 + (loc.coords.y - VIEW.y) * scale;
-  const gap = 56 * scale + 6;
+  const scale = Math.min(box.w / CHART_VIEW.width, box.h / CHART_VIEW.height);
+  const x = (box.w - CHART_VIEW.width * scale) / 2 + (loc.coords.x - CHART_VIEW.x) * scale;
+  const y = (box.h - CHART_VIEW.height * scale) / 2 + (loc.coords.y - CHART_VIEW.y) * scale;
+  // Wide enough that the card never covers a Shoggoth standing at the place it describes.
+  const gap = 88 * scale + 6;
   const covered = props.coveredLeft ?? 0;
   const side = x > (box.w + covered) / 2 ? { right: box.w - x + gap } : { left: Math.max(covered + 8, x + gap) };
   const facts = [
@@ -479,7 +476,7 @@ const MODE_INK: Readonly<Record<TravelMode, string>> = { walk: '#ffe08a', bus: '
 const NOWHERE: readonly LocationId[] = [];
 const DIRECT: NonNullable<BoardMapProps['travelVia']> = {};
 const SILENT: readonly BoardPing[] = [];
-const VIEW_BOX = `0 ${VIEW.y} ${VIEW.width} ${VIEW.height}`;
+const VIEW_BOX = `${CHART_VIEW.x} ${CHART_VIEW.y} ${CHART_VIEW.width} ${CHART_VIEW.height}`;
 
 /** The engraved sheet, a picture of its own beneath the play, so nothing that happens on the board redraws it. */
 const Paper = memo(function Paper() {
@@ -655,6 +652,9 @@ function StalkedRing({ pawn, at: [cx, cy] }: { pawn: BoardPawn; at: readonly [nu
   return <g transform={`translate(${cx} ${cy})`} data-stalked={pawn.id}><circle r="20" fill="#ff4f7d" opacity=".3" /><circle r="20" fill="none" stroke="#ff4f7d" strokeWidth="3" /></g>;
 }
 
+/** Half as large again as any Cultist stack, so one is never mistaken for the other across the table. */
+const SHOGGOTH_SIZE = 64;
+
 interface TokenStackProps { readonly id: LocationId; readonly cultists: number; readonly shoggoths: number; readonly dim: boolean; readonly stalked: boolean; readonly activeId: InvestigatorId | null; readonly here: readonly BoardPawn[] }
 
 const samePawns = (a: readonly BoardPawn[], b: readonly BoardPawn[]) => a.length === b.length && a.every((p, i) => p.id === b[i]!.id && p.isInsane === b[i]!.isInsane);
@@ -665,7 +665,7 @@ const TokenStack = memo(function TokenStack({ id, cultists, shoggoths, dim, stal
   return (
     <g>
       {cultists > 0 && <g data-token={`${id}:cultist`} opacity={dim ? 0.45 : undefined}><CultistTokenSvg count={cultists} cx={x + slot.cultists[0]} cy={y + slot.cultists[1]} size={cultists === 1 ? 33 : 38} /></g>}
-      {shoggoths > 0 && <g data-token={`${id}:shoggoth`}><ShoggothTokenSvg count={shoggoths} cx={x + slot.shoggoth[0]} cy={y + slot.shoggoth[1]} size={43} /></g>}
+      {shoggoths > 0 && <g data-token={`${id}:shoggoth`}><ShoggothTokenSvg count={shoggoths} cx={x + slot.shoggoth[0]} cy={y + slot.shoggoth[1]} size={SHOGGOTH_SIZE} /></g>}
       {here.map((p, i) => {
         const [cx, cy] = pawnSpot(id, i, here.length);
         return <g key={p.id} data-token={`${id}:${p.id}`}>{stalked && <StalkedRing pawn={p} at={[cx, cy]} />}<InvestigatorPawnSvg id={p.id} isInsane={p.isInsane} isActive={p.id === activeId} cx={cx} cy={cy} size={31} /></g>;
@@ -687,7 +687,14 @@ const BoardTokensLayer = memo(function BoardTokensLayer({ locations, pawns, acti
 });
 
 const CHART_NAME = 'Chart of the Maine coast with 24 locations';
-const CHART_BOUNDS = { width: VIEW.width, top: VIEW.y, bottom: VIEW.y + VIEW.height } as const;
+/** The ring drawn about a warded town, just wide enough to take in all six of its places. */
+const WARD_RING = Object.fromEntries(TOWN_IDS.map((town) => {
+  const own = LOCATION_IDS.filter((id) => LOCATIONS[id].town === town).map((id) => LOCATIONS[id].coords);
+  const span = (values: readonly number[]) => [(Math.min(...values) + Math.max(...values)) / 2, (Math.max(...values) - Math.min(...values)) / 2] as const;
+  const [[cx, halfX], [cy, halfY]] = [span(own.map((p) => p.x)), span(own.map((p) => p.y))];
+  const reach = Math.max(...own.map((p) => Math.hypot((p.x - cx) / halfX, (p.y - cy) / halfY)));
+  return [town, { cx, cy: cy + 4, rx: halfX * reach + 26, ry: halfY * reach + 30 }];
+})) as Readonly<Record<TownId, { readonly cx: number; readonly cy: number; readonly rx: number; readonly ry: number }>>;
 /** The most a cause may be enlarged on a phone, whose chart can shrink to a third of its size. */
 const TOUCH_CAUSE_SCALE = 2.2;
 
@@ -703,9 +710,9 @@ export const BoardMap = memo(function BoardMap(props: BoardMapProps) {
     return () => watch.disconnect();
   }, []);
   const touched = touch !== null;
-  const chartBox = useMemo(() => (touched && box && box.w > 0 && box.h > 0 ? chartFrame(box.w, box.h, VIEW.width, VIEW.height) : null), [touched, box]);
+  const chartBox = useMemo(() => (touched && box && box.w > 0 && box.h > 0 ? chartFrame(box.w, box.h, CHART_VIEW.width, CHART_VIEW.height) : null), [touched, box]);
   const gestures = useChartGestures({
-    enabled: touched, frame: chartBox, chartTop: VIEW.y, home: pawns.find((p) => p.id === activeInvestigatorId)?.locationId ?? null,
+    enabled: touched, frame: chartBox, chartTop: CHART_VIEW.y, home: pawns.find((p) => p.id === activeInvestigatorId)?.locationId ?? null,
     onTapNode: (id) => onLocationClick?.(id), onTapOpen: () => touch?.onClosePeek(), onHoldNode: (id) => onPing?.(id),
   });
   const { reveal } = gestures;
@@ -726,7 +733,7 @@ export const BoardMap = memo(function BoardMap(props: BoardMapProps) {
   const route = spotlight?.route && spotlight.route.length > 1 ? routePath(spotlight.route) : '';
   const pointed: Pointed = { hover, focus: focusLocation, locations, gates, hot, mode: travelMode, lens };
   // Lettered at the size of the page rather than of the chart. A phone's gestures keep that up themselves as it zooms.
-  const causeScale = touched || !box ? TOUCH_CAUSE_SCALE : Math.max(1, Math.min(TOUCH_CAUSE_SCALE, 0.96 / Math.min(box.w / VIEW.width, box.h / VIEW.height)));
+  const causeScale = touched || !box ? TOUCH_CAUSE_SCALE : Math.max(1, Math.min(TOUCH_CAUSE_SCALE, 0.96 / Math.min(box.w / CHART_VIEW.width, box.h / CHART_VIEW.height)));
 
   // One listener of each kind for the whole chart. On a phone the gestures above read every touch instead.
   const listeners = useMemo(() => ({
@@ -748,16 +755,11 @@ export const BoardMap = memo(function BoardMap(props: BoardMapProps) {
         {...(touch ? { 'aria-label': 'Places on the chart' } : { 'aria-label': CHART_NAME, 'data-board': true, 'data-board-map': true })}
       >
         <defs><radialGradient id="es-halo-plan"><stop offset="0" stopColor="#ffe9a8" stopOpacity=".85" /><stop offset=".55" stopColor="#f0b84a" stopOpacity=".38" /><stop offset="1" stopColor="#f0b84a" stopOpacity="0" /></radialGradient><marker id="es-arrow" viewBox="0 0 12 12" refX="7" refY="6" markerWidth="4.200" markerHeight="4.200" orient="auto-start-reverse"><path d="M0 0L12 6 0 12 3 6Z" fill="#ffd6e6" stroke="#5a0f3a" strokeWidth=".8" /></marker></defs>
-        {TOWN_IDS.filter((t) => gates[t].warded).map((t) => {
-          const own = LOCATION_IDS.filter((id) => LOCATIONS[id].town === t).map((id) => LOCATIONS[id].coords);
-          const cx = own.reduce((s, p) => s + p.x, 0) / own.length;
-          const cy = own.reduce((s, p) => s + p.y, 0) / own.length;
-          return <ellipse key={t} cx={cx} cy={cy + 6} rx="205" ry="138" fill="rgb(84 200 160 / .1)" stroke="#dffff2" strokeWidth="1.800" strokeDasharray="2 7" opacity=".85" pointerEvents="none" />;
-        })}
+        {TOWN_IDS.filter((t) => gates[t].warded).map((t) => <ellipse key={t} {...WARD_RING[t]} fill="rgb(84 200 160 / .1)" stroke="#dffff2" strokeWidth="1.800" strokeDasharray="2 7" opacity=".85" pointerEvents="none" />)}
         {(spotlight?.towns ?? []).map((t) => <ellipse key={t} cx={LOCATIONS[TOWNS[t].gateLocationId].coords.x} cy={LOCATIONS[TOWNS[t].gateLocationId].coords.y} rx="150" ry="110" {...(planning ? { fill: 'url(#es-halo-plan)' } : { fill: 'url(#es-halo-red)', opacity: 0.45 })} pointerEvents="none" />)}
 
         <StaticEdges />
-        <rect x="-420" y="-80" width="1840" height="860" fill="#0a0610" pointerEvents="none" className="lens-veil" style={{ opacity: lens ? 0.42 : 0 }} />
+        <rect {...CHART_BLEED} fill="#0a0610" pointerEvents="none" className="lens-veil" style={{ opacity: lens ? 0.42 : 0 }} />
         <HoverRoads {...pointed} from={travelFrom} to={reachable} via={travelVia} />
         <g pointerEvents="none">{TOWN_IDS.map((id) => <TownTitle key={id} id={id} warded={gates[id].warded} />)}</g>
 

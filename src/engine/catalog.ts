@@ -87,7 +87,7 @@ export const TOWNS: Readonly<Record<TownId, TownDefinition>> = {
     connectedTowns: ['bangor', 'eastport'],
     accentHex: '#c87d32',
     surfaceHex: '#2b1e14',
-    labelPosition: { x: 245, y: 632 },
+    labelPosition: { x: 330, y: 642 },
   },
   bangor: {
     id: 'bangor',
@@ -101,7 +101,7 @@ export const TOWNS: Readonly<Record<TownId, TownDefinition>> = {
     connectedTowns: ['portland', 'bar_harbor'],
     accentHex: '#358863',
     surfaceHex: '#152820',
-    labelPosition: { x: 265, y: 64 },
+    labelPosition: { x: 300, y: 50 },
   },
   eastport: {
     id: 'eastport',
@@ -115,7 +115,7 @@ export const TOWNS: Readonly<Record<TownId, TownDefinition>> = {
     connectedTowns: ['portland', 'bar_harbor'],
     accentHex: '#3c99a3',
     surfaceHex: '#13282c',
-    labelPosition: { x: 775, y: 58 },
+    labelPosition: { x: 855, y: 48 },
   },
   bar_harbor: {
     id: 'bar_harbor',
@@ -129,7 +129,7 @@ export const TOWNS: Readonly<Record<TownId, TownDefinition>> = {
     connectedTowns: ['bangor', 'eastport'],
     accentHex: '#5b7ec2',
     surfaceHex: '#182133',
-    labelPosition: { x: 650, y: 625 },
+    labelPosition: { x: 905, y: 514 },
   },
 };
 
@@ -149,7 +149,7 @@ export const LOCATIONS: Readonly<Record<LocationId, LocationDefinition>> = {
     isStart: true,
     isSanctuary: false,
     hasShoggothMoveIcon: false,
-    coords: { x: 130, y: 415 },
+    coords: { x: 150, y: 412 },
   },
   observatory_hill: {
     id: 'observatory_hill',
@@ -161,7 +161,7 @@ export const LOCATIONS: Readonly<Record<LocationId, LocationDefinition>> = {
     isStart: false,
     isSanctuary: false,
     hasShoggothMoveIcon: true,
-    coords: { x: 250, y: 405 },
+    coords: { x: 322, y: 404 },
   },
   old_port_precinct: {
     id: 'old_port_precinct',
@@ -173,7 +173,7 @@ export const LOCATIONS: Readonly<Record<LocationId, LocationDefinition>> = {
     isStart: false,
     isSanctuary: false,
     hasShoggothMoveIcon: false,
-    coords: { x: 355, y: 465 },
+    coords: { x: 476, y: 450 },
   },
   portland_head_light: {
     id: 'portland_head_light',
@@ -185,7 +185,7 @@ export const LOCATIONS: Readonly<Record<LocationId, LocationDefinition>> = {
     isStart: false,
     isSanctuary: false,
     hasShoggothMoveIcon: false,
-    coords: { x: 175, y: 555 },
+    coords: { x: 262, y: 530 },
   },
   custom_house_lodge: {
     id: 'custom_house_lodge',
@@ -197,7 +197,7 @@ export const LOCATIONS: Readonly<Record<LocationId, LocationDefinition>> = {
     isStart: false,
     isSanctuary: false,
     hasShoggothMoveIcon: true,
-    coords: { x: 290, y: 565 },
+    coords: { x: 405, y: 560 },
   },
   munjoy_wharf: {
     id: 'munjoy_wharf',
@@ -209,7 +209,7 @@ export const LOCATIONS: Readonly<Record<LocationId, LocationDefinition>> = {
     isStart: false,
     isSanctuary: false,
     hasShoggothMoveIcon: false,
-    coords: { x: 400, y: 610 },
+    coords: { x: 548, y: 558 },
   },
 
   // --- BANGOR / PENOBSCOT WOODS (NW, canonical Dunwich) (6) ---
@@ -223,7 +223,7 @@ export const LOCATIONS: Readonly<Record<LocationId, LocationDefinition>> = {
     isStart: false,
     isSanctuary: false,
     hasShoggothMoveIcon: false,
-    coords: { x: 150, y: 280 },
+    coords: { x: 196, y: 294 },
   },
   sawmill_ruins: {
     id: 'sawmill_ruins',
@@ -235,7 +235,7 @@ export const LOCATIONS: Readonly<Record<LocationId, LocationDefinition>> = {
     isStart: false,
     isSanctuary: false,
     hasShoggothMoveIcon: false,
-    coords: { x: 95, y: 115 },
+    coords: { x: 128, y: 142 },
   },
   cedar_chapel: {
     id: 'cedar_chapel',
@@ -247,7 +247,7 @@ export const LOCATIONS: Readonly<Record<LocationId, LocationDefinition>> = {
     isStart: false,
     isSanctuary: true,
     hasShoggothMoveIcon: false,
-    coords: { x: 225, y: 165 },
+    coords: { x: 300, y: 178 },
   },
   penobscot_inn: {
     id: 'penobscot_inn',
@@ -259,7 +259,7 @@ export const LOCATIONS: Readonly<Record<LocationId, LocationDefinition>> = {
     isStart: false,
     isSanctuary: false,
     hasShoggothMoveIcon: true,
-    coords: { x: 355, y: 115 },
+    coords: { x: 470, y: 120 },
   },
   timber_homestead: {
     id: 'timber_homestead',
@@ -271,7 +271,7 @@ export const LOCATIONS: Readonly<Record<LocationId, LocationDefinition>> = {
     isStart: false,
     isSanctuary: false,
     hasShoggothMoveIcon: false,
-    coords: { x: 350, y: 230 },
+    coords: { x: 466, y: 242 },
   },
   caribou_bog: {
     id: 'caribou_bog',
@@ -283,7 +283,7 @@ export const LOCATIONS: Readonly<Record<LocationId, LocationDefinition>> = {
     isStart: false,
     isSanctuary: false,
     hasShoggothMoveIcon: true,
-    coords: { x: 465, y: 275 },
+    coords: { x: 606, y: 284 },
   },
 
   // --- EASTPORT / PASSAMAQUODDY (NE, canonical Innsmouth) (6) ---
@@ -297,7 +297,7 @@ export const LOCATIONS: Readonly<Record<LocationId, LocationDefinition>> = {
     isStart: false,
     isSanctuary: false,
     hasShoggothMoveIcon: false,
-    coords: { x: 920, y: 275 },
+    coords: { x: 1192, y: 290 },
   },
   passamaquoddy_infirmary: {
     id: 'passamaquoddy_infirmary',
@@ -309,7 +309,7 @@ export const LOCATIONS: Readonly<Record<LocationId, LocationDefinition>> = {
     isStart: false,
     isSanctuary: true,
     hasShoggothMoveIcon: false,
-    coords: { x: 870, y: 105 },
+    coords: { x: 1124, y: 140 },
   },
   sardine_cannery: {
     id: 'sardine_cannery',
@@ -321,7 +321,7 @@ export const LOCATIONS: Readonly<Record<LocationId, LocationDefinition>> = {
     isStart: false,
     isSanctuary: false,
     hasShoggothMoveIcon: false,
-    coords: { x: 735, y: 105 },
+    coords: { x: 964, y: 126 },
   },
   old_sow_promenade: {
     id: 'old_sow_promenade',
@@ -333,7 +333,7 @@ export const LOCATIONS: Readonly<Record<LocationId, LocationDefinition>> = {
     isStart: false,
     isSanctuary: false,
     hasShoggothMoveIcon: false,
-    coords: { x: 605, y: 145 },
+    coords: { x: 806, y: 152 },
   },
   tidewater_curios: {
     id: 'tidewater_curios',
@@ -345,7 +345,7 @@ export const LOCATIONS: Readonly<Record<LocationId, LocationDefinition>> = {
     isStart: false,
     isSanctuary: false,
     hasShoggothMoveIcon: true,
-    coords: { x: 825, y: 200 },
+    coords: { x: 1062, y: 226 },
   },
   tidal_wharves: {
     id: 'tidal_wharves',
@@ -357,7 +357,7 @@ export const LOCATIONS: Readonly<Record<LocationId, LocationDefinition>> = {
     isStart: false,
     isSanctuary: false,
     hasShoggothMoveIcon: true,
-    coords: { x: 650, y: 265 },
+    coords: { x: 862, y: 274 },
   },
 
   // --- BAR HARBOR / MOUNT DESERT (SE, canonical Kingsport) (6) ---
@@ -371,7 +371,7 @@ export const LOCATIONS: Readonly<Record<LocationId, LocationDefinition>> = {
     isStart: false,
     isSanctuary: false,
     hasShoggothMoveIcon: true,
-    coords: { x: 680, y: 385 },
+    coords: { x: 908, y: 388 },
   },
   jordan_pond_lodge: {
     id: 'jordan_pond_lodge',
@@ -383,7 +383,7 @@ export const LOCATIONS: Readonly<Record<LocationId, LocationDefinition>> = {
     isStart: false,
     isSanctuary: false,
     hasShoggothMoveIcon: true,
-    coords: { x: 545, y: 395 },
+    coords: { x: 730, y: 398 },
   },
   harbor_fish_market: {
     id: 'harbor_fish_market',
@@ -395,7 +395,7 @@ export const LOCATIONS: Readonly<Record<LocationId, LocationDefinition>> = {
     isStart: false,
     isSanctuary: false,
     hasShoggothMoveIcon: false,
-    coords: { x: 625, y: 485 },
+    coords: { x: 832, y: 470 },
   },
   thunder_hole_wharf: {
     id: 'thunder_hole_wharf',
@@ -407,7 +407,7 @@ export const LOCATIONS: Readonly<Record<LocationId, LocationDefinition>> = {
     isStart: false,
     isSanctuary: false,
     hasShoggothMoveIcon: false,
-    coords: { x: 775, y: 495 },
+    coords: { x: 1036, y: 468 },
   },
   criterion_theater: {
     id: 'criterion_theater',
@@ -419,7 +419,7 @@ export const LOCATIONS: Readonly<Record<LocationId, LocationDefinition>> = {
     isStart: false,
     isSanctuary: false,
     hasShoggothMoveIcon: false,
-    coords: { x: 560, y: 575 },
+    coords: { x: 740, y: 560 },
   },
   bass_harbor_light: {
     id: 'bass_harbor_light',
@@ -431,7 +431,7 @@ export const LOCATIONS: Readonly<Record<LocationId, LocationDefinition>> = {
     isStart: false,
     isSanctuary: false,
     hasShoggothMoveIcon: false,
-    coords: { x: 735, y: 595 },
+    coords: { x: 992, y: 553 },
   },
 };
 
@@ -513,10 +513,12 @@ const RAW_EDGES: readonly RawEdgeSpec[] = [
     routeStyle: 'sea_route',
     routeLabel: 'Gulf of Maine Night Packet',
     waypoints: [
-      { x: 540, y: 655 },
-      { x: 760, y: 660 },
-      { x: 905, y: 565 },
-      { x: 945, y: 415 },
+      { x: 648, y: 616 },
+      { x: 815, y: 632 },
+      { x: 1008, y: 633 },
+      { x: 1146, y: 572 },
+      { x: 1202, y: 470 },
+      { x: 1213, y: 378 },
     ],
   },
   {

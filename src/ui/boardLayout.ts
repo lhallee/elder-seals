@@ -2,8 +2,15 @@
  * Hand-tuned placement for the 24 medallions. Every offset is relative to the
  * catalog coordinate, so tokens, labels and roads each keep their own ground.
  */
-import { BOARD_EDGES, LOCATIONS, LOCATION_IDS } from '../engine/catalog';
+import { BOARD_EDGES, LOCATIONS, LOCATION_IDS, TOWNS, TOWN_IDS } from '../engine/catalog';
 import type { BoardEdge, LocationId, MapCoordinate } from '../engine/types';
+
+/** The sheet as it is framed: twice as wide as it is tall, as a desktop table is, so the coast fills it edge to edge. */
+export const CHART_VIEW = { x: 0, y: 0, width: 1360, height: 680 } as const;
+/** What a tag pinned on the chart must stay within. */
+export const CHART_BOUNDS = { width: CHART_VIEW.width, top: CHART_VIEW.y, bottom: CHART_VIEW.y + CHART_VIEW.height } as const;
+/** How far the engraving runs on past its frame, so neither an ultrawide table nor an upright phone finds the paper's edge. */
+export const CHART_BLEED = { x: -680, y: -900, width: 2720, height: 2640 } as const;
 
 export interface NodeLayout {
   /** Centre of the name pill. */
@@ -24,46 +31,38 @@ const n = (
 ): NodeLayout => ({ label, cultists, shoggoth, pawns, pawnDir });
 
 export const NODE_LAYOUT: Readonly<Record<LocationId, NodeLayout>> = {
-  union_station: n([0, 35], [31, -29], [-34, -33], [-42, 2], -1),
-  observatory_hill: n([-16, -38], [9, 44], [46, -10], [-40, -14], -1),
-  old_port_precinct: n([87, 0], [8, -40], [42, 34], [44, -25], 1),
-  portland_head_light: n([-31, 42], [-46, -20], [-14, -49], [-46, 12], -1),
-  custom_house_lodge: n([0, 41], [-20, -36], [44, -8], [-38, 19], -1),
-  munjoy_wharf: n([-16, 36], [39, -15], [17, -48], [-41, 8], -1),
+  union_station: n([-48, 38], [35, 35], [-59, -12], [40, -23], 1),
+  observatory_hill: n([40, -38], [-43, 25], [59, 12], [-40, -23], -1),
+  old_port_precinct: n([95, 0], [-25, -43], [36, -53], [0, 46], 1),
+  portland_head_light: n([16, 47], [-55, 0], [46, -46], [-13, -49], -1),
+  custom_house_lodge: n([0, 42], [48, -28], [-12, -59], [-44, -12], -1),
+  munjoy_wharf: n([-16, 42], [13, -48], [59, -12], [-39, -10], -1),
 
-  kenduskeag_cafe: n([83, 0], [-39, -17], [-40, 21], [37, 26], 1),
-  sawmill_ruins: n([0, 42], [46, -17], [-47, -8], [0, -44], -1),
-  cedar_chapel: n([0, -36], [4, 41], [-43, 11], [41, -2], 1),
-  penobscot_inn: n([73, 0], [41, -27], [38, 29], [-38, -11], -1),
-  timber_homestead: n([3, 38], [39, -22], [-43, 7], [-15, -40], -1),
-  caribou_bog: n([0, -35], [41, -5], [-8, 45], [-41, 15], -1),
+  kenduskeag_cafe: n([-92, 0], [35, 35], [69, -14], [-12, -44], -1),
+  sawmill_ruins: n([24, -43], [14, 53], [-46, 46], [-44, -25], -1),
+  cedar_chapel: n([-78, 12], [-35, -35], [24, -59], [12, 44], 1),
+  penobscot_inn: n([0, -38], [35, 35], [-36, 53], [39, -10], 1),
+  timber_homestead: n([88, -26], [-48, 13], [0, 60], [39, 10], 1),
+  caribou_bog: n([0, -38], [-48, 13], [0, 60], [40, 0], 1),
 
-  quoddy_shipyard: n([-72, 33], [-42, 1], [43, -8], [15, -40], 1),
-  passamaquoddy_infirmary: n([0, -39], [47, -9], [30, 45], [-48, 24], -1),
-  sardine_cannery: n([0, -36], [-3, 41], [-41, 39], [-39, -10], -1),
-  old_sow_promenade: n([0, -36], [-41, -3], [-22, 41], [41, 14], 1),
-  tidewater_curios: n([-32, 38], [-41, 3], [45, -7], [-1, -42], -1),
-  tidal_wharves: n([73, 0], [39, -27], [-43, -4], [-37, 31], -1),
+  quoddy_shipyard: n([-102, 6], [13, -48], [-24, 59], [39, -10], 1),
+  passamaquoddy_infirmary: n([93, -26], [-53, 14], [60, 25], [0, 45], -1),
+  sardine_cannery: n([-88, -12], [48, 28], [-12, 59], [39, -10], 1),
+  old_sow_promenade: n([-88, 8], [-30, -40], [-39, 59], [39, 10], 1),
+  tidewater_curios: n([-32, 42], [-50, 0], [63, 12], [-33, -33], -1),
+  tidal_wharves: n([48, -38], [50, 0], [-60, 0], [0, 46], -1),
 
-  acadia_pines: n([70, 0], [39, -27], [37, 32], [-39, -17], -1),
-  jordan_pond_lodge: n([-46, 37], [-41, 0], [21, -45], [50, -18], 1),
-  harbor_fish_market: n([48, 34], [-41, 0], [-2, -49], [45, -19], 1),
-  thunder_hole_wharf: n([87, 0], [29, -37], [42, 34], [-37, -24], -1),
-  criterion_theater: n([-32, 36], [-41, -5], [-17, -45], [39, 23], 1),
-  bass_harbor_light: n([88, -21], [0, 45], [44, 23], [-43, -22], -1),
+  acadia_pines: n([-78, -20], [35, -35], [69, 14], [0, 46], 1),
+  jordan_pond_lodge: n([-95, 6], [-13, 48], [14, -69], [-40, -23], -1),
+  harbor_fish_market: n([82, 12], [-28, -48], [-60, 0], [12, -44], 1),
+  thunder_hole_wharf: n([95, -20], [0, 50], [58, 39], [12, -44], -1),
+  criterion_theater: n([0, 42], [-13, -48], [-59, -12], [39, 10], 1),
+  bass_harbor_light: n([-100, 20], [-28, 50], [64, 13], [-43, -12], -1),
 };
 
 export const nodeRadius = (id: LocationId): number => (LOCATIONS[id].isGate ? 25 : 20);
 export const labelWidth = (name: string): number => name.length * 6 + 16;
 export const LABEL_HEIGHT = 17;
-
-/** Town title nudges away from the catalog anchor so medallion labels stay clear. */
-export const TOWN_TITLE_OFFSET = {
-  portland: [6, 6],
-  bangor: [-14, -20],
-  eastport: [24, -26],
-  bar_harbor: [-8, 11],
-} as const;
 
 export function edgePoints(edge: BoardEdge): readonly MapCoordinate[] {
   return [LOCATIONS[edge.from].coords, ...(edge.waypoints ?? []), LOCATIONS[edge.to].coords];
@@ -112,6 +111,10 @@ function segmentDistance(p: MapCoordinate, a: MapCoordinate, b: MapCoordinate): 
 
 /** True when decorative scenery at this point would not crowd a node, label or road. */
 export function isOpenGround(p: MapCoordinate): boolean {
+  for (const town of TOWN_IDS) {
+    const { labelPosition: at, name } = TOWNS[town];
+    if (Math.abs(p.x - at.x + 10) < name.length * 7.4 + 32 && Math.abs(p.y - at.y) < 26) return false;
+  }
   for (const id of LOCATION_IDS) {
     const { coords, name } = LOCATIONS[id];
     if (Math.hypot(p.x - coords.x, p.y - coords.y) < 36) return false;

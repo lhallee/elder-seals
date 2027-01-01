@@ -82,7 +82,7 @@ const TAKEN: readonly { readonly id: LocationId; readonly box: Box; readonly own
   return [
     { id, box: around(x, y, r, r), own: 6, other: 1.4 },
     { id, box: around(x + cultists[0], y + cultists[1], 38, 38), own: 6, other: 0.8 },
-    { id, box: around(x + shoggoth[0], y + shoggoth[1], 42, 42), own: 6, other: 0.8 },
+    { id, box: around(x + shoggoth[0], y + shoggoth[1], 64, 64), own: 6, other: 0.8 },
     { id, box: around(x + label[0], y + label[1], labelWidth(name), LABEL_HEIGHT), own: 2, other: 1 },
   ];
 });
