@@ -180,7 +180,7 @@ describe('Room codes, invite URLs, protocol validation, saves, and sound synth',
       ],
     });
     const baseEvent = events[0]!;
-    expect(mapEventToSoundEffect({ ...baseEvent, kind: 'old_one_awakened' })).toBe('eldritch_gong');
+    expect(mapEventToSoundEffect({ ...baseEvent, kind: 'old_one_awakened' })).toBe('old_one_roar');
     expect(mapEventToSoundEffect({ ...baseEvent, kind: 'gate_sealed' })).toBe('gate_seal');
     expect(mapEventToSoundEffect({ ...baseEvent, kind: 'sanity_die_rolled' })).toBe('sanity_die');
     expect(mapEventToSoundEffect({ ...baseEvent, kind: 'cards_drawn' })).toBe('card_flick');

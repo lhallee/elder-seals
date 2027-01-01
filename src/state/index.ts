@@ -9,6 +9,7 @@ export {
   loadDefaultCoachScorer,
   MAX_COACH_SUGGESTIONS,
   pickBotAction,
+  pickBotActionAsync,
   resetCachedCoachScorer,
   saveCoachEnabled,
   scoreLegalActionsHeuristic,
@@ -18,6 +19,17 @@ export {
   type CoachScorer,
   type CoachSuggestion,
 } from './aiCoach';
+
+export {
+  AI_ENGINE_PREF_STORAGE_KEY,
+  isAiEnginePreference,
+  isWebGpuFeatureDetected,
+  loadAiEnginePreference,
+  saveAiEnginePreference,
+  type AiEnginePreference,
+  type AiEngineStatus,
+  type CoachBackendKind,
+} from './aiMode';
 
 export {
   arePlaybackInputsLocked,
@@ -59,6 +71,7 @@ export {
   SoundEngine,
   type SoundEffectId,
   type SoundEngineOptions,
+  type SoundPlayOptions,
   type SoundVisibilityDocumentLike,
 } from './sound';
 

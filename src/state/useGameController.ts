@@ -104,13 +104,21 @@ import {
   getNextBotActor,
   loadCoachEnabled,
   loadDefaultCoachScorer,
-  pickBotAction,
+  pickBotActionAsync,
   saveCoachEnabled,
   type CoachEvaluation,
   type CoachModelSource,
   type CoachScorer,
   type CoachSuggestion,
 } from './aiCoach';
+import {
+  isWebGpuFeatureDetected,
+  loadAiEnginePreference,
+  saveAiEnginePreference,
+  type AiEnginePreference,
+  type AiEngineStatus,
+  type CoachBackendKind,
+} from './aiMode';
 import {
   arePlaybackInputsLocked,
   getActiveEventDurationMs,
@@ -196,6 +204,11 @@ export interface CoachViewModel {
   readonly suggestions: readonly CoachSuggestion[];
   readonly toggleEnabled: () => void;
   readonly applyBestSuggestion: () => Promise<SendActionResult>;
+  readonly enginePreference: AiEnginePreference;
+  readonly engineStatus: AiEngineStatus;
+  readonly engineBackend: CoachBackendKind;
+  readonly webGpuSupported: boolean;
+  readonly setEnginePreference: (preference: AiEnginePreference) => void;
 }
 
 export type TelemetrySubmitResult =
@@ -267,7 +280,9 @@ export interface UseGameControllerOptions {
   readonly initialInviteSearch?: string;
   readonly autoJoinInvite?: boolean;
   readonly defaultPlaybackSpeed?: PlaybackSpeed;
-  readonly coachScorerLoader?: () => Promise<CoachScorer | null>;
+  readonly coachScorerLoader?: (
+    enginePreference?: AiEnginePreference,
+  ) => Promise<CoachScorer | null>;
   readonly botThinkDelayMs?: number;
   /**
    * When true (e.g. interactive Tutorial sandboxes), suppresses telemetry
@@ -854,9 +869,16 @@ export function useGameController(
   const [coachEnabled, setCoachEnabledState] = useState<boolean>(() =>
     loadCoachEnabled(storage.local, false),
   );
+  const [aiEnginePreference, setAiEnginePreferenceState] = useState<AiEnginePreference>(() =>
+    loadAiEnginePreference(storage.local, 'cpu'),
+  );
+  const [aiEngineStatus, setAiEngineStatus] = useState<AiEngineStatus>('cpu');
   const [coachScorer, setCoachScorer] = useState<CoachScorer | null>(null);
   const [coachLoading, setCoachLoading] = useState<boolean>(false);
+  const [asyncCoachEvaluation, setAsyncCoachEvaluation] = useState<CoachEvaluation | null>(null);
   const coachLoadRequestedRef = useRef<boolean>(false);
+  const loadedEnginePrefRef = useRef<AiEnginePreference | null>(null);
+  const webGpuSupported = useMemo<boolean>(() => isWebGpuFeatureDetected(), []);
   const botTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const botDispatchingRef = useRef<boolean>(false);
 
@@ -2434,21 +2456,48 @@ export function useGameController(
     if (!coachEnabled && !hasBotSeats) {
       return;
     }
-    if (coachScorer !== null || coachLoadRequestedRef.current) {
+    if (
+      coachScorer !== null &&
+      loadedEnginePrefRef.current === aiEnginePreference
+    ) {
+      return;
+    }
+    if (
+      coachLoadRequestedRef.current &&
+      loadedEnginePrefRef.current === aiEnginePreference
+    ) {
       return;
     }
     coachLoadRequestedRef.current = true;
+    loadedEnginePrefRef.current = aiEnginePreference;
     setCoachLoading(true);
     let cancelled = false;
-    void loadDefaultCoachScorer(coachScorerLoader).then((loaded) => {
+    const loader = coachScorerLoader
+      ? () => coachScorerLoader(aiEnginePreference)
+      : undefined;
+    void loadDefaultCoachScorer(loader, aiEnginePreference).then((loaded) => {
       if (cancelled) return;
       setCoachScorer(loaded);
       setCoachLoading(false);
+      const nextStatus: AiEngineStatus =
+        loaded.engineStatus ??
+        (aiEnginePreference === 'webgpu' ? 'webgpu_unavailable' : 'cpu');
+      setAiEngineStatus(nextStatus);
+      if (loaded.fallbackNotice) {
+        pushNotice('info', loaded.fallbackNotice);
+      }
     });
     return () => {
       cancelled = true;
     };
-  }, [coachEnabled, hasBotSeats, coachScorer, coachScorerLoader]);
+  }, [
+    coachEnabled,
+    hasBotSeats,
+    coachScorer,
+    coachScorerLoader,
+    aiEnginePreference,
+    pushNotice,
+  ]);
 
   // Authoritative Bot Turn Loop (runs ONLY on Solo/Local or Online Host — never Guests/Spectators)
   useEffect(() => {
@@ -2485,20 +2534,23 @@ export function useGameController(
       ) {
         return;
       }
-      const picked = pickBotAction({
+      botDispatchingRef.current = true;
+      void pickBotActionAsync({
         state: liveState,
         lobby,
         eventHistory: playbackRunnerRef.current?.getState().eventHistory ?? [],
         engine,
         scorer: coachScorer,
-      });
-      if (!picked) {
-        return;
-      }
-      botDispatchingRef.current = true;
-      void transport.sendAction(picked.action).finally(() => {
-        botDispatchingRef.current = false;
-      });
+      })
+        .then((picked) => {
+          if (!picked || transportRef.current !== transport) {
+            return;
+          }
+          return transport.sendAction(picked.action);
+        })
+        .finally(() => {
+          botDispatchingRef.current = false;
+        });
     }, Math.max(0, botThinkDelayMs));
 
     botTimerRef.current = timer;
@@ -2522,7 +2574,7 @@ export function useGameController(
   ]);
 
   // Live AI Strategy Coach evaluation (0 recompute while Event Theater is animating!)
-  const coachEvaluation = useMemo<CoachEvaluation | null>(() => {
+  const syncCoachEvaluation = useMemo<CoachEvaluation | null>(() => {
     if (
       !coachEnabled ||
       !coachScorer ||
@@ -2549,6 +2601,54 @@ export function useGameController(
     playbackState.eventHistory,
   ]);
 
+  // Async WebGPU Flagship evaluation when opted into WebGPU tier
+  useEffect(() => {
+    if (
+      !coachEnabled ||
+      !coachScorer?.scoreAsync ||
+      !liveState ||
+      liveState.outcome.status !== 'ongoing' ||
+      inputsLocked
+    ) {
+      setAsyncCoachEvaluation(null);
+      return undefined;
+    }
+    let cancelled = false;
+    const targetLegal =
+      !isSpectator && legalActions.length > 0
+        ? legalActions
+        : engine.getLegalActions(liveState, activeInvestigatorId ?? undefined);
+    void coachScorer
+      .scoreAsync(liveState, playbackState.eventHistory, targetLegal)
+      .then((res) => {
+        if (!cancelled) {
+          setAsyncCoachEvaluation(res);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setAsyncCoachEvaluation(null);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    coachEnabled,
+    coachScorer,
+    liveState,
+    inputsLocked,
+    isSpectator,
+    legalActions,
+    engine,
+    activeInvestigatorId,
+    playbackState.eventHistory,
+  ]);
+
+  const coachEvaluation = coachScorer?.scoreAsync
+    ? (asyncCoachEvaluation ?? syncCoachEvaluation)
+    : syncCoachEvaluation;
+
   const toggleCoachEnabled = useCallback(() => {
     setCoachEnabledState((prev) => {
       const next = !prev;
@@ -2556,6 +2656,20 @@ export function useGameController(
       return next;
     });
   }, [storage.local]);
+
+  const setEnginePreference = useCallback(
+    (preference: AiEnginePreference) => {
+      saveAiEnginePreference(preference, storage.local);
+      setAiEnginePreferenceState(preference);
+      if (preference === 'cpu') {
+        setAiEngineStatus('cpu');
+      }
+      if (loadedEnginePrefRef.current !== preference) {
+        coachLoadRequestedRef.current = false;
+      }
+    },
+    [storage.local],
+  );
 
   const applyBestSuggestion = useCallback(async (): Promise<SendActionResult> => {
     const best = coachEvaluation?.suggestions[0];
@@ -2580,6 +2694,11 @@ export function useGameController(
       suggestions: coachEvaluation ? coachEvaluation.suggestions : [],
       toggleEnabled: toggleCoachEnabled,
       applyBestSuggestion,
+      enginePreference: aiEnginePreference,
+      engineStatus: aiEngineStatus,
+      engineBackend: coachScorer?.backend ?? (coachScorer ? 'heuristic' : 'none'),
+      webGpuSupported,
+      setEnginePreference,
     }),
     [
       coachEnabled,
@@ -2588,6 +2707,10 @@ export function useGameController(
       coachEvaluation,
       toggleCoachEnabled,
       applyBestSuggestion,
+      aiEnginePreference,
+      aiEngineStatus,
+      webGpuSupported,
+      setEnginePreference,
     ],
   );
 

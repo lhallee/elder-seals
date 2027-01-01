@@ -28,6 +28,12 @@ import {
   type LobbyState,
 } from '../net';
 
+import type {
+  AiEnginePreference,
+  AiEngineStatus,
+  CoachBackendKind,
+} from './aiMode';
+
 export const COACH_ENABLED_STORAGE_KEY = 'elder_seals.ai_coach.v1';
 export const BOT_THINK_DELAY_MS = 500;
 export const MAX_COACH_SUGGESTIONS = 3;
@@ -57,11 +63,19 @@ export interface CoachEvaluation {
 
 export interface CoachScorer {
   readonly source: Exclude<CoachModelSource, 'none'>;
+  readonly backend?: Exclude<CoachBackendKind, 'none'>;
+  readonly engineStatus?: AiEngineStatus;
+  readonly fallbackNotice?: string | null;
   score(
     state: GameState,
     eventHistory: readonly ResolutionEvent[],
     legalActions: readonly LegalAction[],
   ): CoachEvaluation;
+  scoreAsync?(
+    state: GameState,
+    eventHistory: readonly ResolutionEvent[],
+    legalActions: readonly LegalAction[],
+  ): Promise<CoachEvaluation>;
 }
 
 function getDefaultLocalStorage(): StorageLike | null {
@@ -369,6 +383,9 @@ export function scoreLegalActionsHeuristic(
 
 export const heuristicCoachScorer: CoachScorer = {
   source: 'heuristic',
+  backend: 'heuristic',
+  engineStatus: 'cpu',
+  fallbackNotice: null,
   score: scoreLegalActionsHeuristic,
 };
 
@@ -447,70 +464,140 @@ export function pickBotAction(params: {
 }
 
 /**
- * Lazily resolves the neural AI Coach scorer if `src/ai/` weights are available
- * in the bundle/deployment, caching the resolved scorer and falling back cleanly
- * to `heuristicCoachScorer` whenever weights are unavailable.
+ * Async counterpart to `pickBotAction` that uses `scorer.scoreAsync` when the
+ * active scorer runs asynchronously (e.g. opt-in WebGPU Flagship).
  */
-let cachedDefaultScorerPromise: Promise<CoachScorer> | null = null;
+export async function pickBotActionAsync(params: {
+  readonly state: GameState;
+  readonly lobby: LobbyState;
+  readonly eventHistory: readonly ResolutionEvent[];
+  readonly engine: EngineAdapter;
+  readonly scorer: CoachScorer;
+}): Promise<{ readonly action: GameAction; readonly evaluation: CoachEvaluation } | null> {
+  const botActor = getNextBotActor(params.state, params.lobby);
+  if (!botActor) {
+    return null;
+  }
+  const legal = getBotLegalActions(params.state, botActor, params.engine);
+  if (legal.length === 0) {
+    return null;
+  }
+  const evaluation = params.scorer.scoreAsync
+    ? await params.scorer.scoreAsync(params.state, params.eventHistory, legal)
+    : params.scorer.score(params.state, params.eventHistory, legal);
+  const top = evaluation.ranked[0];
+  if (!top) {
+    return null;
+  }
+  return { action: top.action, evaluation };
+}
+
+/**
+ * Lazily resolves the neural AI Coach scorer if `src/ai/` weights are available
+ * in the bundle/deployment, caching the resolved scorer per engine preference
+ * (`'cpu'` default vs `'webgpu'` opt-in) and falling back cleanly to
+ * `heuristicCoachScorer` whenever weights are unavailable.
+ */
+const cachedScorerPromises = new Map<AiEnginePreference, Promise<CoachScorer>>();
 
 export function loadDefaultCoachScorer(
   customLoader?: () => Promise<CoachScorer | null>,
+  enginePreference: AiEnginePreference = 'cpu',
 ): Promise<CoachScorer> {
   if (customLoader) {
     return customLoader()
       .then((s) => s ?? heuristicCoachScorer)
       .catch(() => heuristicCoachScorer);
   }
-  if (!cachedDefaultScorerPromise) {
-    cachedDefaultScorerPromise = (async (): Promise<CoachScorer> => {
+  let cached = cachedScorerPromises.get(enginePreference);
+  if (!cached) {
+    cached = (async (): Promise<CoachScorer> => {
       try {
         // Real dynamic import lets Vite split `src/ai/` into a lazy chunk (0 KB until Coach/Bots activate)
         const mod = await import('../ai');
-        let loadedModel = mod.getCachedCoachModel();
-        if (!loadedModel) {
-          try {
-            loadedModel = await mod.loadCoachWeights();
-          } catch {
-            // Weights unavailable (e.g. offline/test environment) -> use engine's heuristic scorer cleanly
-            loadedModel = null;
-          }
-        }
-        const source: Exclude<CoachModelSource, 'none'> = loadedModel ? 'neural' : 'heuristic';
-        return {
-          source,
-          score(state, eventHistory, legalActions) {
-            const res = mod.scoreLegalActions(state, eventHistory, legalActions, loadedModel);
-            const modelSource = res.source === 'neural' ? 'neural' : 'heuristic';
-            const ranked: CoachRankedAction[] = res.ranked.map((item) => ({
-              action: item.action,
-              legalAction: item.legalAction,
-              prob: item.prob,
-              logit: item.logit,
-            }));
-            const suggestions: CoachSuggestion[] = res.ranked
-              .slice(0, MAX_COACH_SUGGESTIONS)
-              .map((item) => ({
-                action: item.action,
-                label: item.label || item.legalAction.label,
-                prob: item.prob,
-                reason: item.reason || describeActionReason(state, item.legalAction),
-              }));
-            return {
-              winProb: clamp01(res.winProb),
-              modelSource,
-              ranked,
-              suggestions,
-            };
+        const loaded = await mod.loadPreferredCoachModel({ enginePreference });
+        const source: Exclude<CoachModelSource, 'none'> = loaded.model ? 'neural' : 'heuristic';
+
+        const formatResult = (
+          state: GameState,
+          res: {
+            readonly source: 'neural' | 'heuristic';
+            readonly winProb: number;
+            readonly ranked: readonly {
+              readonly action: GameAction;
+              readonly legalAction: LegalAction;
+              readonly label: string;
+              readonly prob: number;
+              readonly logit: number;
+              readonly reason: string;
+            }[];
           },
+        ): CoachEvaluation => {
+          const modelSource = res.source === 'neural' ? 'neural' : 'heuristic';
+          const ranked: CoachRankedAction[] = res.ranked.map((item) => ({
+            action: item.action,
+            legalAction: item.legalAction,
+            prob: item.prob,
+            logit: item.logit,
+          }));
+          const suggestions: CoachSuggestion[] = res.ranked
+            .slice(0, MAX_COACH_SUGGESTIONS)
+            .map((item) => ({
+              action: item.action,
+              label: item.label || item.legalAction.label,
+              prob: item.prob,
+              reason: item.reason || describeActionReason(state, item.legalAction),
+            }));
+          return {
+            winProb: clamp01(res.winProb),
+            modelSource,
+            ranked,
+            suggestions,
+          };
         };
+
+        const scorer: CoachScorer = {
+          source,
+          backend: loaded.backend,
+          engineStatus: loaded.engineStatus,
+          fallbackNotice: loaded.fallbackNotice,
+          score(state, eventHistory, legalActions) {
+            const res = mod.scoreLegalActionsUnified(
+              state,
+              eventHistory,
+              legalActions,
+              loaded.model,
+            );
+            return formatResult(state, res);
+          },
+          ...(loaded.model?.kind === 'v2_webgpu'
+            ? {
+                async scoreAsync(
+                  state: GameState,
+                  eventHistory: readonly ResolutionEvent[],
+                  legalActions: readonly LegalAction[],
+                ): Promise<CoachEvaluation> {
+                  const res = await mod.scoreLegalActionsUnifiedAsync(
+                    state,
+                    eventHistory,
+                    legalActions,
+                    loaded.model,
+                  );
+                  return formatResult(state, res);
+                },
+              }
+            : {}),
+        };
+        return scorer;
       } catch {
         return heuristicCoachScorer;
       }
     })();
+    cachedScorerPromises.set(enginePreference, cached);
   }
-  return cachedDefaultScorerPromise;
+  return cached;
 }
 
 export function resetCachedCoachScorer(): void {
-  cachedDefaultScorerPromise = null;
+  cachedScorerPromises.clear();
 }
