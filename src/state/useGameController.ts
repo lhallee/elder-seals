@@ -247,6 +247,8 @@ export const BOARD_PING_TTL_MS = 3200;
 export const GAME_NOTICE_TTL_MS = 3000;
 export const ACTION_IN_FLIGHT_TIMEOUT_MS = 1800;
 
+const EMPTY_TELEMETRY_ARCHIVE: readonly GameTelemetryRecord[] = [];
+
 export type GameNoticeKind = 'info' | 'presence' | 'sync' | 'warning';
 
 export interface GameNotice {
@@ -267,6 +269,12 @@ export interface UseGameControllerOptions {
   readonly defaultPlaybackSpeed?: PlaybackSpeed;
   readonly coachScorerLoader?: () => Promise<CoachScorer | null>;
   readonly botThinkDelayMs?: number;
+  /**
+   * When true (e.g. interactive Tutorial sandboxes), suppresses telemetry
+   * recording, archive reads/writes, and GitHub issue/auto-upload submission.
+   * Defaults to `false`.
+   */
+  readonly disableTelemetry?: boolean;
   readonly createTransportOverride?: (params: {
     readonly kind: 'solo' | 'local' | 'online_host' | 'online_guest';
     readonly playerId: string;
@@ -787,8 +795,12 @@ export function useGameController(
     defaultPlaybackSpeed = 'normal',
     coachScorerLoader,
     botThinkDelayMs = BOT_THINK_DELAY_MS,
+    disableTelemetry = false,
     createTransportOverride,
   } = options;
+
+  const disableTelemetryRef = useRef<boolean>(disableTelemetry);
+  disableTelemetryRef.current = disableTelemetry;
 
   const storageRef = useRef<StoragePair>(options.storage ?? getDefaultStoragePair());
   const storage = storageRef.current;
@@ -859,13 +871,13 @@ export function useGameController(
   const [currentActionCount, setCurrentActionCount] = useState<number>(0);
   const [lastCompletedRecord, setLastCompletedRecord] = useState<GameTelemetryRecord | null>(null);
   const [telemetryArchive, setTelemetryArchive] = useState<readonly GameTelemetryRecord[]>(() =>
-    loadTelemetryArchive(storage.local),
+    disableTelemetry ? EMPTY_TELEMETRY_ARCHIVE : loadTelemetryArchive(storage.local),
   );
   const [uploadStatus, setUploadStatus] = useState<TelemetryUploadStatus>('idle');
   const [lastIssueUrl, setLastIssueUrl] = useState<string | null>(null);
   const [lastUploadError, setLastUploadError] = useState<string | null>(null);
   const [hasAutoUploadToken, setHasAutoUploadToken] = useState<boolean>(() =>
-    hasGithubUploadToken(storage.local),
+    disableTelemetry ? false : hasGithubUploadToken(storage.local),
   );
 
   const soundRef = useRef<SoundEngine | null>(null);
@@ -1054,121 +1066,125 @@ export function useGameController(
       const unsubState = transport.subscribe('stateUpdated', (payload) => {
         clearInFlight();
         const prevState = prevLiveStateRef.current;
-        const recorder = telemetryRecorderRef.current!;
-        const authoritativeGameId =
-          payload.gameId ?? transport.getLobby()?.gameId ?? undefined;
-        const currentAllowUndo = transport.getLobby()?.allowUndo ?? true;
-        const currentWinnableDealsOnly = transport.getLobby()?.winnableDealsOnly ?? true;
 
-        if (payload.undoApplied) {
-          const snapshot = recorder.buildRecord();
-          if (snapshot && snapshot.actions.length > 0) {
-            const trimmedActions = snapshot.actions.slice(0, snapshot.actions.length - 1);
-            const nextCounts: Record<string, number> = {};
-            for (const step of trimmedActions) {
-              nextCounts[step.action.type] = (nextCounts[step.action.type] ?? 0) + 1;
+        if (!disableTelemetryRef.current) {
+          const recorder = telemetryRecorderRef.current!;
+          const authoritativeGameId =
+            payload.gameId ?? transport.getLobby()?.gameId ?? undefined;
+          const currentAllowUndo = transport.getLobby()?.allowUndo ?? true;
+          const currentWinnableDealsOnly = transport.getLobby()?.winnableDealsOnly ?? true;
+
+          if (payload.undoApplied) {
+            const snapshot = recorder.buildRecord();
+            if (snapshot && snapshot.actions.length > 0) {
+              const trimmedActions = snapshot.actions.slice(0, snapshot.actions.length - 1);
+              const nextCounts: Record<string, number> = {};
+              for (const step of trimmedActions) {
+                nextCounts[step.action.type] = (nextCounts[step.action.type] ?? 0) + 1;
+              }
+              recorder.restoreFromRecord(
+                {
+                  ...snapshot,
+                  actions: trimmedActions,
+                  totalActions: trimmedActions.length,
+                  actionCountsByType: nextCounts,
+                },
+                payload.state,
+              );
             }
-            recorder.restoreFromRecord(
-              {
-                ...snapshot,
-                actions: trimmedActions,
-                totalActions: trimmedActions.length,
-                actionCountsByType: nextCounts,
-              },
-              payload.state,
-            );
-          }
-        } else if (payload.stateSeq === 1 && !payload.appliedAction) {
-          recorder.beginGame({
-            gameId: authoritativeGameId,
-            mode: transport.mode,
-            initialState: payload.state,
-            allowUndo: currentAllowUndo,
-            winnableDealsOnly: currentWinnableDealsOnly,
-          });
-          finalizedGameIdRef.current = null;
-          setUploadStatus('idle');
-          setLastIssueUrl(null);
-          setLastUploadError(null);
-        } else if (payload.appliedAction) {
-          if (!recorder.isActive() && prevState) {
+          } else if (payload.stateSeq === 1 && !payload.appliedAction) {
             recorder.beginGame({
               gameId: authoritativeGameId,
               mode: transport.mode,
-              initialState: prevState,
+              initialState: payload.state,
               allowUndo: currentAllowUndo,
               winnableDealsOnly: currentWinnableDealsOnly,
             });
-          }
-          if (prevState) {
-            recorder.recordAction({
-              preState: prevState,
-              postState: payload.state,
-              action: payload.appliedAction,
+            finalizedGameIdRef.current = null;
+            setUploadStatus('idle');
+            setLastIssueUrl(null);
+            setLastUploadError(null);
+          } else if (payload.appliedAction) {
+            if (!recorder.isActive() && prevState) {
+              recorder.beginGame({
+                gameId: authoritativeGameId,
+                mode: transport.mode,
+                initialState: prevState,
+                allowUndo: currentAllowUndo,
+                winnableDealsOnly: currentWinnableDealsOnly,
+              });
+            }
+            if (prevState) {
+              recorder.recordAction({
+                preState: prevState,
+                postState: payload.state,
+                action: payload.appliedAction,
+              });
+            }
+          } else if (payload.isInitialSync) {
+            syncTelemetryRecorderFromResync({
+              recorder,
+              engine,
+              mode: transport.mode,
+              gameId: authoritativeGameId,
+              state: payload.state,
+              allowUndo: currentAllowUndo,
+              winnableDealsOnly: currentWinnableDealsOnly,
+              actionLog: payload.actionLog,
             });
           }
-        } else if (payload.isInitialSync) {
-          syncTelemetryRecorderFromResync({
-            recorder,
-            engine,
-            mode: transport.mode,
-            gameId: authoritativeGameId,
-            state: payload.state,
-            allowUndo: currentAllowUndo,
-            winnableDealsOnly: currentWinnableDealsOnly,
-            actionLog: payload.actionLog,
-          });
+
+          setCurrentActionCount(recorder.getActionCount());
+
+          if (
+            payload.state.outcome.status !== 'ongoing' &&
+            recorder.isActive() &&
+            finalizedGameIdRef.current !== recorder.getGameId()
+          ) {
+            const completed = recorder.finalize(payload.state);
+            if (completed) {
+              finalizedGameIdRef.current = completed.gameId;
+              setLastCompletedRecord(completed);
+              const updatedArchive = saveRecordToArchive(completed, storage.local);
+              setTelemetryArchive(updatedArchive);
+
+              // Auto-upload finished game when local PAT is configured (works for both
+              // Host and Guest; local receipt tracking + GitHub Actions CI dedupe by shared gameId).
+              const token = getGithubUploadToken(storage.local);
+              if (token) {
+                setUploadStatus('uploading');
+                setLastUploadError(null);
+                void submitRecordToGithubApi(completed, token, { storage: storage.local }).then(
+                  (res) => {
+                    if (res.ok) {
+                      setUploadStatus('uploaded');
+                      setLastIssueUrl(res.issueUrl);
+                      setLastUploadError(null);
+                      const marked = markRecordSubmittedInArchive(
+                        completed.gameId,
+                        { issueNumber: res.issueNumber, issueUrl: res.issueUrl },
+                        storage.local,
+                      );
+                      setTelemetryArchive(marked);
+                      const refreshed = marked.find((r) => r.gameId === completed.gameId) ?? completed;
+                      setLastCompletedRecord(refreshed);
+                    } else {
+                      setUploadStatus('error');
+                      setLastUploadError(res.error);
+                    }
+                  },
+                );
+              }
+            }
+          }
         }
 
         prevLiveStateRef.current = payload.state;
-        setCurrentActionCount(recorder.getActionCount());
 
         if (payload.undoStatus) {
           setUndoStatusState(payload.undoStatus);
         } else if (transport.getUndoStatus) {
           setUndoStatusState(transport.getUndoStatus());
-        }
-
-        if (
-          payload.state.outcome.status !== 'ongoing' &&
-          recorder.isActive() &&
-          finalizedGameIdRef.current !== recorder.getGameId()
-        ) {
-          const completed = recorder.finalize(payload.state);
-          if (completed) {
-            finalizedGameIdRef.current = completed.gameId;
-            setLastCompletedRecord(completed);
-            const updatedArchive = saveRecordToArchive(completed, storage.local);
-            setTelemetryArchive(updatedArchive);
-
-            // Auto-upload finished game when local PAT is configured (works for both
-            // Host and Guest; local receipt tracking + GitHub Actions CI dedupe by shared gameId).
-            const token = getGithubUploadToken(storage.local);
-            if (token) {
-              setUploadStatus('uploading');
-              setLastUploadError(null);
-              void submitRecordToGithubApi(completed, token, { storage: storage.local }).then(
-                (res) => {
-                  if (res.ok) {
-                    setUploadStatus('uploaded');
-                    setLastIssueUrl(res.issueUrl);
-                    setLastUploadError(null);
-                    const marked = markRecordSubmittedInArchive(
-                      completed.gameId,
-                      { issueNumber: res.issueNumber, issueUrl: res.issueUrl },
-                      storage.local,
-                    );
-                    setTelemetryArchive(marked);
-                    const refreshed = marked.find((r) => r.gameId === completed.gameId) ?? completed;
-                    setLastCompletedRecord(refreshed);
-                  } else {
-                    setUploadStatus('error');
-                    setLastUploadError(res.error);
-                  }
-                },
-              );
-            }
-          }
         }
 
         setLiveState(payload.state);
@@ -2680,15 +2696,17 @@ export function useGameController(
 
   const resolveTelemetryTarget = useCallback(
     (explicit?: GameTelemetryRecord): GameTelemetryRecord | null => {
+      if (disableTelemetry) return null;
       if (explicit) return explicit;
       if (lastCompletedRecord) return lastCompletedRecord;
       return telemetryRecorderRef.current?.buildRecord() ?? null;
     },
-    [lastCompletedRecord],
+    [disableTelemetry, lastCompletedRecord],
   );
 
   const openGithubIssueFallback = useCallback(
     (explicit?: GameTelemetryRecord): GithubIssueSubmission | null => {
+      if (disableTelemetry) return null;
       const target = resolveTelemetryTarget(explicit);
       if (!target) return null;
       const submission = buildGithubIssueSubmission(target);
@@ -2705,11 +2723,14 @@ export function useGameController(
       setLastIssueUrl(submission.issueUrl);
       return submission;
     },
-    [resolveTelemetryTarget],
+    [disableTelemetry, resolveTelemetryTarget],
   );
 
   const submitToGithub = useCallback(
     async (explicit?: GameTelemetryRecord): Promise<TelemetrySubmitResult> => {
+      if (disableTelemetry) {
+        return { ok: false, error: 'Telemetry is disabled for this session.' };
+      }
       const target = resolveTelemetryTarget(explicit);
       if (!target) {
         const error = 'No expedition telemetry record is available to submit.';
@@ -2764,7 +2785,13 @@ export function useGameController(
         alreadyUploaded: res.alreadyUploaded,
       };
     },
-    [lastCompletedRecord, openGithubIssueFallback, resolveTelemetryTarget, storage.local],
+    [
+      disableTelemetry,
+      lastCompletedRecord,
+      openGithubIssueFallback,
+      resolveTelemetryTarget,
+      storage.local,
+    ],
   );
 
   const exportCurrentJson = useCallback(
@@ -2776,53 +2803,58 @@ export function useGameController(
   );
 
   const exportArchiveJsonl = useCallback((): string => {
+    if (disableTelemetry) return '';
     return serializeArchiveJsonl(telemetryArchive);
-  }, [telemetryArchive]);
+  }, [disableTelemetry, telemetryArchive]);
 
   const deleteArchivedGame = useCallback(
     (gameId: string) => {
+      if (disableTelemetry) return;
       const next = deleteRecordFromArchive(gameId, storage.local);
       setTelemetryArchive(next);
       if (lastCompletedRecord?.gameId === gameId) {
         setLastCompletedRecord(null);
       }
     },
-    [lastCompletedRecord, storage.local],
+    [disableTelemetry, lastCompletedRecord, storage.local],
   );
 
   const setAutoUploadToken = useCallback(
     (token: string) => {
+      if (disableTelemetry) return;
       setGithubUploadToken(token, storage.local);
       setHasAutoUploadToken(hasGithubUploadToken(storage.local));
       setLastUploadError(null);
     },
-    [storage.local],
+    [disableTelemetry, storage.local],
   );
 
   const clearAutoUploadToken = useCallback(() => {
+    if (disableTelemetry) return;
     clearGithubUploadToken(storage.local);
     setHasAutoUploadToken(false);
     setLastUploadError(null);
-  }, [storage.local]);
+  }, [disableTelemetry, storage.local]);
 
   const telemetry = useMemo<TelemetryViewModel>(
     () => ({
-      currentActionCount,
-      lastCompletedRecord,
-      archive: telemetryArchive,
-      uploadStatus,
-      lastIssueUrl,
-      lastUploadError,
+      currentActionCount: disableTelemetry ? 0 : currentActionCount,
+      lastCompletedRecord: disableTelemetry ? null : lastCompletedRecord,
+      archive: disableTelemetry ? EMPTY_TELEMETRY_ARCHIVE : telemetryArchive,
+      uploadStatus: disableTelemetry ? 'idle' : uploadStatus,
+      lastIssueUrl: disableTelemetry ? null : lastIssueUrl,
+      lastUploadError: disableTelemetry ? null : lastUploadError,
       submitToGithub,
       openGithubIssueFallback,
       exportCurrentJson,
       exportArchiveJsonl,
       deleteArchivedGame,
-      hasAutoUploadToken,
+      hasAutoUploadToken: disableTelemetry ? false : hasAutoUploadToken,
       setAutoUploadToken,
       clearAutoUploadToken,
     }),
     [
+      disableTelemetry,
       currentActionCount,
       lastCompletedRecord,
       telemetryArchive,
