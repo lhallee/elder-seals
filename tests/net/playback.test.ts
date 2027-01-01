@@ -74,16 +74,17 @@ describe('Paced Event Playback Queue (playback.ts)', () => {
     vi.useRealTimers();
   });
 
-  it('defines readable slow (4200ms), normal (2600ms), and fast (1200ms) base timings with weighted event multipliers', () => {
-    expect(PLAYBACK_SPEED_MS.slow).toBe(4200);
-    expect(PLAYBACK_SPEED_MS.normal).toBe(2600);
-    expect(PLAYBACK_SPEED_MS.fast).toBe(1200);
+  it('defines readable slow (5800ms), normal (3800ms), and fast (1800ms) base timings with weighted event multipliers', () => {
+    expect(PLAYBACK_SPEED_MS.slow).toBe(5800);
+    expect(PLAYBACK_SPEED_MS.normal).toBe(3800);
+    expect(PLAYBACK_SPEED_MS.fast).toBe(1800);
 
     expect(PLAYBACK_WEIGHT_MULTIPLIERS.dramatic).toBe(1.45);
+    expect(PLAYBACK_WEIGHT_MULTIPLIERS.spawnOrReveal).toBe(1.15);
     expect(PLAYBACK_WEIGHT_MULTIPLIERS.standard).toBe(1.0);
-    expect(PLAYBACK_WEIGHT_MULTIPLIERS.routine).toBe(0.6);
+    expect(PLAYBACK_WEIGHT_MULTIPLIERS.routine).toBe(0.48);
 
-    // Dramatic beats: ~3.77s at Normal, ~6.09s at Slow, ~1.74s at Fast
+    // Dramatic beats: 5.51s at Normal, 8.41s at Slow, 2.61s at Fast
     for (const kind of [
       'dread_rising_triggered',
       'old_one_awakened',
@@ -95,39 +96,55 @@ describe('Paced Event Playback Queue (playback.ts)', () => {
       'game_lost',
     ] as const) {
       expect(getEventPacingMultiplier(kind)).toBe(1.45);
-      expect(getEventDurationMs({ kind }, 'normal')).toBe(3770);
-      expect(getEventDurationMs({ kind }, 'slow')).toBe(6090);
-      expect(getEventDurationMs({ kind }, 'fast')).toBe(1740);
+      expect(getEventDurationMs({ kind }, 'normal')).toBe(5510);
+      expect(getEventDurationMs({ kind }, 'slow')).toBe(8410);
+      expect(getEventDurationMs({ kind }, 'fast')).toBe(2610);
     }
 
-    // Standard game events: 2.6s at Normal, 4.2s at Slow, 1.2s at Fast
+    // Spawns & card reveals: 4.37s at Normal, 6.67s at Slow, 2.07s at Fast
     for (const kind of [
-      'cards_drawn',
-      'summoning_card_revealed',
       'cultist_placed',
       'shoggoth_placed',
+      'summoning_card_revealed',
       'shoggoth_moved',
+      'cards_drawn',
       'relic_played',
+      'relic_gained',
       'summoning_discard_reshuffled',
+      'ward_blocked_spawn',
     ] as const) {
-      expect(getEventPacingMultiplier(kind)).toBe(1.0);
-      expect(getEventDurationMs({ kind }, 'normal')).toBe(2600);
-      expect(getEventDurationMs({ kind }, 'slow')).toBe(4200);
-      expect(getEventDurationMs({ kind }, 'fast')).toBe(1200);
+      expect(getEventPacingMultiplier(kind)).toBe(1.15);
+      expect(getEventDurationMs({ kind }, 'normal')).toBe(4370);
+      expect(getEventDurationMs({ kind }, 'slow')).toBe(6670);
+      expect(getEventDurationMs({ kind }, 'fast')).toBe(2070);
     }
 
-    // Routine player actions: ~1.56s at Normal, ~2.52s at Slow, ~0.72s at Fast
+    // Other standard events: 3.8s at Normal, 5.8s at Slow, 1.8s at Fast
     for (const kind of [
+      'card_discarded',
+      'sanity_changed',
+      'investigator_cured',
+      'prompt_opened',
+    ] as const) {
+      expect(getEventPacingMultiplier(kind)).toBe(1.0);
+      expect(getEventDurationMs({ kind }, 'normal')).toBe(3800);
+      expect(getEventDurationMs({ kind }, 'slow')).toBe(5800);
+      expect(getEventDurationMs({ kind }, 'fast')).toBe(1800);
+    }
+
+    // Routine player actions: 1.824s at Normal, 2.784s at Slow, 0.864s at Fast
+    for (const kind of [
+      'game_setup',
       'investigator_moved',
       'cultist_defeated',
       'shoggoth_defeated',
       'card_traded',
       'turn_started',
     ] as const) {
-      expect(getEventPacingMultiplier(kind)).toBe(0.6);
-      expect(getEventDurationMs({ kind }, 'normal')).toBe(1560);
-      expect(getEventDurationMs({ kind }, 'slow')).toBe(2520);
-      expect(getEventDurationMs({ kind }, 'fast')).toBe(720);
+      expect(getEventPacingMultiplier(kind)).toBe(0.48);
+      expect(getEventDurationMs({ kind }, 'normal')).toBe(1824);
+      expect(getEventDurationMs({ kind }, 'slow')).toBe(2784);
+      expect(getEventDurationMs({ kind }, 'fast')).toBe(864);
     }
   });
 
@@ -156,9 +173,9 @@ describe('Paced Event Playback Queue (playback.ts)', () => {
     const s2 = makeSnapshot(2, 3);
     const s3 = makeSnapshot(3, 3);
     const events = [
-      makeEvent(1, s0, s1, ['caribou_bog'], 'investigator_moved'), // routine: 1560ms @ normal
-      makeEvent(2, s1, s2, ['portland_head_light'], 'cultist_placed'), // standard: 2600ms @ normal
-      makeEvent(3, s2, s3, ['caribou_bog'], 'old_one_awakened'), // dramatic: 3770ms @ normal, 1740ms @ fast
+      makeEvent(1, s0, s1, ['caribou_bog'], 'investigator_moved'), // routine: 1824ms @ normal
+      makeEvent(2, s1, s2, ['portland_head_light'], 'cultist_placed'), // spawnOrReveal: 4370ms @ normal
+      makeEvent(3, s2, s3, ['caribou_bog'], 'old_one_awakened'), // dramatic: 5510ms @ normal, 2610ms @ fast
     ];
 
     const activatedSeqs: number[] = [];
@@ -174,37 +191,37 @@ describe('Paced Event Playback Queue (playback.ts)', () => {
 
     runner.enqueue(events, s3);
 
-    // Event 1 (routine investigator_moved): 1560ms @ normal
+    // Event 1 (routine investigator_moved): 1824ms @ normal
     expect(runner.getState().activeEvent?.seq).toBe(1);
-    expect(getActiveEventDurationMs(runner.getState())).toBe(1560);
+    expect(getActiveEventDurationMs(runner.getState())).toBe(1824);
     expect(runner.getState().queue.map((e) => e.seq)).toEqual([2, 3]);
     expect(runner.getState().displaySnapshot?.locations.caribou_bog.cultists).toBe(1);
     expect(arePlaybackInputsLocked(runner.getState())).toBe(true);
     expect(activatedSeqs).toEqual([1]);
 
-    vi.advanceTimersByTime(1559);
+    vi.advanceTimersByTime(1823);
     expect(runner.getState().activeEvent?.seq).toBe(1);
     vi.advanceTimersByTime(1);
 
-    // Event 2 (standard cultist_placed): 2600ms @ normal
+    // Event 2 (spawnOrReveal cultist_placed): 4370ms @ normal
     expect(runner.getState().activeEvent?.seq).toBe(2);
-    expect(getActiveEventDurationMs(runner.getState())).toBe(2600);
+    expect(getActiveEventDurationMs(runner.getState())).toBe(4370);
     expect(runner.getState().displaySnapshot?.locations.caribou_bog.cultists).toBe(2);
     expect(activatedSeqs).toEqual([1, 2]);
 
-    vi.advanceTimersByTime(2599);
+    vi.advanceTimersByTime(4369);
     expect(runner.getState().activeEvent?.seq).toBe(2);
     vi.advanceTimersByTime(1);
 
-    // Event 3 (dramatic old_one_awakened): 3770ms @ normal -> switch speed to fast -> 1740ms
+    // Event 3 (dramatic old_one_awakened): 5510ms @ normal -> switch speed to fast -> 2610ms
     expect(runner.getState().activeEvent?.seq).toBe(3);
-    expect(getActiveEventDurationMs(runner.getState())).toBe(3770);
+    expect(getActiveEventDurationMs(runner.getState())).toBe(5510);
     expect(runner.getState().displaySnapshot?.locations.caribou_bog.cultists).toBe(3);
     expect(activatedSeqs).toEqual([1, 2, 3]);
 
     runner.setSpeed('fast');
-    expect(getActiveEventDurationMs(runner.getState())).toBe(1740);
-    vi.advanceTimersByTime(1739);
+    expect(getActiveEventDurationMs(runner.getState())).toBe(2610);
+    vi.advanceTimersByTime(2609);
     expect(runner.getState().activeEvent?.seq).toBe(3);
     vi.advanceTimersByTime(1);
 
@@ -233,7 +250,7 @@ describe('Paced Event Playback Queue (playback.ts)', () => {
 
     const runner = new PlaybackRunner({ speed: 'slow', initialSnapshot: s0 });
     runner.enqueue(events, s3);
-    expect(getActiveEventDurationMs(runner.getState())).toBe(6090);
+    expect(getActiveEventDurationMs(runner.getState())).toBe(8410);
 
     // Pause freezes timer indefinitely
     runner.setPaused(true);

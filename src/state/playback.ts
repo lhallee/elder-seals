@@ -3,7 +3,7 @@
  *
  * Advances `displaySnapshot` step-by-step through incoming `ResolutionEvent[]`
  * using each event's `before` / `after` snapshots at configurable speeds
- * (`slow` 2400ms, `normal` 1400ms, `fast` 650ms) with Pause, Step Next,
+ * (`slow` 5800ms, `normal` 3800ms, `fast` 1800ms) with Pause, Step Next,
  * Skip Remaining, and scrollable history inspection with location focus.
  */
 
@@ -111,15 +111,16 @@ export type PlaybackSpeed = 'slow' | 'normal' | 'fast';
 export const PLAYBACK_SPEED_STORAGE_KEY = 'elder_seals.playback_speed.v1';
 
 export const PLAYBACK_SPEED_MS: Readonly<Record<PlaybackSpeed, number>> = {
-  slow: 4200,
-  normal: 2600,
-  fast: 1200,
+  slow: 5800,
+  normal: 3800,
+  fast: 1800,
 };
 
 export const PLAYBACK_WEIGHT_MULTIPLIERS = {
   dramatic: 1.45,
+  spawnOrReveal: 1.15,
   standard: 1.0,
-  routine: 0.6,
+  routine: 0.48,
 } as const;
 
 export function isPlaybackSpeed(value: unknown): value is PlaybackSpeed {
@@ -179,19 +180,21 @@ export function getEventPacingMultiplier(kind: ResolutionEventKind): number {
     case 'card_traded':
       return PLAYBACK_WEIGHT_MULTIPLIERS.routine;
 
-    case 'cards_drawn':
-    case 'card_discarded':
-    case 'summoning_card_revealed':
     case 'cultist_placed':
-    case 'cultist_moved':
     case 'shoggoth_placed':
+    case 'summoning_card_revealed':
     case 'shoggoth_moved':
+    case 'cards_drawn':
     case 'relic_played':
     case 'relic_gained':
     case 'summoning_discard_reshuffled':
+    case 'ward_blocked_spawn':
+      return PLAYBACK_WEIGHT_MULTIPLIERS.spawnOrReveal;
+
+    case 'card_discarded':
+    case 'cultist_moved':
     case 'summoning_step_skipped':
     case 'old_one_canceled':
-    case 'ward_blocked_spawn':
     case 'sanity_changed':
     case 'investigator_cured':
     case 'prompt_opened':
