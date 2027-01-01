@@ -1257,7 +1257,7 @@ export class HostAuthority {
     return this.buildLobbyMessage();
   }
 
-  sweepPeerHeartbeats(reconnectAfterMs = 7000, offlineAfterMs = 16000): LobbyStateMessage | null {
+  sweepPeerHeartbeats(reconnectAfterMs = 11000, offlineAfterMs = 24000): LobbyStateMessage | null {
     const now = this.now();
     let changed = false;
     const nextPlayers = this.lobby.players.map((p) => {

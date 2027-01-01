@@ -439,6 +439,30 @@ export function syncTelemetryRecorderFromResync(params: {
   }
 }
 
+export function isEquivalentRoomConnectionInfo(
+  a: RoomConnectionInfo,
+  b: RoomConnectionInfo,
+): boolean {
+  if (
+    a.mode !== b.mode ||
+    a.status !== b.status ||
+    a.roomCode !== b.roomCode ||
+    a.isHost !== b.isHost ||
+    a.role !== b.role ||
+    a.reconnectAttempt !== b.reconnectAttempt ||
+    a.errorMessage !== b.errorMessage
+  ) {
+    return false;
+  }
+  if (a.latencyMs === null && b.latencyMs === null) {
+    return true;
+  }
+  if (a.latencyMs === null || b.latencyMs === null) {
+    return false;
+  }
+  return Math.abs(a.latencyMs - b.latencyMs) < 25;
+}
+
 function makeIdleConnectionInfo(localPlayerId: string): RoomConnectionInfo {
   return {
     mode: 'solo',
@@ -775,7 +799,6 @@ export function useGameController(
         } else {
           playbackRunnerRef.current?.enqueue(payload.events, latestSnapshot);
         }
-        setMirroredSnapshot(loadMirroredSnapshot(undefined, storage.local));
       });
 
       const unsubPing = transport.subscribe('boardPing', (ping) => {
@@ -797,7 +820,7 @@ export function useGameController(
       });
 
       const unsubConn = transport.subscribe('connectionChanged', (conn) => {
-        setRoomStatus(conn);
+        setRoomStatus((prev) => (isEquivalentRoomConnectionInfo(prev, conn) ? prev : conn));
         if (conn.errorMessage) {
           setLastError(conn.errorMessage);
         }
@@ -1124,7 +1147,8 @@ export function useGameController(
     setLastError(null);
     playbackRunnerRef.current?.reset();
     setRoomStatus(makeIdleConnectionInfo(profile.playerId));
-  }, [detachTransport, profile.playerId]);
+    setMirroredSnapshot(loadMirroredSnapshot(undefined, storage.local));
+  }, [detachTransport, profile.playerId, storage.local]);
 
   const updateLocalPlayer = useCallback(
     (patch: {

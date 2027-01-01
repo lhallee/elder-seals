@@ -40,6 +40,7 @@ export {
 export {
   attachMobileWakeRecovery,
   BOARD_PING_TTL_MS,
+  isEquivalentRoomConnectionInfo,
   syncTelemetryRecorderFromResync,
   useGameController,
   type GameControllerViewModel,

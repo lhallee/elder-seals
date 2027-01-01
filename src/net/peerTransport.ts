@@ -58,7 +58,8 @@ export const DEFAULT_WEBRTC_ICE_SERVERS: RTCIceServer[] = [
   { urls: 'stun:stun.cloudflare.com:3478' },
 ];
 
-export const DEFAULT_HEARTBEAT_INTERVAL_MS = 3000;
+export const DEFAULT_HEARTBEAT_INTERVAL_MS = 5000;
+export const DEFAULT_LATENCY_EMIT_DELTA_MS = 25;
 export const DEFAULT_RECONNECT_BASE_MS = 1200;
 export const DEFAULT_MAX_RECONNECT_ATTEMPTS = 6;
 export const DEFAULT_ACTION_TIMEOUT_MS = 10000;
@@ -853,6 +854,7 @@ export class PeerJsGuestTransport implements GameTransport {
   };
   private status: ConnectionStatus = 'connecting';
   private latencyMs: number | null = null;
+  private lastEmittedLatencyMs: number | null = null;
   private reconnectAttempt = 0;
   private lastSyncedAt: number | null = null;
   private errorMessage: string | null = null;
@@ -1164,11 +1166,18 @@ export class PeerJsGuestTransport implements GameTransport {
       }
       case 'PONG': {
         this.lastPongAt = now;
-        this.latencyMs = Math.max(0, now - msg.sentAt);
-        if (this.status !== 'connected') {
+        const nextLatency = Math.max(0, now - msg.sentAt);
+        const statusChanged = this.status !== 'connected';
+        this.latencyMs = nextLatency;
+        if (statusChanged) {
           this.status = 'connected';
         }
-        this.emitConnectionChanged();
+        const latencyShifted =
+          this.lastEmittedLatencyMs === null ||
+          Math.abs(nextLatency - this.lastEmittedLatencyMs) >= DEFAULT_LATENCY_EMIT_DELTA_MS;
+        if (statusChanged || latencyShifted) {
+          this.emitConnectionChanged();
+        }
         break;
       }
       case 'HOST_MIGRATION_NOTICE': {
@@ -1219,6 +1228,7 @@ export class PeerJsGuestTransport implements GameTransport {
   }
 
   private emitConnectionChanged(): void {
+    this.lastEmittedLatencyMs = this.latencyMs;
     this.emitter.emit('connectionChanged', this.getConnectionInfo());
   }
 

@@ -9,7 +9,6 @@
 import type { StorageLike } from '../auth/wardGate';
 import {
   parseSavedGameBundle,
-  serializeSavedGameBundle,
   type SavedGameBundle,
 } from './protocol';
 
@@ -99,7 +98,7 @@ export function savePlayerProfile(
  * Limits stored history size in `localStorage` so snapshots stay compact while
  * retaining full recent playback context.
  */
-const MAX_MIRRORED_HISTORY_EVENTS = 200;
+const MAX_MIRRORED_HISTORY_EVENTS = 120;
 
 export function saveMirroredSnapshot(
   bundle: SavedGameBundle,
@@ -115,7 +114,8 @@ export function saveMirroredSnapshot(
           eventHistory: bundle.eventHistory.slice(-MAX_MIRRORED_HISTORY_EVENTS),
         }
       : bundle;
-  const serialized = serializeSavedGameBundle(compact);
+  // Compact single-line JSON avoids pretty-print whitespace overhead on every action.
+  const serialized = JSON.stringify(compact);
   try {
     storage.setItem(MIRROR_LATEST_KEY, serialized);
     if (bundle.roomCode) {

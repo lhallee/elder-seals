@@ -2,18 +2,25 @@ import { describe, expect, it, vi } from 'vitest';
 import { applyAction, assertInvariants, createGame, getLegalActions } from '../../src/engine';
 import type { GameState, LegalAction } from '../../src/engine/types';
 import {
+  createSavedGameBundle,
+  DEFAULT_HEARTBEAT_INTERVAL_MS,
   DEFAULT_WEBRTC_ICE_SERVERS,
   generateRoomCode,
   isValidRoomCode,
   liveEngineAdapter,
+  loadMirroredSnapshot,
   LocalGameTransport,
+  MIRROR_LATEST_KEY,
   MockGuestTransport,
   MockHostTransport,
   MockNetworkBus,
+  saveMirroredSnapshot,
+  type RoomConnectionInfo,
 } from '../../src/net';
 import { PlaybackRunner } from '../../src/state/playback';
 import {
   attachMobileWakeRecovery,
+  isEquivalentRoomConnectionInfo,
   syncTelemetryRecorderFromResync,
   type WakeRecoveryDocument,
   type WakeRecoveryEventTarget,
@@ -364,5 +371,66 @@ describe('Pass 6: Anyone-Can-Host WebRTC, Guest Telemetry & Mobile Wake Recovery
     guestPlayback.dispose();
     guest.dispose();
     host.dispose();
+  });
+
+  it('eliminates idle PONG re-render churn and stores compact single-line mirrored snapshots', () => {
+    expect(DEFAULT_HEARTBEAT_INTERVAL_MS).toBe(5000);
+
+    const baseConn: RoomConnectionInfo = {
+      mode: 'online_guest',
+      status: 'connected',
+      roomCode: 'CASCO-4821',
+      inviteUrl: 'https://example.test/?room=CASCO-4821',
+      localPlayerId: 'p_guest',
+      isHost: false,
+      role: 'player',
+      latencyMs: 32,
+      reconnectAttempt: 0,
+      lastSyncedAt: 1000,
+      errorMessage: null,
+    };
+
+    // Sub-25ms latency jitter treated as equivalent (no full-app React re-render)
+    expect(isEquivalentRoomConnectionInfo(baseConn, { ...baseConn, latencyMs: 34 })).toBe(true);
+    expect(isEquivalentRoomConnectionInfo(baseConn, { ...baseConn, latencyMs: 56 })).toBe(true);
+    // >= 25ms latency jump, first sample, status change, or role change triggers update
+    expect(isEquivalentRoomConnectionInfo(baseConn, { ...baseConn, latencyMs: 57 })).toBe(false);
+    expect(isEquivalentRoomConnectionInfo({ ...baseConn, latencyMs: null }, baseConn)).toBe(false);
+    expect(isEquivalentRoomConnectionInfo(baseConn, { ...baseConn, status: 'reconnecting' })).toBe(false);
+    expect(isEquivalentRoomConnectionInfo(baseConn, { ...baseConn, role: 'spectator' })).toBe(false);
+
+    // Compact JSON localStorage mirror (no multi-line indentation bloat) round-trips cleanly
+    const storage = new MemoryStorage();
+    const { state, events } = createGame({
+      seed: 1926,
+      difficulty: 'standard',
+      players: [
+        { investigatorId: 'investigator', displayName: 'A' },
+        { investigatorId: 'physician', displayName: 'B' },
+      ],
+    });
+    const bundle = createSavedGameBundle({
+      roomCode: 'CASCO-4821',
+      stateSeq: 1,
+      lobby: {
+        roomCode: 'CASCO-4821',
+        hostPlayerId: 'h1',
+        mode: 'online_host',
+        phase: 'in_game',
+        difficulty: 'standard',
+        targetPlayerCount: 2,
+        seed: 1926,
+        players: [],
+        updatedAt: 1000,
+      },
+      state,
+      eventHistory: events,
+      savedAt: 1000,
+    });
+    expect(saveMirroredSnapshot(bundle, storage)).toBe(true);
+    const rawStored = storage.getItem(MIRROR_LATEST_KEY)!;
+    expect(rawStored).not.toContain('\n  ');
+    const restored = loadMirroredSnapshot('CASCO-4821', storage);
+    expect(restored?.checksum).toBe(bundle.checksum);
   });
 });
