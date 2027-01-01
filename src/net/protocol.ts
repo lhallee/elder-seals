@@ -13,6 +13,7 @@ import type {
   PlayerCount,
   ResolutionEvent,
 } from '../engine/types';
+import { isValidRoomCode, resolvePersistentRoomCode } from './roomCodes';
 
 export const PROTOCOL_VERSION = 1 as const;
 export const SAVE_BUNDLE_FORMAT = 'elder_seals_save' as const;
@@ -619,13 +620,21 @@ export function createSavedGameBundle(params: {
   readonly eventHistory: readonly ResolutionEvent[];
   readonly savedAt?: number;
 }): SavedGameBundle {
+  const persistentRoomCode = resolvePersistentRoomCode(
+    [params.roomCode, params.lobby.roomCode],
+    params.lobby.gameId ?? params.state.seed,
+  );
+  const normalizedLobby: LobbyState =
+    isValidRoomCode(params.lobby.roomCode) && params.lobby.roomCode === persistentRoomCode
+      ? params.lobby
+      : { ...params.lobby, roomCode: persistentRoomCode };
   return {
     format: SAVE_BUNDLE_FORMAT,
     schemaVersion: SAVE_SCHEMA_VERSION,
     savedAt: params.savedAt ?? Date.now(),
-    roomCode: params.roomCode,
+    roomCode: persistentRoomCode,
     stateSeq: params.stateSeq,
-    lobby: params.lobby,
+    lobby: normalizedLobby,
     state: params.state,
     eventHistory: params.eventHistory,
     checksum: computeStateChecksum(params.state, params.stateSeq),
@@ -684,8 +693,24 @@ export function parseSavedGameBundle(json: string): ParseSavedGameResult {
       error: 'Save file integrity checksum mismatch (file was altered or truncated).',
     };
   }
+  const rawBundle = parsed as unknown as SavedGameBundle;
+  const persistentRoomCode = resolvePersistentRoomCode(
+    [rawBundle.roomCode, rawBundle.lobby.roomCode],
+    rawBundle.lobby.gameId ?? rawBundle.state.seed,
+  );
+  const normalizedBundle: SavedGameBundle =
+    rawBundle.roomCode === persistentRoomCode && rawBundle.lobby.roomCode === persistentRoomCode
+      ? rawBundle
+      : {
+          ...rawBundle,
+          roomCode: persistentRoomCode,
+          lobby: {
+            ...rawBundle.lobby,
+            roomCode: persistentRoomCode,
+          },
+        };
   return {
     ok: true,
-    bundle: parsed as unknown as SavedGameBundle,
+    bundle: normalizedBundle,
   };
 }

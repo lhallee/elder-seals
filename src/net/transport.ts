@@ -28,6 +28,7 @@ import {
   type SavedGameBundle,
   type UndoStatus,
 } from './protocol';
+import { resolvePersistentRoomCode } from './roomCodes';
 import { saveMirroredSnapshot } from './storage';
 
 export interface RoomConnectionInfo {
@@ -199,6 +200,7 @@ export interface LocalTransportOptions {
   readonly playerId: string;
   readonly playerName: string;
   readonly engine: EngineAdapter;
+  readonly roomCode?: string;
   readonly difficulty?: Difficulty;
   readonly targetPlayerCount?: PlayerCount;
   readonly allowUndo?: boolean;
@@ -211,6 +213,7 @@ export class LocalGameTransport implements GameTransport {
   private readonly emitter = new TypedTransportEmitter();
   private readonly authority: HostAuthority;
   private readonly localPlayerId: string;
+  private roomCode: string;
   private readonly storage: StorageLike | null | undefined;
   private readonly now: () => number;
   private requestCounter = 0;
@@ -220,12 +223,13 @@ export class LocalGameTransport implements GameTransport {
   constructor(options: LocalTransportOptions) {
     this.mode = options.mode;
     this.localPlayerId = options.playerId;
+    this.roomCode = resolvePersistentRoomCode([options.roomCode]);
     this.storage = options.storage;
     this.now = options.now ?? (() => Date.now());
     this.lastSyncedAt = this.now();
 
     this.authority = new HostAuthority({
-      roomCode: options.mode === 'solo' ? 'SOLO-LOCAL' : 'PASS-PLAY',
+      roomCode: this.roomCode,
       mode: options.mode,
       hostPlayerId: options.playerId,
       hostName: options.playerName,
@@ -497,8 +501,12 @@ export class LocalGameTransport implements GameTransport {
       return { ok: false, reason: 'Transport is closed.' };
     }
     const hostName = this.authority.getLobby().players[0]?.name ?? 'Investigator';
+    this.roomCode = resolvePersistentRoomCode(
+      [bundle.roomCode, bundle.lobby.roomCode, this.roomCode],
+      bundle.lobby.gameId ?? bundle.state.seed,
+    );
     const restored = this.authority.restoreFromBundle(bundle, {
-      newRoomCode: this.mode === 'solo' ? 'SOLO-LOCAL' : 'PASS-PLAY',
+      newRoomCode: this.roomCode,
       newHostPlayerId: this.localPlayerId,
       newHostName: hostName,
       mode: this.mode,
@@ -521,7 +529,7 @@ export class LocalGameTransport implements GameTransport {
     const state = this.authority.getState();
     if (!state) return;
     const bundle = createSavedGameBundle({
-      roomCode: null,
+      roomCode: this.roomCode,
       stateSeq: this.authority.getStateSeq(),
       lobby: this.authority.getLobby(),
       state,

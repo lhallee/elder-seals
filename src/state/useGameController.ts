@@ -69,9 +69,11 @@ import {
   parseSavedGameBundle,
   PeerJsGuestTransport,
   PeerJsHostTransport,
+  resolvePersistentRoomCode,
   savePlayerProfile,
   serializeSavedGameBundle,
   SPECTATOR_ACTION_DENIED,
+  syncRoomUrlInBrowser,
   UNDO_BLOCKED_DISABLED,
   UNDO_BLOCKED_EMPTY,
   type ActionLogEntry,
@@ -199,6 +201,7 @@ export interface UseGameControllerOptions {
     readonly playerId: string;
     readonly playerName: string;
     readonly roomCode?: string;
+    readonly preferredRoomCode?: string;
     readonly asSpectator?: boolean;
     readonly difficulty?: Difficulty;
     readonly targetPlayerCount?: PlayerCount;
@@ -1038,12 +1041,14 @@ export function useGameController(
       setLiveState(null);
       setStateSeq(0);
       const code = opts?.roomCode ? normalizeRoomCode(opts.roomCode) : generateRoomCode();
+      const preferredRoomCode = opts?.roomCode && isValidRoomCode(code) ? code : undefined;
       const transport = createTransportOverride
         ? createTransportOverride({
             kind: 'online_host',
             playerId: profile.playerId,
             playerName: effectiveName,
             roomCode: code,
+            preferredRoomCode,
             difficulty: opts?.difficulty,
             allowUndo: opts?.allowUndo,
           })
@@ -1052,6 +1057,7 @@ export function useGameController(
             playerName: effectiveName,
             engine,
             roomCode: code,
+            preferredRoomCode,
             difficulty: opts?.difficulty,
             allowUndo: opts?.allowUndo,
             peerConfig,
@@ -1117,6 +1123,8 @@ export function useGameController(
   );
 
   // Auto-join `?room=CASCO-4821` (or `?room=CASCO-4821&watch=1`) as soon as Ward Gate unlocks.
+  // If this browser is the returning Host with a locally mirrored snapshot for that exact room,
+  // stay on the Lobby Resume banner instead of attempting a Guest join against our own dead ID.
   useEffect(() => {
     if (
       autoJoinInvite &&
@@ -1125,6 +1133,15 @@ export function useGameController(
       !autoJoinAttemptedRef.current &&
       transportRef.current === null
     ) {
+      const isReturningHost =
+        mirroredSnapshot !== null &&
+        mirroredSnapshot.roomCode === pendingInviteRoomCode &&
+        mirroredSnapshot.lobby.hostPlayerId === profile.playerId &&
+        mirroredSnapshot.lobby.mode === 'online_host';
+      if (isReturningHost) {
+        autoJoinAttemptedRef.current = true;
+        return;
+      }
       autoJoinAttemptedRef.current = true;
       joinOnlineRoom(pendingInviteRoomCode, { asSpectator: pendingInviteAsSpectator });
     }
@@ -1133,6 +1150,8 @@ export function useGameController(
     wardStatus.unlocked,
     pendingInviteRoomCode,
     pendingInviteAsSpectator,
+    mirroredSnapshot,
+    profile.playerId,
     joinOnlineRoom,
   ]);
 
@@ -1150,6 +1169,7 @@ export function useGameController(
     playbackRunnerRef.current?.reset();
     setRoomStatus(makeIdleConnectionInfo(profile.playerId));
     setMirroredSnapshot(loadMirroredSnapshot(undefined, storage.local));
+    syncRoomUrlInBrowser({ roomCode: null });
   }, [detachTransport, profile.playerId, storage.local]);
 
   const updateLocalPlayer = useCallback(
@@ -1272,7 +1292,7 @@ export function useGameController(
   const buildCurrentBundle = useCallback((): SavedGameBundle | null => {
     if (liveState && lobby) {
       return createSavedGameBundle({
-        roomCode: roomStatus.roomCode,
+        roomCode: roomStatus.roomCode ?? lobby.roomCode ?? null,
         stateSeq: Math.max(1, stateSeq),
         lobby,
         state: liveState,
@@ -1294,19 +1314,19 @@ export function useGameController(
       targetMode: 'solo' | 'local' | 'online_host',
       roomCode?: string,
     ): ImportSaveResult => {
-      const code =
-        targetMode === 'online_host'
-          ? roomCode
-            ? normalizeRoomCode(roomCode)
-            : generateRoomCode()
-          : null;
+      const persistentCode = resolvePersistentRoomCode(
+        [roomCode, bundle.roomCode, bundle.lobby.roomCode],
+        bundle.lobby.gameId ?? bundle.state.seed,
+      );
+      const code = targetMode === 'online_host' ? persistentCode : null;
 
       const transport = createTransportOverride
         ? createTransportOverride({
             kind: targetMode,
             playerId: profile.playerId,
             playerName: profile.name,
-            roomCode: code ?? undefined,
+            roomCode: persistentCode,
+            preferredRoomCode: targetMode === 'online_host' ? persistentCode : undefined,
             difficulty: bundle.state.difficulty,
           })
         : targetMode === 'online_host'
@@ -1314,7 +1334,8 @@ export function useGameController(
               playerId: profile.playerId,
               playerName: profile.name,
               engine,
-              roomCode: code!,
+              roomCode: persistentCode,
+              preferredRoomCode: persistentCode,
               difficulty: bundle.state.difficulty,
               peerConfig,
               storage: storage.local,
@@ -1324,6 +1345,7 @@ export function useGameController(
               playerId: profile.playerId,
               playerName: profile.name,
               engine,
+              roomCode: persistentCode,
               difficulty: bundle.state.difficulty,
               storage: storage.local,
             });
@@ -1354,7 +1376,11 @@ export function useGameController(
         (parsed.bundle.lobby.mode === 'online_host' || parsed.bundle.lobby.mode === 'online_guest'
           ? 'online_host'
           : parsed.bundle.lobby.mode);
-      return restoreBundleIntoTransport(parsed.bundle, targetMode, opts?.roomCode);
+      return restoreBundleIntoTransport(
+        parsed.bundle,
+        targetMode,
+        opts?.roomCode ?? parsed.bundle.roomCode ?? undefined,
+      );
     },
     [restoreBundleIntoTransport],
   );
@@ -1367,7 +1393,8 @@ export function useGameController(
         setLastError(reason);
         return { ok: false, reason };
       }
-      const result = restoreBundleIntoTransport(bundle, 'online_host', opts?.roomCode);
+      const preferredCode = opts?.roomCode ?? roomStatus.roomCode ?? bundle.roomCode ?? undefined;
+      const result = restoreBundleIntoTransport(bundle, 'online_host', preferredCode);
       if (!result.ok) {
         return { ok: false, reason: result.error };
       }
@@ -1378,7 +1405,7 @@ export function useGameController(
         inviteUrl: info?.inviteUrl ?? null,
       };
     },
-    [buildCurrentBundle, restoreBundleIntoTransport],
+    [buildCurrentBundle, restoreBundleIntoTransport, roomStatus.roomCode],
   );
 
   const resumeMirroredSnapshot = useCallback(
@@ -1392,7 +1419,7 @@ export function useGameController(
         (bundle.lobby.mode === 'online_host' || bundle.lobby.mode === 'online_guest'
           ? 'online_host'
           : bundle.lobby.mode);
-      return restoreBundleIntoTransport(bundle, resolvedMode);
+      return restoreBundleIntoTransport(bundle, resolvedMode, bundle.roomCode ?? undefined);
     },
     [mirroredSnapshot, restoreBundleIntoTransport, storage.local],
   );
@@ -1428,6 +1455,18 @@ export function useGameController(
     }
     return roomStatus.role === 'spectator';
   }, [mode, spectators, lobby, profile.playerId, roomStatus.role]);
+
+  // Keep `?room=<CODE>` (and `&watch=1` only when spectating) synchronized in the browser URL
+  // for active online sessions so refresh / phone tab reopen auto-rejoins seamlessly.
+  useEffect(() => {
+    const isOnline = mode === 'online_host' || mode === 'online_guest';
+    if (isOnline && roomStatus.roomCode && isValidRoomCode(roomStatus.roomCode)) {
+      syncRoomUrlInBrowser({
+        roomCode: roomStatus.roomCode,
+        asSpectator: isSpectator,
+      });
+    }
+  }, [mode, roomStatus.roomCode, isSpectator]);
 
   const claimableInvestigators = useMemo<readonly InvestigatorId[]>(() => {
     if (

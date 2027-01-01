@@ -39,6 +39,7 @@ import {
   buildInviteUrl,
   buildWatchInviteUrl,
   generateRoomCode,
+  isValidRoomCode,
   normalizeRoomCode,
   roomCodeToPeerId,
 } from './roomCodes';
@@ -63,6 +64,22 @@ export const DEFAULT_LATENCY_EMIT_DELTA_MS = 25;
 export const DEFAULT_RECONNECT_BASE_MS = 1200;
 export const DEFAULT_MAX_RECONNECT_ATTEMPTS = 6;
 export const DEFAULT_ACTION_TIMEOUT_MS = 10000;
+export const DEFAULT_UNAVAILABLE_ID_MAX_RETRIES = 2;
+export const DEFAULT_UNAVAILABLE_ID_RETRY_DELAY_MS = 1200;
+
+export interface PeerLike {
+  readonly destroyed: boolean;
+  readonly disconnected: boolean;
+  on(event: 'open', cb: () => void): unknown;
+  on(event: 'connection', cb: (conn: DataConnection) => void): unknown;
+  on(event: 'disconnected', cb: () => void): unknown;
+  on(
+    event: 'error',
+    cb: (err: { readonly message?: string; readonly type?: string }) => void,
+  ): unknown;
+  reconnect(): void;
+  destroy(): void;
+}
 
 export interface PeerJsConfigOptions {
   readonly host?: string;
@@ -95,6 +112,11 @@ export interface PeerHostTransportOptions {
   readonly playerName: string;
   readonly engine: EngineAdapter;
   readonly roomCode?: string;
+  /** Persistent Maine room code to claim first (retries on `unavailable-id` before fallback). */
+  readonly preferredRoomCode?: string;
+  readonly unavailableIdMaxRetries?: number;
+  readonly unavailableIdRetryDelayMs?: number;
+  readonly peerFactory?: (peerId: string, options: PeerOptions) => PeerLike;
   readonly difficulty?: Difficulty;
   readonly targetPlayerCount?: PlayerCount;
   readonly allowUndo?: boolean;
@@ -109,32 +131,51 @@ export class PeerJsHostTransport implements GameTransport {
   private readonly emitter = new TypedTransportEmitter();
   private readonly authority: HostAuthority;
   private readonly localPlayerId: string;
-  private readonly roomCode: string;
-  private readonly inviteUrl: string;
-  private readonly watchInviteUrl: string;
+  private readonly baseUrl?: string;
+  private roomCode: string;
+  private inviteUrl: string;
+  private watchInviteUrl: string;
+  private hasPreferredRoomCode: boolean;
+  private readonly unavailableIdMaxRetries: number;
+  private readonly unavailableIdRetryDelayMs: number;
+  private readonly peerFactory?: (peerId: string, options: PeerOptions) => PeerLike;
   private readonly peerConfig?: PeerJsConfigOptions;
   private readonly storage: StorageLike | null | undefined;
   private readonly now: () => number;
 
-  private peer: Peer | null = null;
+  private peer: PeerLike | null = null;
   private readonly connectionsByPeerId = new Map<string, DataConnection>();
   private readonly peerIdToPlayerId = new Map<string, string>();
   private status: ConnectionStatus = 'connecting';
   private reconnectAttempt = 0;
+  private unavailableIdRetries = 0;
+  private fallbackCodeAttempts = 0;
   private lastSyncedAt: number | null = null;
   private errorMessage: string | null = null;
   private sweepTimer: ReturnType<typeof setInterval> | null = null;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+  private unavailableIdTimer: ReturnType<typeof setTimeout> | null = null;
   private requestCounter = 0;
   private disposed = false;
 
   constructor(options: PeerHostTransportOptions) {
     this.localPlayerId = options.playerId;
-    this.roomCode = options.roomCode
-      ? normalizeRoomCode(options.roomCode)
-      : generateRoomCode();
-    this.inviteUrl = buildInviteUrl(this.roomCode, options.baseUrl);
-    this.watchInviteUrl = buildWatchInviteUrl(this.roomCode, options.baseUrl);
+    this.baseUrl = options.baseUrl;
+    const requestedCode = options.preferredRoomCode ?? options.roomCode;
+    const normalizedRequested =
+      typeof requestedCode === 'string' && requestedCode.trim().length > 0
+        ? normalizeRoomCode(requestedCode)
+        : null;
+    this.hasPreferredRoomCode =
+      normalizedRequested !== null && isValidRoomCode(normalizedRequested);
+    this.roomCode = this.hasPreferredRoomCode ? normalizedRequested! : generateRoomCode();
+    this.inviteUrl = buildInviteUrl(this.roomCode, this.baseUrl);
+    this.watchInviteUrl = buildWatchInviteUrl(this.roomCode, this.baseUrl);
+    this.unavailableIdMaxRetries =
+      options.unavailableIdMaxRetries ?? DEFAULT_UNAVAILABLE_ID_MAX_RETRIES;
+    this.unavailableIdRetryDelayMs =
+      options.unavailableIdRetryDelayMs ?? DEFAULT_UNAVAILABLE_ID_RETRY_DELAY_MS;
+    this.peerFactory = options.peerFactory;
     this.peerConfig = options.peerConfig;
     this.storage = options.storage;
     this.now = options.now ?? (() => Date.now());
@@ -163,14 +204,26 @@ export class PeerJsHostTransport implements GameTransport {
   }
 
   private openPeer(peerConfig?: PeerJsConfigOptions): void {
+    if (this.peer && !this.peer.destroyed) {
+      try {
+        this.peer.destroy();
+      } catch {
+        // Ignore teardown error before re-registering peer ID.
+      }
+    }
     const peerId = roomCodeToPeerId(this.roomCode);
-    const peer = new Peer(peerId, buildPeerOptions(peerConfig));
+    const peerOptions = buildPeerOptions(peerConfig);
+    const peer: PeerLike = this.peerFactory
+      ? this.peerFactory(peerId, peerOptions)
+      : (new Peer(peerId, peerOptions) as unknown as PeerLike);
     this.peer = peer;
 
     peer.on('open', () => {
-      if (this.disposed) return;
+      if (this.disposed || this.peer !== peer) return;
       this.status = 'connected';
       this.reconnectAttempt = 0;
+      this.unavailableIdRetries = 0;
+      this.fallbackCodeAttempts = 0;
       this.errorMessage = null;
       this.lastSyncedAt = this.now();
       this.emitConnectionChanged();
@@ -178,7 +231,7 @@ export class PeerJsHostTransport implements GameTransport {
     });
 
     peer.on('connection', (conn: DataConnection) => {
-      if (this.disposed) {
+      if (this.disposed || this.peer !== peer) {
         conn.close();
         return;
       }
@@ -186,7 +239,7 @@ export class PeerJsHostTransport implements GameTransport {
     });
 
     peer.on('disconnected', () => {
-      if (this.disposed) return;
+      if (this.disposed || this.peer !== peer) return;
       // Active WebRTC DataConnections survive signaling server hiccups; keep status
       // connected if peers are still open and reconnect signaling quietly.
       const hasOpenPeers = [...this.connectionsByPeerId.values()].some((c) => c.open);
@@ -198,9 +251,60 @@ export class PeerJsHostTransport implements GameTransport {
     });
 
     peer.on('error', (err) => {
-      if (this.disposed) return;
+      if (this.disposed || this.peer !== peer) return;
       const errType = (err as { type?: string }).type ?? 'peer_error';
       if (errType === 'unavailable-id') {
+        try {
+          if (!peer.destroyed) {
+            peer.destroy();
+          }
+        } catch {
+          // Ignore destroy errors.
+        }
+        if (this.peer === peer) {
+          this.peer = null;
+        }
+        // Retry preferredRoomCode briefly first (e.g. after fast browser refresh while the
+        // previous PeerJS signaling socket finishes releasing the room ID).
+        if (this.hasPreferredRoomCode && this.unavailableIdRetries < this.unavailableIdMaxRetries) {
+          this.unavailableIdRetries += 1;
+          this.status = 'reconnecting';
+          this.errorMessage = null;
+          this.emitConnectionChanged();
+          if (this.unavailableIdTimer !== null) {
+            clearTimeout(this.unavailableIdTimer);
+          }
+          this.unavailableIdTimer = setTimeout(() => {
+            this.unavailableIdTimer = null;
+            if (!this.disposed) {
+              this.openPeer(this.peerConfig);
+            }
+          }, this.unavailableIdRetryDelayMs);
+          return;
+        }
+
+        // Retries exhausted: gracefully fall back to a freshly generated Maine room code.
+        if (this.fallbackCodeAttempts < 3) {
+          this.fallbackCodeAttempts += 1;
+          this.hasPreferredRoomCode = false;
+          this.unavailableIdRetries = 0;
+          let fallback = generateRoomCode();
+          while (fallback === this.roomCode) {
+            fallback = generateRoomCode();
+          }
+          this.roomCode = fallback;
+          this.inviteUrl = buildInviteUrl(this.roomCode, this.baseUrl);
+          this.watchInviteUrl = buildWatchInviteUrl(this.roomCode, this.baseUrl);
+          const lobbyMsg = this.authority.updateRoomCode(this.roomCode);
+          this.mirrorSnapshot();
+          this.status = 'connecting';
+          this.errorMessage = null;
+          this.emitConnectionChanged();
+          this.emitter.emit('lobbyChanged', lobbyMsg.lobby);
+          this.openPeer(this.peerConfig);
+          return;
+        }
+
         this.status = 'error';
         this.errorMessage = `Room code ${this.roomCode} is currently in use. Create a fresh room.`;
         this.emitConnectionChanged();
@@ -916,6 +1020,10 @@ export class PeerJsHostTransport implements GameTransport {
     if (this.reconnectTimer !== null) {
       clearTimeout(this.reconnectTimer);
       this.reconnectTimer = null;
+    }
+    if (this.unavailableIdTimer !== null) {
+      clearTimeout(this.unavailableIdTimer);
+      this.unavailableIdTimer = null;
     }
     for (const conn of this.connectionsByPeerId.values()) {
       try {

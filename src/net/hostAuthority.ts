@@ -23,6 +23,7 @@ import {
   isActionInLegalList,
   type EngineAdapter,
 } from './engineAdapter';
+import { normalizeRoomCode, resolvePersistentRoomCode } from './roomCodes';
 import {
   PROTOCOL_VERSION,
   type ActionLogEntry,
@@ -408,6 +409,16 @@ export class HostAuthority {
       updatedAt: this.now(),
     };
     return this.lobby;
+  }
+
+  /**
+   * Updates the room code in place (e.g. if PeerJS `unavailable-id` retries
+   * exhaust and the host falls back to a freshly generated Maine room code).
+   */
+  updateRoomCode(roomCode: string): LobbyStateMessage {
+    const normalized = normalizeRoomCode(roomCode);
+    this.touchLobby({ roomCode: normalized });
+    return this.buildLobbyMessage();
   }
 
   handleJoin(peerId: string, msg: JoinRequestMessage): JoinHandlingResult {
@@ -1793,13 +1804,17 @@ export class HostAuthority {
   restoreFromBundle(
     bundle: SavedGameBundle,
     options: {
-      readonly newRoomCode: string;
+      readonly newRoomCode?: string;
       readonly newHostPlayerId: string;
       readonly newHostName: string;
       readonly mode: Extract<GameMode, 'solo' | 'local' | 'online_host'>;
     },
   ): { readonly lobbyMessage: LobbyStateMessage; readonly stateUpdate: StateUpdateMessage } {
     const timestamp = this.now();
+    const resolvedRoomCode = resolvePersistentRoomCode(
+      [options.newRoomCode, bundle.roomCode, bundle.lobby.roomCode, this.lobby.roomCode],
+      bundle.lobby.gameId ?? bundle.state.seed,
+    );
     const hostName = sanitizePlayerName(options.newHostName, 'Host');
     const allInvestigatorIds = bundle.state.investigators.map((inv) => inv.id);
 
@@ -1931,7 +1946,7 @@ export class HostAuthority {
     this.undoLockedReasonForTurn = null;
 
     this.lobby = {
-      roomCode: options.newRoomCode,
+      roomCode: resolvedRoomCode,
       hostPlayerId: options.newHostPlayerId,
       mode: options.mode,
       phase: 'in_game',

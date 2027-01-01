@@ -41,12 +41,15 @@ export {
   DEFAULT_HEARTBEAT_INTERVAL_MS,
   DEFAULT_MAX_RECONNECT_ATTEMPTS,
   DEFAULT_RECONNECT_BASE_MS,
+  DEFAULT_UNAVAILABLE_ID_MAX_RETRIES,
+  DEFAULT_UNAVAILABLE_ID_RETRY_DELAY_MS,
   DEFAULT_WEBRTC_ICE_SERVERS,
   PeerJsGuestTransport,
   PeerJsHostTransport,
   type PeerGuestTransportOptions,
   type PeerHostTransportOptions,
   type PeerJsConfigOptions,
+  type PeerLike,
 } from './peerTransport';
 
 export {
@@ -107,6 +110,7 @@ export {
 export {
   buildInviteUrl,
   buildWatchInviteUrl,
+  deriveDeterministicRoomCode,
   generateRoomCode,
   isValidRoomCode,
   MAINE_ROOM_PREFIXES,
@@ -115,7 +119,10 @@ export {
   parseRoomCodeFromUrl,
   PEER_ID_PREFIX,
   peerIdToRoomCode,
+  resolvePersistentRoomCode,
   roomCodeToPeerId,
+  syncRoomUrlInBrowser,
+  type BrowserHistoryWindowLike,
   type ParsedInviteLink,
 } from './roomCodes';
 
