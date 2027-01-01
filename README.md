@@ -15,12 +15,15 @@ Control an entire expedition of 2, 3, or 4 investigators from one browser window
 ### 2. Local Pass-and-Play (2-4 Players)
 Play with friends on one screen by choosing **Local Pass-and-Play** in the lobby and naming each seat.
 
-### 3. Online Rooms (Peer-to-Peer WebRTC)
-No game server or account is required:
-1. Unlock the Ward Gate and select **Online Room (WebRTC)**, then click **Host a New Room**.
-2. Share the generated room code (for example `CASCO-4821`) or click **Copy Invite Link** (`?room=CASCO-4821`).
-3. Guests open the invite URL, speak the ward passphrase, automatically join the room, select an investigator, and click **Ready**.
-4. The host launches the game and remains the authoritative rules engine for all actions, while every peer sees synchronized Event Resolution Theater playback (with Pause, Step, Speed, and Skip controls).
+### 3. Online Rooms (Peer-to-Peer WebRTC, Anyone Can Host)
+No game server, account, or token is required. Anyone who unlocks the Ward Gate can host a table directly from a desktop or phone browser:
+1. Unlock the Ward Gate and select **Online Room (WebRTC)**, enter your nickname, and click **Host New Table** to open a fresh Maine room code (for example `CASCO-4821`).
+2. Share the room code via **Copy Invite Link** (`?room=CASCO-4821`) or the native **Share Invite** button on mobile.
+3. Guests open the invite URL (or enter the code under **Join Friend's Table**), speak the ward passphrase, automatically join the room, select an investigator, and click **Ready**.
+4. The host launches the game and remains the authoritative rules engine for all actions, while every peer sees synchronized Event Resolution Theater playback, Team Inventory / All Hands planning, collaborative Map Pings (right-click on desktop or long-press on phones), and configurable Safe Undo (before any Sanity roll or card reveal).
+
+### 4. Automatic Phone & Tablet UI
+On narrow viewports (below `900px` width, portrait or landscape), Elder Seals automatically switches to a thumb-friendly mobile layout with zero manual toggles: a compact top status bar, a fixed-height top Game Stage (zero map shift across phases), touch pan and pinch-to-zoom map controls (`+`, `-`, `Fit`, `Me`), long-press WebRTC map pings, and expandable bottom drawers for **Hand**, **Team & Seals**, and **Tools**. When a phone browser sleeps or switches apps during an online game, waking it back up automatically checks peer health and resyncs state from the host.
 
 **Disconnection Recovery & Claim Host:** Every guest browser mirrors the latest verified game snapshot locally. If the host drops, any player can open the **Session Menu** and click **Claim Host & Resume** (or export/import a `.json` save file) to spin up a new host room from the exact interrupted state.
 
@@ -28,12 +31,12 @@ No game server or account is required:
 
 ## Data Science Game Archive
 
-Every finished game records its deterministic `seed`, exact `setup`, full ordered `actions` trace (with compact pre- and post-action board feature vectors), and final outcome metrics.
+Every finished game (on both host and guest browsers) records its deterministic `seed`, exact `setup`, full ordered `actions` trace (with compact pre- and post-action board feature vectors), and final outcome metrics.
 
 ### Submitting Games to the Repository Database
-- **One-click zero-setup submission:** On the Victory/Defeat screen or inside the **Expedition Study Archive**, click **Log Game to GitHub DB**. This opens a pre-filled GitHub Issue labeled `game-log` on `lhallee/elder-seals` (copying the JSON to your clipboard automatically if the trace exceeds URL length limits).
+- **One-click zero-setup submission:** On the Victory/Defeat screen or inside the **Expedition Study Archive**, click **Log Game to GitHub DB**. This opens a pre-filled `[Game Log]` GitHub Issue on `lhallee/elder-seals` (copying the JSON to your clipboard automatically if the trace exceeds URL length limits). Non-collaborators can submit directly without needing label permissions.
 - **Optional automatic upload (local browser PAT):** In the Study Archive modal, you may optionally save a fine-grained GitHub Personal Access Token scoped **only** to `Issues: Write` on `lhallee/elder-seals`. The token stays strictly inside your own browser's `localStorage` (never stored in the repository or built bundle) and automatically submits each finished game once (deduplicated by `gameId`).
-- **Deterministic CI verification:** When a `game-log` issue opens, [.github/workflows/ingest-game-log.yml](.github/workflows/ingest-game-log.yml) runs [scripts/ingest-game-log.ts](scripts/ingest-game-log.ts), which replays `setup + actions` step by step through `src/engine/` (`createGame`, `applyAction`, `assertInvariants`). Valid, non-duplicate completed games are appended to `data/games.jsonl` with their full replay trace saved under `data/replays/<YYYY-MM-DD>_<gameId>.json`. Tampered, illegal, or incomplete logs are rejected and closed as `not_planned` without touching `data/`.
+- **Deterministic CI verification:** When an issue labeled `game-log` or titled `[Game Log] ...` opens, [.github/workflows/ingest-game-log.yml](.github/workflows/ingest-game-log.yml) runs [scripts/ingest-game-log.ts](scripts/ingest-game-log.ts), which replays `setup + actions` step by step through `src/engine/` (`createGame`, `applyAction`, `assertInvariants`). Valid, non-duplicate completed games receive the `game-log` label, are appended to `data/games.jsonl` with their full replay trace saved under `data/replays/<YYYY-MM-DD>_<gameId>.json`, and close as `completed`. Tampered, illegal, or incomplete logs are rejected and closed as `not_planned` without touching `data/`.
 
 ### Dataset Schema
 

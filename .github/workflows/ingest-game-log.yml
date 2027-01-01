@@ -14,7 +14,7 @@ concurrency:
 
 jobs:
   ingest:
-    if: github.event.issue.state == 'open' && contains(github.event.issue.labels.*.name, 'game-log')
+    if: github.event.issue.state == 'open' && (contains(github.event.issue.labels.*.name, 'game-log') || startsWith(github.event.issue.title, '[Game Log]'))
     runs-on: ubuntu-latest
     steps:
       - name: Checkout main branch
@@ -68,9 +68,13 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           ISSUE_NUMBER: ${{ github.event.issue.number }}
+          VERIFY_STATUS: ${{ steps.verify.outputs.status }}
           CLOSE_REASON: ${{ steps.verify.outputs.close_reason }}
           INGEST_COMMENT_PATH: ${{ runner.temp }}/ingest-comment.md
         run: |
+          if [ "${VERIFY_STATUS}" = "ingested" ] || [ "${VERIFY_STATUS}" = "duplicate" ]; then
+            gh issue edit "${ISSUE_NUMBER}" --add-label "game-log" || true
+          fi
           gh issue comment "${ISSUE_NUMBER}" --body-file "${INGEST_COMMENT_PATH}"
           if [ "${CLOSE_REASON}" = "not_planned" ]; then
             gh issue close "${ISSUE_NUMBER}" --reason "not planned"
