@@ -4,6 +4,7 @@
  */
 
 import { DIFFICULTIES, INVESTIGATOR_IDS, LOCATION_IDS, TOWN_IDS } from '../engine/catalog';
+import { normalizeGameState } from '../engine/resolver';
 import type {
   Difficulty,
   GameAction,
@@ -730,9 +731,10 @@ export function createSavedGameBundle(params: {
   readonly eventHistory: readonly ResolutionEvent[];
   readonly savedAt?: number;
 }): SavedGameBundle {
+  const normalizedState = normalizeGameState(params.state);
   const persistentRoomCode = resolvePersistentRoomCode(
     [params.roomCode, params.lobby.roomCode],
-    params.lobby.gameId ?? params.state.seed,
+    params.lobby.gameId ?? normalizedState.seed,
   );
   const normalizedLobby: LobbyState =
     isValidRoomCode(params.lobby.roomCode) && params.lobby.roomCode === persistentRoomCode
@@ -745,9 +747,9 @@ export function createSavedGameBundle(params: {
     roomCode: persistentRoomCode,
     stateSeq: params.stateSeq,
     lobby: normalizedLobby,
-    state: params.state,
+    state: normalizedState,
     eventHistory: params.eventHistory,
-    checksum: computeStateChecksum(params.state, params.stateSeq),
+    checksum: computeStateChecksum(normalizedState, params.stateSeq),
   };
 }
 
@@ -804,20 +806,30 @@ export function parseSavedGameBundle(json: string): ParseSavedGameResult {
     };
   }
   const rawBundle = parsed as unknown as SavedGameBundle;
+  const normalizedState = normalizeGameState(rawBundle.state);
   const persistentRoomCode = resolvePersistentRoomCode(
     [rawBundle.roomCode, rawBundle.lobby.roomCode],
-    rawBundle.lobby.gameId ?? rawBundle.state.seed,
+    rawBundle.lobby.gameId ?? normalizedState.seed,
   );
+  const roomChanged =
+    rawBundle.roomCode !== persistentRoomCode || rawBundle.lobby.roomCode !== persistentRoomCode;
+  const stateChanged = normalizedState !== rawBundle.state;
   const normalizedBundle: SavedGameBundle =
-    rawBundle.roomCode === persistentRoomCode && rawBundle.lobby.roomCode === persistentRoomCode
+    !roomChanged && !stateChanged
       ? rawBundle
       : {
           ...rawBundle,
           roomCode: persistentRoomCode,
-          lobby: {
-            ...rawBundle.lobby,
-            roomCode: persistentRoomCode,
-          },
+          lobby: roomChanged
+            ? {
+                ...rawBundle.lobby,
+                roomCode: persistentRoomCode,
+              }
+            : rawBundle.lobby,
+          state: normalizedState,
+          checksum: stateChanged
+            ? computeStateChecksum(normalizedState, rawBundle.stateSeq)
+            : rawBundle.checksum,
         };
   return {
     ok: true,

@@ -291,6 +291,7 @@ export function arrangeCards(
       playerDiscard: [...nextDiscard, ...remainingHandCards],
       relicReserve: [...reserveTopCards, ...remainingRelics],
       playerDeck: exactDeckCards,
+      knownTopDeck: [],
       removedDreadRisingCount: state.removedDreadRisingCount + remainingDreads.length,
     };
   }
@@ -309,6 +310,7 @@ export function arrangeCards(
     playerDiscard: nextDiscard,
     relicReserve: nextReserve,
     playerDeck: [...topCards, ...pool],
+    knownTopDeck: [],
   };
 }
 

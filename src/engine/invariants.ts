@@ -284,6 +284,67 @@ export function assertInvariants(state: GameState): void {
     `Dread Rising conservation failed: deck(${String(dreadRisingInDeck)}) + removed(${String(state.removedDreadRisingCount)}) !== ${String(TOTAL_DREAD_RISING_CARDS)}`,
   );
 
+  // 6b. Public table-history memory invariants (legacy-safe defaults when omitted)
+  const rawMemory = state as Partial<GameState>;
+  const knownTopDeck = rawMemory.knownTopDeck === undefined ? [] : rawMemory.knownTopDeck;
+  assert(
+    Array.isArray(knownTopDeck),
+    'knownTopDeck must be an array when present',
+  );
+  assert(
+    knownTopDeck.length <= 4,
+    `knownTopDeck length (${String(knownTopDeck.length)}) cannot exceed 4`,
+  );
+  assert(
+    knownTopDeck.length <= state.playerDeck.length,
+    `knownTopDeck length (${String(knownTopDeck.length)}) exceeds playerDeck length (${String(state.playerDeck.length)})`,
+  );
+  for (let i = 0; i < knownTopDeck.length; i += 1) {
+    const known = knownTopDeck[i]!;
+    const actual = state.playerDeck[i]!;
+    const exactMatch =
+      known.uid === actual.uid &&
+      known.kind === actual.kind &&
+      (known.kind !== 'clue' || (actual.kind === 'clue' && known.town === actual.town)) &&
+      (known.kind !== 'relic' || (actual.kind === 'relic' && known.relicId === actual.relicId));
+    assert(
+      exactMatch,
+      `knownTopDeck[${String(i)}] ("${known.uid}") does not match playerDeck[${String(i)}] ("${actual.uid}")`,
+    );
+  }
+
+  const totalPlayerDeckDraws =
+    rawMemory.totalPlayerDeckDraws === undefined ? 0 : rawMemory.totalPlayerDeckDraws;
+  assert(
+    Number.isInteger(totalPlayerDeckDraws) && totalPlayerDeckDraws >= 0,
+    `totalPlayerDeckDraws must be a non-negative integer, got ${String(totalPlayerDeckDraws)}`,
+  );
+
+  const dreadRisingDrawIndices =
+    rawMemory.dreadRisingDrawIndices === undefined ? [] : rawMemory.dreadRisingDrawIndices;
+  assert(
+    Array.isArray(dreadRisingDrawIndices),
+    'dreadRisingDrawIndices must be an array when present',
+  );
+  assert(
+    dreadRisingDrawIndices.length <= TOTAL_DREAD_RISING_CARDS &&
+      dreadRisingDrawIndices.length <= state.removedDreadRisingCount,
+    `dreadRisingDrawIndices length (${String(dreadRisingDrawIndices.length)}) exceeds removedDreadRisingCount (${String(state.removedDreadRisingCount)})`,
+  );
+  let prevDreadIdx = 0;
+  for (let i = 0; i < dreadRisingDrawIndices.length; i += 1) {
+    const idx = dreadRisingDrawIndices[i]!;
+    assert(
+      Number.isInteger(idx) && idx >= 1 && idx <= totalPlayerDeckDraws,
+      `dreadRisingDrawIndices[${String(i)}] (${String(idx)}) must be an integer in 1..${String(totalPlayerDeckDraws)}`,
+    );
+    assert(
+      idx > prevDreadIdx,
+      `dreadRisingDrawIndices must be strictly increasing, saw ${String(idx)} after ${String(prevDreadIdx)}`,
+    );
+    prevDreadIdx = idx;
+  }
+
   // 7. Outcome, Phase, Hand Limit & Zero-Deadlock Consistency
   if (state.outcome.status === 'won') {
     assert(state.turnPhase === 'game_over', 'Won game must have turnPhase === "game_over"');

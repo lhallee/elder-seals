@@ -194,6 +194,7 @@ function arrangeCards(
     playerDiscard: nextDiscard,
     relicReserve: nextReserve,
     playerDeck: nextPlayerDeck,
+    knownTopDeck: [],
   };
 }
 

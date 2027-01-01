@@ -140,6 +140,9 @@ export function createStubEngineAdapter(): EngineAdapter {
       relicReserve: [],
       removedRelics: [],
       removedDreadRisingCount: 0,
+      knownTopDeck: [],
+      totalPlayerDeckDraws: 0,
+      dreadRisingDrawIndices: [],
       summoningDeck: ['observatory_hill', 'caribou_bog'],
       summoningDiscard: [],
       activeRelicEffects: {

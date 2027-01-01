@@ -1850,6 +1850,9 @@ export function createGame(config: SetupConfig): EngineStepResult {
     relicReserve,
     removedRelics: [],
     removedDreadRisingCount: 0,
+    knownTopDeck: [],
+    totalPlayerDeckDraws: 0,
+    dreadRisingDrawIndices: [],
     summoningDeck,
     summoningDiscard,
     activeRelicEffects: {
@@ -1906,18 +1909,45 @@ export function createInitialState(config: SetupConfig): GameState {
 // ---------------------------------------------------------------------------
 
 /**
+ * Normalize a `GameState` (including legacy pre-V2 JSON saves) so strictly
+ * public table-history memory fields always have valid defaults (`[]`, `0`, `[]`).
+ * Returns `state` unchanged by reference when already normalized.
+ */
+export function normalizeGameState(state: GameState): GameState {
+  const raw = state as Partial<GameState>;
+  const hasKnownTopDeck = Array.isArray(raw.knownTopDeck);
+  const hasTotalDraws =
+    typeof raw.totalPlayerDeckDraws === 'number' &&
+    Number.isInteger(raw.totalPlayerDeckDraws) &&
+    raw.totalPlayerDeckDraws >= 0;
+  const hasDreadIndices = Array.isArray(raw.dreadRisingDrawIndices);
+
+  if (hasKnownTopDeck && hasTotalDraws && hasDreadIndices) {
+    return state;
+  }
+
+  return {
+    ...state,
+    knownTopDeck: hasKnownTopDeck ? raw.knownTopDeck! : [],
+    totalPlayerDeckDraws: hasTotalDraws ? raw.totalPlayerDeckDraws! : 0,
+    dreadRisingDrawIndices: hasDreadIndices ? raw.dreadRisingDrawIndices! : [],
+  };
+}
+
+/**
  * Strictly validate and apply `action` to `state`, returning the new immutable
  * `GameState` and the exact ordered sequence of atomic `ResolutionEvent`s.
  * Throws loudly if `action` is illegal.
  */
 export function applyAction(state: GameState, action: GameAction): EngineStepResult {
-  const err = validateAction(state, action);
+  const normalizedState = normalizeGameState(state);
+  const err = validateAction(normalizedState, action);
   if (err !== null) {
     throw new Error(`Illegal action "${action.type}": ${err}`);
   }
 
   const events: ResolutionEvent[] = [];
-  let cur = state;
+  let cur = normalizedState;
   const active = getActiveInvestigator(cur);
 
   switch (action.type) {
@@ -2629,6 +2659,16 @@ export function applyAction(state: GameState, action: GameAction): EngineStepRes
               [actor.locationId],
               [actor.id],
             );
+          } else if (peekCount === 1) {
+            cur = {
+              ...cur,
+              knownTopDeck: cur.playerDeck.slice(0, 1),
+            };
+          } else {
+            cur = {
+              ...cur,
+              knownTopDeck: [],
+            };
           }
           break;
         }
@@ -2888,11 +2928,24 @@ export function applyAction(state: GameState, action: GameAction): EngineStepRes
       const keptCards = drawn.filter((c): c is HandCard => c.kind !== 'dread_rising');
       const dreadCount = drawn.length - keptCards.length;
 
+      let nextTotalDraws = cur.totalPlayerDeckDraws;
+      const nextDreadIndices = [...cur.dreadRisingDrawIndices];
+      for (const card of drawn) {
+        nextTotalDraws += 1;
+        if (card.kind === 'dread_rising') {
+          nextDreadIndices.push(nextTotalDraws);
+        }
+      }
+      const nextKnownTopDeck = cur.knownTopDeck.slice(drawn.length);
+
       const beforeDraw = createBoardSnapshot(cur);
       cur = updateInvestigator(
         {
           ...cur,
           playerDeck: cur.playerDeck.slice(2),
+          knownTopDeck: nextKnownTopDeck,
+          totalPlayerDeckDraws: nextTotalDraws,
+          dreadRisingDrawIndices: nextDreadIndices,
           removedDreadRisingCount: cur.removedDreadRisingCount + dreadCount,
         },
         active.id,
@@ -3273,6 +3326,7 @@ export function applyAction(state: GameState, action: GameAction): EngineStepRes
         ...cur,
         pendingPromptQueue: cur.pendingPromptQueue.slice(1),
         playerDeck: [...reordered, ...cur.playerDeck.slice(reordered.length)],
+        knownTopDeck: reordered,
       };
       cur = recordEvent(before, cur, events, {
         kind: 'relic_played',

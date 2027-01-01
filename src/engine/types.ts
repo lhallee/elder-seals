@@ -512,6 +512,22 @@ export interface GameState {
   readonly relicReserve: readonly RelicCard[];
   readonly removedRelics: readonly RelicId[];
   readonly removedDreadRisingCount: number;
+  /**
+   * Public table memory of the top Player deck cards revealed via Bowdoin Folio
+   * (`resolve_folio_order`, or immediate peek when 1 card remains). Always an
+   * exact prefix of `playerDeck` (length 0..4); pops element 0 per card drawn.
+   */
+  readonly knownTopDeck: readonly PlayerCard[];
+  /**
+   * Total number of cards drawn from `playerDeck` since initial setup
+   * (0 after starting hands are dealt; increments by 1 per drawn card).
+   */
+  readonly totalPlayerDeckDraws: number;
+  /**
+   * 1-based draw indices (`totalPlayerDeckDraws` after each card draw) at which
+   * Dread Rising cards were drawn from `playerDeck` (max length 4).
+   */
+  readonly dreadRisingDrawIndices: readonly number[];
   readonly summoningDeck: readonly LocationId[];
   readonly summoningDiscard: readonly LocationId[];
   readonly activeRelicEffects: ActiveRelicEffects;
