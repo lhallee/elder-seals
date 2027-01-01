@@ -16,7 +16,7 @@ interface ActionModalProps {
 
 interface Trade { readonly entry: LegalAction; readonly giving: boolean; readonly mateId: InvestigatorId; readonly actorId: InvestigatorId; readonly card: HandCard }
 
-function tradesOf(state: GameState, legal: readonly LegalAction[]): readonly Trade[] {
+export function tradesOf(state: GameState, legal: readonly LegalAction[]): readonly Trade[] {
   const activeId = state.investigators[state.activePlayerIndex]!.id;
   const handOf = (id: InvestigatorId) => state.investigators.find((i) => i.id === id)?.hand ?? [];
   return legal.flatMap((entry): Trade[] => {
@@ -30,20 +30,27 @@ function tradesOf(state: GameState, legal: readonly LegalAction[]): readonly Tra
   });
 }
 
-/** Every legal Clue and Relic trade, grouped by the teammate standing at the same location. */
-export function ShareModal({ state, legal, onAct, onClose }: ActionModalProps) {
-  const trades = tradesOf(state, legal);
-  const mates = [...new Set(trades.map((t) => t.mateId))];
+export const tradeInvolves = (t: Trade, id: InvestigatorId): boolean => t.mateId === id || t.actorId === id;
+
+/** Every legal Clue and Relic trade, grouped by who meets whom. Trades with `focusId` come first and stand out. */
+export function ShareModal({ state, legal, onAct, onClose, focusId = null }: ActionModalProps & { focusId?: InvestigatorId | null }) {
+  const activeId = state.investigators[state.activePlayerIndex]!.id;
+  // An Illusionist may also trade with others off turn, so the pairing with the active investigator ranks first.
+  const rank = (t: Trade) => (focusId === null || !tradeInvolves(t, focusId) ? 0 : tradeInvolves(t, activeId) ? 2 : 1);
+  const trades = [...tradesOf(state, legal)].sort((a, b) => rank(b) - rank(a));
+  const pairs = [...new Map(trades.map((t) => [`${t.actorId}|${t.mateId}`, t])).values()];
+  // With one pairing on offer there is nothing to single out.
+  const stands = (t: Trade) => pairs.length > 1 && rank(t) > 0 && rank(t) === rank(trades[0]!);
   const nameOf = (id: InvestigatorId) => state.investigators.find((i) => i.id === id)!;
   const here = LOCATIONS[nameOf(trades[0]?.actorId ?? state.investigators[0]!.id).locationId];
   return (
     <Dialog title="Share a Card" width={820} onClose={onClose} note={`At ${here.name}. Only ${TOWNS[here.town].name} Clues may change hands here. Relics may change hands anywhere two investigators meet.`}>
       <div className="space-y-5">
-        {mates.map((id) => (
-          <section key={id}>
-            <h3 className="flex items-center gap-2 font-display text-[17px] font-bold"><InvestigatorPawnSvg id={id} isInsane={nameOf(id).isInsane} size={38} />{nameOf(id).displayName}</h3>
+        {pairs.map((pair) => { const { actorId, mateId: id } = pair; return (
+          <section key={`${actorId}-${id}`} data-share-mate={id} className={stands(pair) ? 'rounded-[4px] p-3' : undefined} style={stands(pair) ? { background: 'rgb(255 246 214 / .6)', boxShadow: 'inset 0 0 0 2.5px #b08a3f, inset 0 0 18px rgb(217 164 65 / .45)' } : undefined}>
+            <h3 className="flex items-center gap-2 font-display text-[17px] font-bold">{actorId !== activeId && <InvestigatorPawnSvg id={actorId} isInsane={nameOf(actorId).isInsane} size={38} />}<InvestigatorPawnSvg id={id} isInsane={nameOf(id).isInsane} size={38} />{actorId === activeId ? nameOf(id).displayName : `${nameOf(actorId).displayName} trades with ${nameOf(id).displayName}`}</h3>
             <div className="mt-2 flex flex-wrap gap-4">
-              {trades.filter((t) => t.mateId === id).map((t) => (
+              {trades.filter((t) => t.mateId === id && t.actorId === actorId).map((t) => (
                 <button key={`${t.giving}-${t.card.uid}-${t.actorId}`} type="button" onClick={() => onAct(t.entry.action)} aria-label={t.entry.label} className="group flex w-[128px] flex-col items-center gap-1.5 rounded-[4px] border border-[#241b13]/35 bg-white/25 p-2.5 hover:bg-white/60">
                   <span className="flex items-center gap-1.5 text-[15px] font-semibold">{t.giving ? <ArrowRight size={16} className="text-[#7a2c24]" /> : <ArrowLeft size={16} className="text-[#1f5557]" />}{t.giving ? 'Give' : 'Take'}</span>
                   <HandCardView card={t.card} scale="hand" />
@@ -52,7 +59,7 @@ export function ShareModal({ state, legal, onAct, onClose }: ActionModalProps) {
               ))}
             </div>
           </section>
-        ))}
+        ); })}
       </div>
     </Dialog>
   );

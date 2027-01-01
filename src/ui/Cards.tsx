@@ -55,7 +55,7 @@ export function ClueCardView({ town, ...base }: CardBaseProps & { town: TownId }
   );
 }
 
-function RelicPills({ relicId }: { relicId: RelicId }) {
+export function RelicPills({ relicId }: { relicId: RelicId }) {
   const relic = RELICS[relicId];
   const pill = 'rounded-[2px] border border-[#241b13]/50 px-1.5 text-[11.5px] font-semibold leading-[17px]';
   return (

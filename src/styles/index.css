@@ -81,6 +81,13 @@ button:disabled { cursor: not-allowed; }
     linear-gradient(180deg, #2b2720, #1a1814 60%, #12110f);
   box-shadow: inset 0 1px 0 rgb(255 225 160 / .13), inset 0 -10px 22px rgb(0 0 0 / .45);
 }
+.card-tray {
+  background:
+    radial-gradient(110% 80% at 50% 20%, rgb(255 190 96 / .1), transparent 70%),
+    var(--wood),
+    linear-gradient(180deg, #2f1e10, #1d1209);
+  box-shadow: inset 0 3px 10px rgb(0 0 0 / .7), inset 0 0 0 1px rgb(0 0 0 / .6);
+}
 .brass-edge {
   border: 2px solid transparent;
   border-image: linear-gradient(135deg, #f3dda0 0%, #a37e38 18%, #6b5122 38%, #e2c176 52%, #7a5d27 70%, #c9a355 86%, #4d3a18 100%) 1;

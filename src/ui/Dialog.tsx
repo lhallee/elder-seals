@@ -11,6 +11,8 @@ export interface DialogProps {
   readonly width?: number;
   /** Holds the dialog at one height. Its content then lays out as a column and scrolls its own parts. */
   readonly height?: number;
+  /** Trims the margins, and lets the content size itself and scroll its own parts once the table is too short. */
+  readonly dense?: boolean;
   readonly children: ReactNode;
   readonly footer?: ReactNode;
   /** Omitted for prompts that must be answered. */
@@ -22,19 +24,19 @@ export interface DialogProps {
 const noop = () => undefined;
 
 /** Parchment dialog over the table. A prompt with no `onClose` can only be peeked past. */
-export function Dialog({ title, note, width = 720, height, children, footer, onClose, onPeek }: DialogProps) {
+export function Dialog({ title, note, width = 720, height, dense = false, children, footer, onClose, onPeek }: DialogProps) {
   const dismiss = onClose ?? onPeek ?? noop;
   useEscape(dismiss);
   return (
-    <div className="absolute inset-0 z-[70] flex items-center justify-center bg-[#050302]/70 p-6" onClick={dismiss}>
-      <div role="dialog" aria-modal="true" aria-label={title} onClick={(e) => e.stopPropagation()} className="parchment a-rise flex max-h-full max-w-full flex-col rounded-[4px] p-6" style={{ width, height, border: '3px solid #8d6d30', outline: '1px solid #241b13', boxShadow: '0 30px 80px rgb(0 0 0 / .8), inset 0 0 40px rgb(110 72 28 / .3)' }}>
+    <div className={`absolute inset-0 z-[70] flex items-center justify-center bg-[#050302]/70 ${dense ? 'p-5 short:p-2.5' : 'p-6'}`} onClick={dismiss}>
+      <div role="dialog" aria-modal="true" aria-label={title} onClick={(e) => e.stopPropagation()} className={`parchment a-rise flex max-h-full max-w-full flex-col rounded-[4px] ${dense ? 'px-5 py-4 short:px-3.5 short:py-2.5' : 'p-6'}`} style={{ width, height, border: '3px solid #8d6d30', outline: '1px solid #241b13', boxShadow: '0 30px 80px rgb(0 0 0 / .8), inset 0 0 40px rgb(110 72 28 / .3)' }}>
         <div className="flex items-start justify-between gap-5">
-          <div className="min-w-0"><h2 className="font-display text-[23px] font-bold leading-tight">{title}</h2>{note && <div className="mt-1 max-w-[74ch] text-[16px] leading-[20px]">{note}</div>}</div>
+          <div className={dense ? 'flex min-w-0 flex-wrap items-baseline gap-x-4' : 'min-w-0'}><h2 className="font-display text-[23px] font-bold leading-tight">{title}</h2>{note && <div className={dense ? undefined : 'mt-1 max-w-[74ch] text-[16px] leading-[20px]'}>{note}</div>}</div>
           {onClose && <button type="button" onClick={onClose} aria-label="Close" className="rounded p-1.5 hover:bg-black/10"><X size={22} /></button>}
           {!onClose && onPeek && <button type="button" onClick={onPeek} className="flex-none whitespace-nowrap rounded-[2px] border border-[#241b13]/60 bg-white/30 px-2.5 py-1 text-[14px] font-semibold hover:bg-white/70">Study the board</button>}
         </div>
-        <div className="rule-ink my-3.5 flex-none" />
-        <div className={height ? 'flex min-h-0 flex-1 flex-col' : 'scroll-brass -mx-1 min-h-0 flex-1 overflow-y-auto px-1 pb-1'}>{children}</div>
+        <div className={`rule-ink flex-none ${dense ? 'my-2.5 short:my-1.5' : 'my-3.5'}`} />
+        <div className={height || dense ? 'flex min-h-0 flex-1 flex-col' : 'scroll-brass -mx-1 min-h-0 flex-1 overflow-y-auto px-1 pb-1'}>{children}</div>
         {footer && <div className="mt-4 flex flex-none items-center justify-end gap-3">{footer}</div>}
       </div>
     </div>

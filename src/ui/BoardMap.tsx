@@ -19,6 +19,8 @@ export interface BoardSpotlight {
   readonly locations: readonly LocationId[];
   readonly route?: readonly LocationId[];
   readonly towns?: readonly TownId[];
+  /** `plan` lights a place in brass while the party weighs it up. Events keep the alarm red. */
+  readonly tone?: 'alarm' | 'plan';
 }
 
 export interface BoardMapProps {
@@ -238,6 +240,7 @@ export function BoardMap(props: BoardMapProps) {
   const [hovered, setHovered] = useState<LocationId | null>(null);
   const hot = useMemo(() => new Set(reachable), [reachable]);
   const lit = new Set(spotlight?.locations ?? []);
+  const planning = spotlight?.tone === 'plan';
   const ink = MODE_INK[travelMode ?? 'walk'];
   const route = spotlight?.route && spotlight.route.length > 1 ? routePath(spotlight.route) : '';
   // While aiming, a lit destination shows its own arc instead of a card that would cover the others.
@@ -245,7 +248,7 @@ export function BoardMap(props: BoardMapProps) {
 
   return (
     <svg viewBox={`0 0 ${BOARD_TOPOLOGY.width} ${BOARD_TOPOLOGY.height}`} preserveAspectRatio="xMidYMid meet" className="block h-full w-full" style={{ overflow: 'visible' }} role="group" aria-label="Chart of the Maine coast with 24 locations">
-      <defs><marker id="es-arrow" viewBox="0 0 12 12" refX="7" refY="6" markerWidth="4.200" markerHeight="4.200" orient="auto-start-reverse"><path d="M0 0L12 6 0 12 3 6Z" fill="#ffd6e6" stroke="#5a0f3a" strokeWidth=".8" /></marker></defs>
+      <defs><radialGradient id="es-halo-plan"><stop offset="0" stopColor="#ffe9a8" stopOpacity=".85" /><stop offset=".55" stopColor="#f0b84a" stopOpacity=".38" /><stop offset="1" stopColor="#f0b84a" stopOpacity="0" /></radialGradient><marker id="es-arrow" viewBox="0 0 12 12" refX="7" refY="6" markerWidth="4.200" markerHeight="4.200" orient="auto-start-reverse"><path d="M0 0L12 6 0 12 3 6Z" fill="#ffd6e6" stroke="#5a0f3a" strokeWidth=".8" /></marker></defs>
       <MaineNauticalBackdropSvg />
 
       {TOWN_IDS.filter((t) => gates[t].warded).map((t) => {
@@ -254,7 +257,7 @@ export function BoardMap(props: BoardMapProps) {
         const cy = own.reduce((s, p) => s + p.y, 0) / own.length;
         return <ellipse key={t} cx={cx} cy={cy + 6} rx="205" ry="138" fill="rgb(84 200 160 / .1)" stroke="#dffff2" strokeWidth="1.800" strokeDasharray="2 7" className="a-glow" pointerEvents="none" />;
       })}
-      {(spotlight?.towns ?? []).map((t) => <ellipse key={t} cx={LOCATIONS[TOWNS[t].gateLocationId].coords.x} cy={LOCATIONS[TOWNS[t].gateLocationId].coords.y} rx="150" ry="110" fill="url(#es-halo-red)" opacity=".5" className="a-glow" pointerEvents="none" />)}
+      {(spotlight?.towns ?? []).map((t) => <ellipse key={t} cx={LOCATIONS[TOWNS[t].gateLocationId].coords.x} cy={LOCATIONS[TOWNS[t].gateLocationId].coords.y} rx="150" ry="110" {...(planning ? { fill: 'url(#es-halo-plan)' } : { fill: 'url(#es-halo-red)', opacity: 0.5 })} className="a-glow" pointerEvents="none" />)}
 
       <g pointerEvents="none">{BOARD_EDGES.map((edge, i) => <EdgeInk key={`${edge.from}-${edge.to}`} edge={edge} index={i} />)}</g>
       {travelFrom && travelMode && <TravelLines from={travelFrom} to={reachable} mode={travelMode} via={travelVia} hovered={hovered} />}
@@ -288,7 +291,7 @@ export function BoardMap(props: BoardMapProps) {
             onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onLocationClick?.(id); } }}
           >
             {hot.has(id) && <g transform={`translate(${x} ${y})`} data-hot={id}><circle r={r + 8} fill={ink} opacity={travelMode ? 0.34 : 0.2} /><circle r={r + 5} fill="none" stroke="#241204" strokeWidth="5" opacity=".55" /><circle r={r + 5} fill="none" stroke={ink} strokeWidth={travelMode || hovered === id ? 3.4 : 2.2} className="a-pulse" /></g>}
-            {lit.has(id) && <g transform={`translate(${x} ${y})`}><circle r={r + 26} fill="url(#es-halo-red)" className="a-glow" /><circle r={r + 9} fill="none" stroke="#ff5f8d" strokeWidth="4" className="a-pulse" /><circle r={r + 14} fill="none" stroke="#c79bff" strokeWidth="2" strokeDasharray="12 7" className="a-spin-fast" /></g>}
+            {lit.has(id) && <g transform={`translate(${x} ${y})`} data-lit={id}><circle r={r + 26} fill={planning ? 'url(#es-halo-plan)' : 'url(#es-halo-red)'} className="a-glow" /><circle r={r + 9} fill="none" stroke={planning ? '#ffe08a' : '#ff5f8d'} strokeWidth="4" className="a-pulse" /><circle r={r + 14} fill="none" stroke={planning ? '#8d6d30' : '#c79bff'} strokeWidth="2" strokeDasharray="12 7" className="a-spin-fast" /></g>}
             {inspected === id && <circle cx={x} cy={y} r={r + 4} fill="none" stroke="#fff3c9" strokeWidth="2.400" />}
             <Medallion id={id} gate={gate} />
             <LabelPill id={id} hot={hot.has(id) || inspected === id || hovered === id} />

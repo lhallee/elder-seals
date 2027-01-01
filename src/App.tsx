@@ -35,6 +35,7 @@ function LiveGame() {
 function InspectedGame({ view, fixture, params }: { view: View; fixture: FixtureId | undefined; params: URLSearchParams }) {
   const step = Number(params.get('step') ?? 0);
   const archive = params.get('archive') === '1';
+  const inventory = params.get('inventory') === '1';
   const plays = view === 'theater' || params.get('play') === '1';
   const options = useMemo<UseGameControllerOptions>(() => ({
     storage: memoryStorage(), autoJoinInvite: false, initialInviteSearch: view === 'ward' ? window.location.search : '',
@@ -53,7 +54,7 @@ function InspectedGame({ view, fixture, params }: { view: View; fixture: Fixture
 
   if (view === 'ward') return <WardGate onSubmit={c.unlockWard} inviteRoomCode={c.pendingInviteRoomCode} />;
   if (!fixture) return c.liveState ? <LiveTabletop controller={c} /> : <RoomLobby controller={c} initialArchive={archive} />;
-  return c.liveState && <LiveTabletop controller={c} initialRules={view === 'rules'} initialDiscard={params.get('discard') === '1'} initialArchive={archive} pinnedTooltip={params.get('pin') as ActionCategory | null} />;
+  return c.liveState && <LiveTabletop controller={c} initialRules={view === 'rules'} initialDiscard={params.get('discard') === '1'} initialArchive={archive} initialInventory={inventory} pinnedTooltip={params.get('pin') as ActionCategory | null} />;
 }
 
 export function App() {
