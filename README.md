@@ -2,7 +2,7 @@
 
 A 1920s coastal Maine cooperative board game built with a deterministic TypeScript rules engine, peer-to-peer WebRTC multiplayer, paced Event Resolution Theater playback, and a verified GitHub game-log dataset for strategy analysis.
 
-**Play live:** [https://lhallee.github.io/elder-seals/](https://lhallee.github.io/elder-seals/)  
+**Play live:** [https://lhallee.github.io/games/](https://lhallee.github.io/games/)  
 **Complete Rules & Mechanical Spec:** [docs/RULES_SPEC.md](docs/RULES_SPEC.md)
 
 ---
@@ -42,8 +42,8 @@ On narrow viewports (below `900px` width, portrait or landscape), Elder Seals au
 Every finished game (on both host and guest browsers) records its deterministic `seed`, exact `setup`, full ordered `actions` trace (with compact pre- and post-action board feature vectors), and final outcome metrics.
 
 ### Submitting Games to the Repository Database
-- **One-click zero-setup submission:** On the Victory/Defeat screen or inside the **Expedition Study Archive**, click **Log Game to GitHub DB**. This opens a pre-filled `[Game Log]` GitHub Issue on `lhallee/elder-seals` (copying the JSON to your clipboard automatically if the trace exceeds URL length limits). Non-collaborators can submit directly without needing label permissions.
-- **Optional automatic upload (local browser PAT):** In the Study Archive modal, you may optionally save a fine-grained GitHub Personal Access Token scoped **only** to `Issues: Write` on `lhallee/elder-seals`. The token stays strictly inside your own browser's `localStorage` (never stored in the repository or built bundle) and automatically submits each finished game once (deduplicated by `gameId`).
+- **One-click zero-setup submission:** On the Victory/Defeat screen or inside the **Expedition Study Archive**, click **Log Game to GitHub DB**. This opens a pre-filled `[Game Log]` GitHub Issue on `lhallee/games` (copying the JSON to your clipboard automatically if the trace exceeds URL length limits). Non-collaborators can submit directly without needing label permissions.
+- **Optional automatic upload (local browser PAT):** In the Study Archive modal, you may optionally save a fine-grained GitHub Personal Access Token scoped **only** to `Issues: Write` on `lhallee/games`. The token stays strictly inside your own browser's `localStorage` (never stored in the repository or built bundle) and automatically submits each finished game once (deduplicated by `gameId`).
 - **Deterministic CI verification:** When an issue labeled `game-log` or titled `[Game Log] ...` opens, [.github/workflows/ingest-game-log.yml](.github/workflows/ingest-game-log.yml) runs [scripts/ingest-game-log.ts](scripts/ingest-game-log.ts), which replays `setup + actions` step by step through `src/engine/` (`createGame`, `applyAction`, `assertInvariants`). Valid, non-duplicate completed games receive the `game-log` label, are appended to `data/games.jsonl` with their full replay trace saved under `data/replays/<YYYY-MM-DD>_<gameId>.json`, and close as `completed`. Tampered, illegal, or incomplete logs are rejected and closed as `not_planned` without touching `data/`.
 
 ### Dataset Schema
@@ -76,7 +76,7 @@ To rotate the passphrase without changing source code:
    node -e "const c=require('crypto'); process.stdout.write(c.createHash('sha256').update(process.argv[1].trim().toLowerCase()).digest('hex') + '\n')" "your-new-passphrase"
    ```
 2. In GitHub repository settings (**Settings -> Secrets and variables -> Actions -> Variables**), set repository variable `VITE_WARD_PASSPHRASE_HASH` (or `VITE_GM_PASSPHRASE_HASH` for the Keeper Console override) to that 64-character hex digest.
-3. Re-run the **Deploy Elder Seals to GitHub Pages** workflow (`workflow_dispatch`) or push a commit to `main`. Existing browser sessions unlock-tokens are automatically invalidated whenever the configured hash changes.
+3. Re-run the **Deploy Maine Maritime Parlor to GitHub Pages** workflow (`workflow_dispatch`) or push a commit to `main`. Existing browser sessions unlock-tokens are automatically invalidated whenever the configured hash changes.
 
 ---
 

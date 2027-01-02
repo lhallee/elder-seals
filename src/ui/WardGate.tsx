@@ -1,7 +1,7 @@
 import { Eye, EyeOff } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
-import { ElderCrestSvg } from '../assets/svgArtwork';
 import type { WardUnlockResult } from '../auth/wardGate';
+import { ParlorCrest } from '../hub/ArcadeHub';
 import { useKeyboardInset } from './mobileViewport';
 
 export interface WardGateProps {
@@ -96,11 +96,12 @@ export function WardGate({ onSubmit, inviteRoomCode = null, inviteAsSpectator = 
       </svg>
       {/* A keyboard takes its height from this layer alone, so the card centres in what is left and can still be scrolled. */}
       <div className="absolute inset-x-0 top-0 z-10 overflow-y-auto overflow-x-hidden overscroll-none" style={{ bottom: keyboard }}>
-      <div className="flex min-h-full items-center justify-center px-[14px] py-14 phone:pb-5">
-        <form onSubmit={submit} className={`parchment relative w-[min(416px,calc(100vw-28px))] rounded-[4px] px-9 pb-7 pt-14 phone:px-6 phone:pb-5 phone:pt-12 ${failed ? 'a-shudder' : ''}`} style={{ border: '3px solid #8d6d30', boxShadow: '0 0 0 1px #1b1206, 0 24px 60px rgb(0 0 0 / .75), inset 0 0 30px rgb(110 72 28 / .4)' }}>
-          <div className="absolute left-1/2 top-[-46px] -translate-x-1/2"><ElderCrestSvg size={92} /></div>
-          <h1 className="text-center font-display text-[33px] font-bold leading-none tracking-[.03em]">Elder Seals</h1>
-          <p className="mt-1.5 text-center text-[17px] italic text-[#7a2c24]">The Four Thresholds of Maine</p>
+      {/* The crest stands 46px proud of the card, past its 3px border, and the margin answers for it, so the two together centre on the door. */}
+      <div className="flex min-h-full items-center justify-center px-[14px] py-5">
+        <form onSubmit={submit} className={`parchment relative mt-[46px] w-[min(416px,calc(100vw-28px))] rounded-[4px] px-9 pb-7 pt-14 phone:px-6 phone:pb-5 phone:pt-12 ${failed ? 'a-shudder' : ''}`} style={{ border: '3px solid #8d6d30', boxShadow: '0 0 0 1px #1b1206, 0 24px 60px rgb(0 0 0 / .75), inset 0 0 30px rgb(110 72 28 / .4)' }}>
+          <div className="absolute left-1/2 top-[-49px] -translate-x-1/2"><ParlorCrest size={92} /></div>
+          <h1 className="whitespace-nowrap text-center font-display text-[26px] font-bold leading-none phone:text-[clamp(17px,5.8vw,24px)]">Maine Maritime Parlor</h1>
+          <p className="mt-1.5 text-center text-[17px] italic text-[#7a2c24]">Elder Seals · Isles of Casco</p>
           <div className="rule-ink my-4 phone:my-3" />
           {inviteRoomCode && <p role="status" data-invite={inviteAsSpectator ? 'watch' : 'play'} className="-mt-1 mb-3.5 rounded-[3px] px-3 py-2 text-center text-[15px] font-semibold leading-[19px] text-[#4a3208]" style={{ background: 'linear-gradient(180deg, rgb(246 224 160 / .85), rgb(208 168 80 / .55))', boxShadow: 'inset 0 0 0 1px #a37e38' }}>{inviteAsSpectator && <Eye size={17} className="-mt-0.5 mr-1.5 inline" aria-hidden />}{inviteAsSpectator ? 'Invited to watch Room' : 'Invited to Room'} <span className="num whitespace-nowrap">{inviteRoomCode}</span> — Speak the Ward to {inviteAsSpectator ? 'spectate' : 'join'}</p>}
           <label htmlFor="ward" className="font-display text-[15px] font-bold">Speak the Ward</label>

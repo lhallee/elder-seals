@@ -126,6 +126,7 @@ class V2PPOConfig:
     log_interval: int = 5
     eval_interval: int = 20
     eval_games_per_diff: int = 48
+    run_init_eval: bool = True
     save_interval: int = 40
 
 
@@ -354,11 +355,16 @@ def run_v2_validation(
     t0_labels: list[float] = []
 
     try:
-        for d_idx, diff_name in enumerate(DIFFICULTY_NAMES):
-            n_envs = max(1, min(64, games_per_diff))
+        # Batch all 3 difficulties in one env pass for small smoke evals; keep per-difficulty passes in production.
+        diff_groups: tuple[tuple[str, ...], ...] = (
+            (DIFFICULTY_NAMES,) if games_per_diff <= 16 else tuple((d,) for d in DIFFICULTY_NAMES)
+        )
+        for d_idx, diff_group in enumerate(diff_groups):
+            target_total = games_per_diff * len(diff_group)
+            n_envs = max(1, min(64, target_total))
             env = BatchEnvV2(
                 num_envs=n_envs,
-                difficulties=(diff_name,),
+                difficulties=diff_group,
                 player_counts=(2, 3, 4),
                 gates_to_win=4,
                 seed=seed + d_idx * 100_003,
@@ -374,7 +380,7 @@ def run_v2_validation(
             collected = 0
             max_safety_steps = 800
 
-            while collected < games_per_diff:
+            while collected < target_total:
                 pub_t, full_t = split_obs_v2_to_tensors(obs, device, include_full=need_full)
                 with torch.amp.autocast("cuda", dtype=amp_dtype, enabled=amp_dtype is not None):
                     if need_full:
@@ -419,7 +425,7 @@ def run_v2_validation(
 
                 for ep in info.get("finished_episodes", []):
                     ei = int(ep["env_idx"])
-                    if collected < games_per_diff:
+                    if collected < target_total:
                         all_episodes.append(dict(ep))
                         outcome = 1.0 if bool(ep["won"]) else 0.0
                         for p_val in ep_preds[ei]:
@@ -685,46 +691,50 @@ def train_v2(
     total_games_completed = 0
     val_history: list[dict[str, Any]] = []
 
-    init_val = run_v2_validation(
-        actor=actor,
-        mode=cfg.mode,
-        device=device,
-        amp_dtype=amp_dtype,
-        games_per_diff=cfg.eval_games_per_diff,
-        seed=cfg.seed + 900_000,
-        auto_advance_forced=cfg.auto_advance_forced,
-    )
-    last_val_metrics = init_val
-    val_history.append({"step": global_step, "elapsed_sec": 0.0, **init_val})
-    # When warm-starting Flagship/Student, anchor best_val_score at step-0 baseline so best.pt only improves!
-    if cfg.warm_start_from or cfg.init_student:
-        init_score = float(init_val["win_rate"]) + 1e-4 * float(init_val["avg_gates_sealed"])
-        if init_score > best_val_score:
-            best_val_score = init_score
-            save_v2_checkpoint(
-                out_dir / "best.pt",
-                cfg.mode,
-                actor,
-                critic,
-                actor_opt,
-                critic_opt,
-                cfg,
-                global_step,
-                start_update,
-                best_val_score,
-                init_val,
-            )
-    print(
-        f"[VAL step=0] overall_wr={init_val['win_rate']*100:.1f}% "
-        f"by_diff={init_val['win_rate_by_difficulty']} "
-        f"gates={init_val['avg_gates_sealed']:.2f} turns={init_val['avg_turns']:.1f} "
-        f"brier={init_val['win_prob_brier']:.4f}",
-        flush=True,
-    )
-    append_jsonl(
-        metrics_file,
-        {"event": "validation", "mode": cfg.mode, "step": global_step, "update": start_update, "elapsed_sec": 0.0, **init_val},
-    )
+    if cfg.run_init_eval:
+        init_val = run_v2_validation(
+            actor=actor,
+            mode=cfg.mode,
+            device=device,
+            amp_dtype=amp_dtype,
+            games_per_diff=cfg.eval_games_per_diff,
+            seed=cfg.seed + 900_000,
+            auto_advance_forced=cfg.auto_advance_forced,
+        )
+        last_val_metrics = init_val
+        val_history.append({"step": global_step, "elapsed_sec": 0.0, **init_val})
+        # When warm-starting Flagship/Student, anchor best_val_score at step-0 baseline so best.pt only improves!
+        if cfg.warm_start_from or cfg.init_student:
+            init_score = float(init_val["win_rate"]) + 1e-4 * float(init_val["avg_gates_sealed"])
+            if init_score > best_val_score:
+                best_val_score = init_score
+                save_v2_checkpoint(
+                    out_dir / "best.pt",
+                    cfg.mode,
+                    actor,
+                    critic,
+                    actor_opt,
+                    critic_opt,
+                    cfg,
+                    global_step,
+                    start_update,
+                    best_val_score,
+                    init_val,
+                )
+        print(
+            f"[VAL step=0] overall_wr={init_val['win_rate']*100:.1f}% "
+            f"by_diff={init_val['win_rate_by_difficulty']} "
+            f"gates={init_val['avg_gates_sealed']:.2f} turns={init_val['avg_turns']:.1f} "
+            f"brier={init_val['win_prob_brier']:.4f}",
+            flush=True,
+        )
+        append_jsonl(
+            metrics_file,
+            {"event": "validation", "mode": cfg.mode, "step": global_step, "update": start_update, "elapsed_sec": 0.0, **init_val},
+        )
+    else:
+        init_val = {"win_rate": 0.0, "avg_gates_sealed": 0.0, "avg_turns": 0.0, "win_prob_brier": 0.25}
+        last_val_metrics = init_val
 
     prev_ent_mean = 0.50
     evals_without_gain = 0

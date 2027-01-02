@@ -643,22 +643,42 @@ def play_batched_games(
                 t0_np = None
             else:
                 assert model is not None
-                batch_obs = dict(obs_pub)
-                if need_full:
-                    batch_obs["full"] = obs_full
-                pub_t, full_t = split_obs_v2_to_tensors(batch_obs, device, include_full=need_full)
-                al_t = torch.from_numpy(allowed).to(device, non_blocking=True)
+                active_idx = np.flatnonzero(active)
+                acts_np = np.zeros(b, dtype=np.int32)
+                wp_np = np.zeros(b, dtype=np.float32)
+                t0_np = np.zeros(b, dtype=np.float32) if need_full else None
+                if active_idx.size < b:
+                    sub_obs: dict[str, Any] = {k: v[active_idx] for k, v in obs_pub.items()}
+                    if need_full:
+                        sub_obs["full"] = {k: v[active_idx] for k, v in obs_full.items()}
+                    sub_al = allowed[active_idx]
+                else:
+                    sub_obs = dict(obs_pub)
+                    if need_full:
+                        sub_obs["full"] = obs_full
+                    sub_al = allowed
+                pub_t, full_t = split_obs_v2_to_tensors(sub_obs, device, include_full=need_full)
+                al_t = torch.from_numpy(sub_al).to(device, non_blocking=True)
                 with torch.amp.autocast("cuda", dtype=amp_dtype, enabled=amp_dtype is not None):
                     if need_full:
                         assert full_t is not None
                         out_m, t0_logit = model(pub_t, full_t)
-                        t0_np = torch.sigmoid(t0_logit).cpu().numpy()
+                        t0_sub = torch.sigmoid(t0_logit).cpu().numpy()
                     else:
                         out_m = model(pub_t)
-                        t0_np = None
+                        t0_sub = None
                 logits_np = out_m.logits.masked_fill(~al_t, MASKED_LOGIT_FILL).cpu().numpy()
-                acts_np = np.argmax(logits_np, axis=-1).astype(np.int32)
-                wp_np = torch.sigmoid(out_m.win_logit).cpu().numpy()
+                acts_sub = np.argmax(logits_np, axis=-1).astype(np.int32)
+                wp_sub = torch.sigmoid(out_m.win_logit).cpu().numpy()
+                if active_idx.size < b:
+                    acts_np[active_idx] = acts_sub
+                    wp_np[active_idx] = wp_sub
+                    if t0_np is not None and t0_sub is not None:
+                        t0_np[active_idx] = t0_sub
+                else:
+                    acts_np = acts_sub
+                    wp_np = wp_sub
+                    t0_np = t0_sub
 
             # Free-relic cycle guard
             b_ar = np.arange(b)
@@ -1298,7 +1318,7 @@ def run_deep_strategy_analysis(
         **analyze_turn0_oracle(all_records[oracle_source]),
     }
 
-    # 5. Counterfactual strategy ablations (2P, 3P, 4P)
+    # 5. Counterfactual strategy ablations (2P, 3P, 4P — batched across player counts per ablation)
     ablation_deltas: dict[int, dict[str, float]] = {2: {}, 3: {}, 4: {}}
     primary_agent = "flagship_v2_greedy" if "flagship_v2_greedy" in models else (
         "cpu_student_v2" if "cpu_student_v2" in models else "random"
@@ -1306,19 +1326,28 @@ def run_deep_strategy_analysis(
     primary_model = models[primary_agent]
     if counterfactual_games_per_pc > 0 and primary_model is not None:
         ablations = ("no_early_clue_trades", "no_relic_plays", "no_bus_hops", "no_gate_traversal", "no_shoggoth_kills")
+        base_wr_by_pc: dict[int, float] = {}
+        combined_specs: list[tuple[str, int, int]] = []
+        pc_slices: dict[int, tuple[int, int]] = {}
         for pc in PLAYER_COUNTS:
             base_recs = [
                 r for r in all_records[primary_agent]
                 if r["player_count"] == pc and r["difficulty"] == "standard"
             ][:counterfactual_games_per_pc]
-            base_wr = sum(1 for r in base_recs if r["won"]) / max(1, len(base_recs))
-            abl_specs = [("standard", pc, int(r["seed"])) for r in base_recs]
+            base_wr_by_pc[pc] = sum(1 for r in base_recs if r["won"]) / max(1, len(base_recs))
+            lo = len(combined_specs)
+            combined_specs.extend(("standard", pc, int(r["seed"])) for r in base_recs)
+            pc_slices[pc] = (lo, len(combined_specs))
+        if combined_specs:
             for abl in ablations:
                 abl_recs = play_batched_games(
-                    primary_agent, primary_model, abl_specs, device, amp_dtype, batch_size=128, ablation=abl
+                    primary_agent, primary_model, combined_specs, device, amp_dtype, batch_size=128, ablation=abl
                 )
-                abl_wr = sum(1 for r in abl_recs if r["won"]) / max(1, len(abl_recs))
-                ablation_deltas[pc][abl] = round((abl_wr - base_wr) * 100.0, 2)
+                for pc in PLAYER_COUNTS:
+                    lo, hi = pc_slices[pc]
+                    sub = abl_recs[lo:hi]
+                    abl_wr = sum(1 for r in sub if r["won"]) / max(1, len(sub))
+                    ablation_deltas[pc][abl] = round((abl_wr - base_wr_by_pc[pc]) * 100.0, 2)
 
     # 6. Per-player-count strategy report & StrategyCardDeckV2 export
     by_pc_strategy = analyze_strategy_by_player_count(all_records[primary_agent], ablation_deltas)

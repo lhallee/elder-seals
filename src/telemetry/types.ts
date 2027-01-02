@@ -20,7 +20,7 @@ import type {
 import type { GameMode } from '../net/protocol';
 
 export const TELEMETRY_SCHEMA_VERSION = 1 as const;
-export const TELEMETRY_GITHUB_REPO = 'lhallee/elder-seals' as const;
+export const TELEMETRY_GITHUB_REPO = 'lhallee/games' as const;
 export const TELEMETRY_GITHUB_LABEL = 'game-log' as const;
 
 export type TelemetryOutcome = 'victory' | 'defeat' | 'in_progress';

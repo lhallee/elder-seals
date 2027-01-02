@@ -216,7 +216,7 @@ describe('useGameController disableTelemetry option', () => {
       status: 201,
       json: async () => ({
         number: 999,
-        html_url: 'https://github.com/lhallee/elder-seals/issues/999',
+        html_url: 'https://github.com/lhallee/games/issues/999',
       }),
     } as Response);
     globalThis.fetch = fetchSpy;
@@ -331,7 +331,7 @@ describe('useGameController disableTelemetry option', () => {
       status: 201,
       json: async () => ({
         number: 77,
-        html_url: 'https://github.com/lhallee/elder-seals/issues/77',
+        html_url: 'https://github.com/lhallee/games/issues/77',
       }),
     } as Response);
     globalThis.fetch = fetchSpy;
@@ -368,7 +368,7 @@ describe('useGameController disableTelemetry option', () => {
     expect(ctrl.telemetry.archive).toHaveLength(2);
     expect(fetchSpy).toHaveBeenCalledTimes(1);
     expect(ctrl.telemetry.uploadStatus).toBe('uploaded');
-    expect(ctrl.telemetry.lastIssueUrl).toBe('https://github.com/lhallee/elder-seals/issues/77');
+    expect(ctrl.telemetry.lastIssueUrl).toBe('https://github.com/lhallee/games/issues/77');
   });
 
   it('also suppresses telemetry archive and GitHub upload on defeat outcomes when disableTelemetry is true', async () => {

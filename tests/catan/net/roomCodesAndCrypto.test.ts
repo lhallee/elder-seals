@@ -171,7 +171,21 @@ describe('Host-Only Encrypted Recovery Envelope', () => {
       peerFactory: peerFactory as never,
     });
 
-    await new Promise((r) => setTimeout(r, 40));
+    if (host.getConnectionInfo().status !== 'connected') {
+      await new Promise<void>((resolve) => {
+        const timer = setTimeout(() => {
+          unsub();
+          resolve();
+        }, 500);
+        const unsub = host.subscribe('connectionChanged', (info) => {
+          if (info.status === 'connected') {
+            clearTimeout(timer);
+            unsub();
+            resolve();
+          }
+        });
+      });
+    }
     // Attempt 1: IC-4444 -> unavailable-id -> retry Attempt 2: IC-4444 -> unavailable-id -> Attempt 3: fresh IC-XXXX fallback
     expect(attemptedPeerIds[0]).toBe('isles-of-casco-v1-ic-4444');
     expect(attemptedPeerIds[1]).toBe('isles-of-casco-v1-ic-4444');

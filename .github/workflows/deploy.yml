@@ -1,4 +1,4 @@
-name: Deploy Elder Seals to GitHub Pages
+name: Deploy Maine Maritime Parlor to GitHub Pages
 
 on:
   push:

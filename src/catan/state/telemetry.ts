@@ -3,7 +3,7 @@
  * Archiving (`game: 'catan'`).
  *
  * - Tags every record explicitly with `game: 'catan'` and `labels: ['game-log', 'catan']`
- *   targeting `lhallee/elder-seals` so replays cleanly coexist alongside Elder Seals logs.
+ *   targeting `lhallee/games` so replays cleanly coexist alongside Elder Seals logs.
  * - Captures ONLY public/replayable setup + ordered actions (zero hidden-hand secrets
  *   or plaintext passphrases).
  * - Supports `disableTelemetry` in `useCatanController` so Tutorial Mode writes nothing.
@@ -28,7 +28,7 @@ import {
 
 export const CATAN_TELEMETRY_SCHEMA_VERSION = 1 as const;
 export const CATAN_TELEMETRY_GAME_TAG = 'catan' as const;
-export const CATAN_TELEMETRY_GITHUB_REPO = 'lhallee/elder-seals' as const;
+export const CATAN_TELEMETRY_GITHUB_REPO = 'lhallee/games' as const;
 export const CATAN_TELEMETRY_GITHUB_LABELS = ['game-log', 'catan'] as const;
 export const CATAN_TELEMETRY_ARCHIVE_KEY = 'isles_of_casco_telemetry_archive_v1';
 export const CATAN_MAX_ARCHIVED_GAMES = 200;

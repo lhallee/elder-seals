@@ -242,7 +242,7 @@ describe('Solo 4-Investigator Support & Data-Science Telemetry Pipeline', () => 
     // Mark submitted attaches receipt locally, stripped cleanly on export
     markRecordSubmittedInArchive(
       'es_20261231_0002',
-      { issueNumber: 12, issueUrl: 'https://github.com/lhallee/elder-seals/issues/12' },
+      { issueNumber: 12, issueUrl: 'https://github.com/lhallee/games/issues/12' },
       storage,
     );
     const updated = loadTelemetryArchive(storage);
@@ -331,7 +331,7 @@ describe('Solo 4-Investigator Support & Data-Science Telemetry Pipeline', () => 
       new Response(
         JSON.stringify({
           number: 42,
-          html_url: 'https://github.com/lhallee/elder-seals/issues/42',
+          html_url: 'https://github.com/lhallee/games/issues/42',
         }),
         { status: 201, headers: { 'Content-Type': 'application/json' } },
       ),
@@ -345,13 +345,13 @@ describe('Solo 4-Investigator Support & Data-Science Telemetry Pipeline', () => 
     expect(firstRes).toEqual({
       ok: true,
       issueNumber: 42,
-      issueUrl: 'https://github.com/lhallee/elder-seals/issues/42',
+      issueUrl: 'https://github.com/lhallee/games/issues/42',
       alreadyUploaded: false,
     });
     expect(fetchMock).toHaveBeenCalledTimes(1);
 
     const [endpoint, init] = fetchMock.mock.calls[0]!;
-    expect(endpoint).toBe('https://api.github.com/repos/lhallee/elder-seals/issues');
+    expect(endpoint).toBe('https://api.github.com/repos/lhallee/games/issues');
     expect(init?.method).toBe('POST');
     const reqBody = JSON.parse(String(init?.body)) as { labels: string[]; title: string };
     expect(reqBody.labels).toEqual(['game-log']);
@@ -365,7 +365,7 @@ describe('Solo 4-Investigator Support & Data-Science Telemetry Pipeline', () => 
     expect(dupRes).toEqual({
       ok: true,
       issueNumber: 42,
-      issueUrl: 'https://github.com/lhallee/elder-seals/issues/42',
+      issueUrl: 'https://github.com/lhallee/games/issues/42',
       alreadyUploaded: true,
     });
     expect(fetchMock).toHaveBeenCalledTimes(1);

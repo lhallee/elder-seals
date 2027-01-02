@@ -284,7 +284,7 @@ describe('Isles of Casco Bots, Pluggable AI Coach, Event Pacing & Telemetry', ()
         status: 201,
         json: async () => ({
           number: 77,
-          html_url: 'https://github.com/lhallee/elder-seals/issues/77',
+          html_url: 'https://github.com/lhallee/games/issues/77',
         }),
       } as Response;
     }) as unknown as typeof fetch;

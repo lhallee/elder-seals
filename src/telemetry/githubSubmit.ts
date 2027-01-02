@@ -1,5 +1,5 @@
 /**
- * Zero-secret GitHub database submission pipeline targeting `lhallee/elder-seals`.
+ * Zero-secret GitHub database submission pipeline targeting `lhallee/games`.
  *
  * Supports two submission paths:
  * 1. Zero-setup fallback: builds a pre-filled GitHub Issue URL (`labels=game-log`)

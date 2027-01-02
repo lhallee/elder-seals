@@ -111,6 +111,12 @@ const catanPreview = (params: URLSearchParams) => CATAN_PREVIEWS.find((p) => p =
 
 /* ------------------------------------ The shell ------------------------------------ */
 
+const PARLOR_TITLE = 'Maine Maritime Parlor — Elder Seals & Isles of Casco';
+const GAME_TITLES: Readonly<Record<GameId, string>> = {
+  'elder-seals': 'Elder Seals — The Four Thresholds of Maine',
+  catan: 'Isles of Casco — Coastal Maine Trade & Settlement',
+};
+
 /** Dark oak and a brass crest, for the moment a screen takes to arrive. Its words wait, since most never need them. */
 function LayingTheTable() {
   return (
@@ -152,6 +158,8 @@ export function App() {
 
   // While the passphrase is being typed, the game an invitation names is fetched, so it stands ready when the door opens.
   const { gameId } = route;
+  const title = open && gameId ? GAME_TITLES[gameId] : PARLOR_TITLE;
+  useEffect(() => { document.title = title; }, [title]);
   useEffect(() => whenIdle(() => {
     if (gameId === 'catan') void loadCatan();
     if (gameId === 'elder-seals' && view === null) { void loadElderSeals(); void loadLobby(); }

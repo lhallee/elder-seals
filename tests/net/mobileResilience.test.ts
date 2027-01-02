@@ -236,7 +236,7 @@ describe('Pass 6: Anyone-Can-Host WebRTC, Guest Telemetry & Mobile Wake Recovery
     // Guest PAT auto-upload submits cleanly & deduplicates by shared gameId
     const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(
       new Response(
-        JSON.stringify({ number: 77, html_url: 'https://github.com/lhallee/elder-seals/issues/77' }),
+        JSON.stringify({ number: 77, html_url: 'https://github.com/lhallee/games/issues/77' }),
         { status: 201, headers: { 'Content-Type': 'application/json' } },
       ),
     );

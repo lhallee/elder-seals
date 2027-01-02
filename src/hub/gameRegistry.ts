@@ -54,7 +54,6 @@ export const GAME_REGISTRY: Readonly<Record<GameId, GameRegistryEntry>> = Object
     accentHex: '#d9b563',
     secondaryAccentHex: '#54c8a0',
     features: Object.freeze([
-      '2-4P Co-op',
       'Live WebRTC Rooms',
       'AI Coach & Bots',
       'Event Theater',
@@ -76,7 +75,6 @@ export const GAME_REGISTRY: Readonly<Record<GameId, GameRegistryEntry>> = Object
     accentHex: '#e2a44c',
     secondaryAccentHex: '#3f9bb3',
     features: Object.freeze([
-      '3-4P Strategy',
       'Hidden-Hand Rooms',
       'Domestic & Harbor Trade',
       'Bots & AI Coach',

@@ -57,33 +57,79 @@ from rl.train.rollout_buffer_v2 import PUBLIC_OBS_KEYS, RolloutBufferV2, split_o
 from rl.train.train_v2_ppo import V2PPOConfig, train_v2  # noqa: E402
 
 
+_TINY_FLAGSHIP_CFG = FlagshipV2Config(
+    d_entity_emb=16,
+    d_attr_emb=8,
+    d_sub=32,
+    sub_heads=2,
+    sub_ff=64,
+    d_model=64,
+    n_heads=2,
+    d_ff=128,
+    num_layers=2,
+    critic_num_layers=1,
+    d_pointer=32,
+    pointer_heads=2,
+    pointer_ff=64,
+    d_entity_gather=16,
+)
+
+_TINY_STUDENT_CFG = CPUStudentV2Config(
+    d_ent=12,
+    d_attr=8,
+    d_hand=16,
+    d_disc=16,
+    d_graph=32,
+    d_inv_tok=16,
+    d_oo_tok=12,
+    d_relic_tok=12,
+    d_folio_tok=12,
+    d_model=64,
+    d_ff=128,
+    num_res_blocks=2,
+    d_pointer=32,
+    d_action_hidden=32,
+    d_value_hidden=32,
+    num_loops=2,
+)
+
+
 def test_models_and_live_batch_env() -> None:
-    print("[TEST 1] V2 models on live BatchEnvV2 (CPU FP32 + CUDA BF16)...")
+    print("[TEST 1] V2 production param budgets + live BatchEnvV2 forward/backward (CUDA BF16 / CPU FP32)...")
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     amp_dtype = torch.bfloat16 if (device.type == "cuda" and torch.cuda.is_bf16_supported()) else None
 
+    # Check exact production parameter budgets with zero allocation via meta device (< 0.1s)
     f_cfg = FlagshipV2Config()
     s_cfg = CPUStudentV2Config()
-    flagship = FlagshipPublicTransformer(f_cfg).to(device)
-    critic = FullStateCriticV2(f_cfg).to(device)
-    oracle = OmniscientOracleV2(f_cfg).to(device)
-    student = CPUStudentV2(s_cfg).to(device)
-    looped = LoopedCPUStudentV2(s_cfg).to(device)
+    with torch.device("meta"):
+        prod_counts = {
+            "flagship": FlagshipPublicTransformer(f_cfg).parameter_count(),
+            "critic": FullStateCriticV2(f_cfg).parameter_count(),
+            "oracle": OmniscientOracleV2(f_cfg).parameter_count(),
+            "student": CPUStudentV2(s_cfg).parameter_count(),
+            "looped": LoopedCPUStudentV2(s_cfg).parameter_count(),
+        }
+    assert 15_000_000 <= prod_counts["flagship"] <= 17_500_000, prod_counts["flagship"]
+    assert 7_500_000 <= prod_counts["critic"] <= 9_800_000, prod_counts["critic"]
+    assert 15_500_000 <= prod_counts["oracle"] <= 18_000_000, prod_counts["oracle"]
+    assert 2_000_000 <= prod_counts["student"] <= 2_600_000, prod_counts["student"]
+    assert 900_000 <= prod_counts["looped"] <= 1_600_000, prod_counts["looped"]
 
-    # Check target parameter budgets
-    assert 15_000_000 <= flagship.parameter_count() <= 17_500_000, flagship.parameter_count()
-    assert 7_500_000 <= critic.parameter_count() <= 9_800_000, critic.parameter_count()
-    assert 15_500_000 <= oracle.parameter_count() <= 18_000_000, oracle.parameter_count()
-    assert 2_000_000 <= student.parameter_count() <= 2_600_000, student.parameter_count()
-    assert 900_000 <= looped.parameter_count() <= 1_600_000, looped.parameter_count()
+    # Live forward, backward, zero-leakage, and ControlNet warm-start check on compact dims
+    flagship = FlagshipPublicTransformer(_TINY_FLAGSHIP_CFG).to(device)
+    critic = FullStateCriticV2(_TINY_FLAGSHIP_CFG).to(device)
+    oracle = OmniscientOracleV2(_TINY_FLAGSHIP_CFG).to(device)
+    student = CPUStudentV2(_TINY_STUDENT_CFG).to(device)
+    looped = LoopedCPUStudentV2(_TINY_STUDENT_CFG).to(device)
 
-    env = BatchEnvV2(num_envs=8, seed=101, include_full=True)
+    env = BatchEnvV2(num_envs=4, seed=101, include_full=True)
     obs = env.reset()
     # Step a few times so discard pile, hand cards, and waves are populated
     rng = np.random.default_rng(101)
     for _ in range(10):
         lm = obs["legal_mask"]
-        acts = np.array([int(rng.choice(np.flatnonzero(lm[i]))) for i in range(8)], dtype=np.int32)
+        acts = np.array([int(rng.choice(np.flatnonzero(lm[i]))) for i in range(4)], dtype=np.int32)
         obs, _, _, _, _ = env.step(acts)
 
     pub_t, full_t = split_obs_v2_to_tensors(obs, device, include_full=True)
@@ -106,7 +152,7 @@ def test_models_and_live_batch_env() -> None:
         assert torch.isfinite(out.win_logit).all(), tag
     assert torch.isfinite(val_c).all() and torch.isfinite(wlog_c).all()
     assert torch.isfinite(t0_o).all()
-    assert halt_l.shape == (8, s_cfg.num_loops) and torch.isfinite(halt_l).all()
+    assert halt_l.shape == (4, _TINY_STUDENT_CFG.num_loops) and torch.isfinite(halt_l).all()
 
     # Architectural zero-leakage check: public models strictly ignore hidden tensors
     pub_only = {k: pub_t[k] for k in PUBLIC_OBS_KEYS}
@@ -128,13 +174,13 @@ def test_models_and_live_batch_env() -> None:
 
     # Warm-start transfer check + fresh forward/backward after warm-start
     ws = oracle.load_warm_start(flagship.state_dict(), critic.state_dict())
-    assert ws["flagship_tensors"] > 200 and ws["critic_tensors"] >= 50, ws
+    assert ws["flagship_tensors"] > 100 and ws["critic_tensors"] >= 50, ws
     with torch.amp.autocast("cuda", dtype=amp_dtype, enabled=amp_dtype is not None):
         out_o2, t0_o2 = oracle(pub_t, full_t)
     (out_o2.logits.sum() + out_o2.value.sum() + out_o2.win_logit.sum() + t0_o2.sum()).backward()
     print(
-        f"  PASSED! Params: Flagship={flagship.parameter_count():,}, Critic={critic.parameter_count():,}, "
-        f"Oracle={oracle.parameter_count():,}, Student={student.parameter_count():,}, Looped={looped.parameter_count():,}"
+        f"  PASSED! Prod Params: Flagship={prod_counts['flagship']:,}, Critic={prod_counts['critic']:,}, "
+        f"Oracle={prod_counts['oracle']:,}, Student={prod_counts['student']:,}, Looped={prod_counts['looped']:,}"
     )
 
 
@@ -183,57 +229,28 @@ def test_rollout_buffer_v2() -> None:
 
 def test_end_to_end_pipeline_smoke(check_latency_budget: bool = False) -> None:
     print("[TEST 3] Fast end-to-end smoke (tiny dims) + full-size CPUStudentV2/Looped export parity...")
-    tiny_flag_cfg = FlagshipV2Config(
-        d_entity_emb=16,
-        d_attr_emb=8,
-        d_sub=32,
-        sub_heads=2,
-        sub_ff=64,
-        d_model=64,
-        n_heads=2,
-        d_ff=128,
-        num_layers=2,
-        critic_num_layers=1,
-        d_pointer=32,
-        pointer_heads=2,
-        pointer_ff=64,
-        d_entity_gather=16,
-    )
-    tiny_stud_cfg = CPUStudentV2Config(
-        d_ent=12,
-        d_attr=8,
-        d_hand=16,
-        d_disc=16,
-        d_graph=32,
-        d_inv_tok=16,
-        d_oo_tok=12,
-        d_relic_tok=12,
-        d_folio_tok=12,
-        d_model=64,
-        d_ff=128,
-        num_res_blocks=2,
-        d_pointer=32,
-        d_action_hidden=32,
-        d_value_hidden=32,
-        num_loops=2,
-    )
+    tiny_flag_cfg = _TINY_FLAGSHIP_CFG
+    tiny_stud_cfg = _TINY_STUDENT_CFG
 
     with tempfile.TemporaryDirectory(prefix="elder_seals_v2_test_") as tmp:
         tmp_p = Path(tmp)
 
-        # 3a. Flagship Asymmetric PPO (1 update, tiny dims)
+        # 3a. Flagship Asymmetric PPO (1 update, tiny dims, CPU avoids tiny-batch CUDA launch overhead)
         flag_dir = tmp_p / "flagship"
         train_v2(
             V2PPOConfig(
                 mode="flagship",
-                num_envs=8,
+                device="cpu",
+                amp="none",
+                num_envs=4,
                 rollout_steps=8,
-                total_steps=64,
+                total_steps=32,
                 ppo_epochs=1,
-                minibatch_size=32,
+                minibatch_size=16,
                 grad_accum_steps=1,
                 eval_interval=1,
                 eval_games_per_diff=1,
+                run_init_eval=False,
                 log_interval=1,
                 save_interval=1,
                 output_dir=str(flag_dir),
@@ -249,15 +266,18 @@ def test_end_to_end_pipeline_smoke(check_latency_budget: bool = False) -> None:
         train_v2(
             V2PPOConfig(
                 mode="omniscient",
+                device="cpu",
+                amp="none",
                 warm_start_from=str(flag_ckpt),
-                num_envs=8,
+                num_envs=4,
                 rollout_steps=8,
-                total_steps=64,
+                total_steps=32,
                 ppo_epochs=1,
-                minibatch_size=32,
+                minibatch_size=16,
                 grad_accum_steps=1,
                 eval_interval=1,
                 eval_games_per_diff=1,
+                run_init_eval=False,
                 log_interval=1,
                 save_interval=1,
                 output_dir=str(omni_dir),
@@ -273,15 +293,17 @@ def test_end_to_end_pipeline_smoke(check_latency_budget: bool = False) -> None:
         ab = run_distillation(
             DistillV2Config(
                 teacher_ckpt=str(flag_ckpt),
+                device="cpu",
+                amp="none",
                 arch="both",
-                num_envs=8,
+                num_envs=4,
                 rollout_steps=8,
                 num_iters=1,
                 distill_epochs=1,
-                minibatch_size=32,
+                minibatch_size=16,
                 eval_interval=1,
                 eval_games_per_diff=1,
-                latency_iters=10,
+                latency_iters=5,
                 output_dir=str(distill_dir),
             ),
             student_cfg=tiny_stud_cfg,
@@ -296,19 +318,22 @@ def test_end_to_end_pipeline_smoke(check_latency_budget: bool = False) -> None:
         train_v2(
             V2PPOConfig(
                 mode="student_polish",
+                device="cpu",
+                amp="none",
                 student_arch="cpu_student",
                 init_student=str(cpu_ckpt),
                 init_critic=str(flag_ckpt),
                 teacher_ckpt=str(flag_ckpt),
                 kl_anchor_coef=0.02,
-                num_envs=8,
+                num_envs=4,
                 rollout_steps=8,
-                total_steps=64,
+                total_steps=32,
                 ppo_epochs=1,
-                minibatch_size=32,
+                minibatch_size=16,
                 grad_accum_steps=1,
                 eval_interval=1,
                 eval_games_per_diff=1,
+                run_init_eval=False,
                 log_interval=1,
                 save_interval=1,
                 output_dir=str(polish_dir),
@@ -334,7 +359,7 @@ def test_end_to_end_pipeline_smoke(check_latency_budget: bool = False) -> None:
             prod_cpu_ckpt,
         )
         bin_p, man_p = export_cpu_student_v2(prod_cpu_ckpt, exp_dir, prefix="coach_weights_v2", precision="fp16")
-        ver = verify_cpu_student_export(prod_cpu_ckpt, man_p, bin_p, num_states=8, latency_iters=20)
+        ver = verify_cpu_student_export(prod_cpu_ckpt, man_p, bin_p, num_states=4, latency_iters=8)
         print(f"  [CPU Export Verify] {json.dumps(ver)}")
         assert ver["weights_mb"] < 5.0, f"Binary too large: {ver['weights_mb']} MB"
         assert ver["max_abs_prob_diff"] < 1e-3, f"Parity drift: {ver['max_abs_prob_diff']}"
@@ -355,7 +380,7 @@ def test_end_to_end_pipeline_smoke(check_latency_budget: bool = False) -> None:
             prod_loop_ckpt,
         )
         l_bin, l_man = export_cpu_student_v2(prod_loop_ckpt, exp_dir, prefix="looped_weights_v2", precision="fp16")
-        l_ver = verify_cpu_student_export(prod_loop_ckpt, l_man, l_bin, num_states=8, latency_iters=15)
+        l_ver = verify_cpu_student_export(prod_loop_ckpt, l_man, l_bin, num_states=4, latency_iters=8)
         print(f"  [Looped Export Verify] {json.dumps(l_ver)}")
         assert l_ver["weights_mb"] < 3.0 and l_ver["max_abs_prob_diff"] < 1e-3 and l_ver["max_illegal_prob"] == 0.0
 
@@ -387,6 +412,8 @@ def test_end_to_end_pipeline_smoke(check_latency_budget: bool = False) -> None:
             games_per_cell=1,
             search_games_per_cell=0,
             counterfactual_games_per_pc=1,
+            device_arg="cpu",
+            amp_arg="none",
             output_json=str(rep_path),
             strategy_cards_out=str(cards_path),
         )
