@@ -1,0 +1,678 @@
+% Elder Seals: Strategy & Reinforcement Learning Explainer
+% Build from this folder: pdflatex -jobname=ELDER_SEALS_STRATEGY_EXPLAINER explainer.tex (run until references settle)
+\RequirePackage{fix-cm}
+\documentclass[11pt]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{textcomp}
+\usepackage[letterpaper, left=0.82in, right=0.82in, top=0.95in, bottom=0.85in, headheight=14pt, headsep=16pt, footskip=26pt]{geometry}
+\usepackage{mathpazo}
+\usepackage[scaled=0.9]{helvet}
+\usepackage[protrusion=true, expansion=true]{microtype}
+\usepackage{xcolor}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{float}
+\usepackage{needspace}
+\usepackage{parskip}
+\usepackage{enumitem}
+\usepackage{caption}
+\usepackage{titlesec}
+\usepackage{titletoc}
+\usepackage{fancyhdr}
+\usepackage[most]{tcolorbox}
+\usepackage[hidelinks]{hyperref}
+
+% Palette
+\definecolor{navy}{HTML}{1A3544}
+\definecolor{brass}{HTML}{9E7830}
+\definecolor{ink}{HTML}{231E18}
+\definecolor{muted}{HTML}{6B6257}
+\definecolor{ivory}{HTML}{FAF8F3}
+\definecolor{rule}{HTML}{D9CFBC}
+\definecolor{winsedge}{HTML}{1E6B52}
+\definecolor{winsfill}{HTML}{F0F8F5}
+\definecolor{riskyedge}{HTML}{A66014}
+\definecolor{riskyfill}{HTML}{FDF7EC}
+\definecolor{doomsedge}{HTML}{991B2E}
+\definecolor{doomsfill}{HTML}{FDF2F4}
+
+\hypersetup{
+  pdftitle={Elder Seals: Strategy and Reinforcement Learning Explainer},
+  pdfsubject={Strategy guide, solvability study, and deep reinforcement learning report},
+  pdfauthor={Elder Seals},
+  colorlinks=true, linkcolor=navy, urlcolor=navy
+}
+
+% Body text at 10.5 pt
+\makeatletter
+\renewcommand\normalsize{\@setfontsize\normalsize{10.5}{14.6}%
+  \abovedisplayskip 9pt plus 2pt minus 4pt \belowdisplayskip \abovedisplayskip}
+\makeatother
+\normalsize
+\setlength{\parskip}{7pt plus 2pt minus 1pt}
+\color{ink}
+\clubpenalty=10000
+\widowpenalty=10000
+\emergencystretch=1.2em
+\raggedbottom
+\renewcommand{\floatpagefraction}{0.75}
+\renewcommand{\topfraction}{0.9}
+\renewcommand{\bottomfraction}{0.8}
+\renewcommand{\textfraction}{0.1}
+\setlength{\intextsep}{14pt plus 3pt minus 3pt}
+\setlength{\textfloatsep}{16pt plus 3pt minus 3pt}
+
+% Headings
+\setcounter{secnumdepth}{0}
+\setcounter{tocdepth}{1}
+\titleformat{\section}{\needspace{5\baselineskip}\sffamily\bfseries\fontsize{14}{17}\selectfont\color{navy}}{}{0pt}{}
+\titlespacing*{\section}{0pt}{18pt plus 4pt minus 2pt}{5pt}
+\titleformat{\subsection}{\sffamily\bfseries\fontsize{12}{15}\selectfont\color{brass}}{}{0pt}{}
+\titlespacing*{\subsection}{0pt}{12pt plus 3pt minus 2pt}{3pt}
+
+% Contents
+\titlecontents{part}[0pt]{\addvspace{7pt}\sffamily\bfseries\small\color{navy}}{}{}{\hfill\contentspage}
+\titlecontents{section}[1.1em]{\small\vspace{1.5pt}}{}{}{\ {\color{rule}\titlerule*[0.6em]{.}}\ \contentspage}
+
+% Running header and footer
+\pagestyle{fancy}
+\renewcommand{\sectionmark}[1]{}
+\fancyhf{}
+\renewcommand{\headrulewidth}{0.4pt}
+\renewcommand{\headrule}{{\color{rule}\hrule width\headwidth height\headrulewidth}}
+\fancyhead[L]{\sffamily\footnotesize\color{muted}Elder Seals: Strategy \& Reinforcement Learning Explainer}
+\fancyhead[R]{\sffamily\footnotesize\color{muted}\leftmark}
+\fancyfoot[C]{\sffamily\footnotesize\color{muted}\thepage}
+\fancypagestyle{first}{\fancyhf{}\renewcommand{\headrule}{}\fancyfoot[C]{\sffamily\footnotesize\color{muted}\thepage}}
+
+% Captions
+\captionsetup{font=footnotesize, labelfont={sf,bf,color=navy}, labelsep=period, skip=7pt, justification=justified}
+\newcommand{\tablecap}[1]{{\sffamily\footnotesize\color{muted}#1\par}\vspace{4pt}}
+\newcommand{\tablehead}[1]{{\sffamily\bfseries\footnotesize\color{navy}#1}}
+
+% Part banner
+\newcommand{\partbanner}[3]{%
+  \clearpage
+  \phantomsection
+  \addcontentsline{toc}{part}{#1. #2}%
+  \markboth{#1. #2}{#1. #2}%
+  \begin{tcolorbox}[enhanced, sharp corners, boxrule=0pt, frame hidden, colback=navy, colupper=white,
+    borderline south={2.5pt}{0pt}{brass}, left=16pt, right=16pt, top=11pt, bottom=12pt, after skip=8pt]
+    {\sffamily\bfseries\footnotesize\color{white!78!brass}\MakeUppercase{#1}\hfill #3}\par\vspace{5pt}
+    {\sffamily\bfseries\fontsize{19}{23}\selectfont #2}
+  \end{tcolorbox}%
+}
+
+% Headline strip and reading guide
+\newcommand{\statcell}[2]{%
+  \begin{tcolorbox}[enhanced, sharp corners, boxrule=0pt, frame hidden, colback=ivory, borderline north={1.6pt}{0pt}{brass},
+    halign=center, left=3pt, right=3pt, top=8pt, bottom=7pt]
+    {\sffamily\bfseries\fontsize{19}{22}\selectfont\color{navy}#1}\par\vspace{1pt}
+    {\sffamily\footnotesize\color{muted}#2}
+  \end{tcolorbox}}
+\newcommand{\readrow}[3]{{\sffamily\bfseries\color{navy}#1} & {\sffamily\bfseries\color{brass}#2} & #3 \\ \addlinespace[6pt]}
+
+% Strategy cards
+\newcommand{\pill}[2]{\tcbox[on line, enhanced, arc=5pt, boxrule=0pt, frame hidden, colback=#1, boxsep=0pt,
+  left=5.5pt, right=5.5pt, top=2.6pt, bottom=2.6pt]{\sffamily\bfseries\fontsize{6.6}{7.6}\selectfont\color{white}#2}}
+\newcommand{\cardfoot}[2]{{\sffamily\fontsize{7.2}{9}\selectfont\color{muted}#1}\hfill
+  {\sffamily\bfseries\fontsize{8.6}{10}\selectfont\color{tcbcolframe}#2}}
+\newcommand{\cardtop}[3]{\pill{#1}{#2}\par\vspace{4pt}%
+  {\sffamily\bfseries\fontsize{9.4}{11.2}\selectfont\color{ink}#3\par}\vspace{3pt}\fontsize{8.7}{11.3}\selectfont}
+\tcbset{
+  strategycard/.style 2 args={enhanced, colframe=#1, colback=#2, coltext=ink, arc=3pt, boxrule=0.7pt, leftrule=3pt,
+    left=7pt, right=7pt, top=6pt, bottom=5pt, middle=4pt, segmentation style={draw=#1!30, solid, line width=0.4pt},
+    halign=flush left, space to upper, parbox=false},
+  cardgrid/.style={raster columns=3, raster equal height=rows, raster column skip=7pt, raster row skip=7pt,
+    raster before skip=8pt, raster after skip=10pt}
+}
+\newtcolorbox{winscard}[1]{strategycard={winsedge}{winsfill}, before upper={\cardtop{winsedge}{WINS GAMES}{#1}}}
+\newtcolorbox{riskycard}[1]{strategycard={riskyedge}{riskyfill}, before upper={\cardtop{riskyedge}{OKAY BUT RISKY}{#1}}}
+\newtcolorbox{doomscard}[1]{strategycard={doomsedge}{doomsfill}, before upper={\cardtop{doomsedge}{DOOMS YOU}{#1}}}
+
+% Side note
+\newtcolorbox{notebox}[1]{enhanced, sharp corners, boxrule=0pt, frame hidden, colback=ivory,
+  borderline west={2.5pt}{0pt}{brass}, left=13pt, right=11pt, top=8pt, bottom=8pt, before skip=11pt, after skip=11pt,
+  fontupper=\small, before upper={{\sffamily\bfseries\color{brass}#1}\par\vspace{2pt}}}
+
+\begin{document}
+\hyphenation{Shog-goth Shog-goths}
+\thispagestyle{first}
+
+% Masthead
+\begin{tcolorbox}[enhanced, sharp corners, boxrule=0pt, frame hidden, colback=navy, colupper=white,
+  borderline north={4pt}{0pt}{brass}, borderline south={4pt}{0pt}{brass}, left=22pt, right=22pt, top=20pt, bottom=20pt,
+  after skip=14pt]
+  {\sffamily\bfseries\footnotesize\color{white!78!brass}STRATEGY \& REINFORCEMENT LEARNING EXPLAINER\hfill V2, JANUARY 2027}\par\vspace{11pt}
+  {\sffamily\bfseries\fontsize{30}{34}\selectfont Elder Seals}\par\vspace{6pt}
+  {\fontsize{15}{19}\selectfont\itshape The Four Thresholds of Maine}
+\end{tcolorbox}
+
+{\sffamily\bfseries\fontsize{14}{17}\selectfont\color{navy}Executive Summary\par}
+
+Elder Seals is a cooperative race to seal four Gates on a 1926 map of coastal Maine before Cthulhu wakes. We taught neural networks to play it, and the best of them turned out to be the smallest. The \textbf{CPU Student V2} has 2.39 million parameters, fits in 4.74 MB, and wins \textbf{37.54\%} of 5,400 matched deals. That is 2.04 times the 18.39\% of our first release. It also beats the 16.1-million-parameter network that taught it (32.44\%) and a 16.9-million-parameter network that is allowed to see every face-down card (33.44\%).
+
+Those games double as a strategy laboratory. They show which Investigators and Relics go with winning, which habits lose, and how much each tactic is worth when we forbid it. They also answer a question every table asks after a bad night. At least \textbf{78.4\%} of random deals can be won by someone, and the other 21.6\% beat every one of 32 attempts.
+
+\begin{tcbraster}[raster columns=4, raster equal height=rows, raster column skip=8pt, raster before skip=10pt, raster after skip=12pt]
+\statcell{37.54\%}{champion win rate}
+\statcell{2.04x}{over the first release}
+\statcell{78.4\%}{of deals proven winnable}
+\statcell{4.74 MB}{and 2.4 ms on a CPU}
+\end{tcbraster}
+
+\begin{tcolorbox}[enhanced, colframe=rule, colback=white, boxrule=0.7pt, arc=3pt, left=13pt, right=13pt, top=9pt, bottom=5pt]
+  {\sffamily\bfseries\color{navy}How to Read This Guide}\par\vspace{8pt}
+  \small\renewcommand{\arraystretch}{1.05}
+  \begin{tabularx}{\linewidth}{@{}l@{\hspace{14pt}}l@{\hspace{14pt}}>{\raggedright\arraybackslash}X@{}}
+\readrow{Players}{Part I}{A field guide for the table. Odds, strategy cards, and the roles, Relics, and Old Ones that matter. No machine learning needed.}
+\readrow{Analysts}{Part II}{How the evidence was gathered, whether some deals are impossible, and what each tactic is worth.}
+\readrow{ML engineers}{Part III}{Rules verification, network designs, the sparse-reward training fix, and the browser deployment.}
+  \end{tabularx}
+\end{tcolorbox}
+
+\clearpage
+\markboth{Overview}{Overview}
+\section{The Result in One Picture}
+
+Every policy on the right of Figure~\ref{fig:1} played the same deals. The smallest network is at the top, and the curves on the left show how it got there, by training alone once its lessons were over.
+
+\begin{figure}[!htb]
+\centering
+\includegraphics[width=\linewidth]{figures/fig1_convergence_and_ladder.png}
+\caption{\textbf{Training and the final ladder.} (A) Validation win rate for each Phase 2B stage, 648 games per point, with the chosen checkpoint enlarged. The dashed line is v1 on the ladder. (B) Win rate on matched seeds with 95\% Wilson intervals, 5,400 games per policy except for search.}
+\label{fig:1}
+\end{figure}
+
+\vspace{4pt}
+{\sffamily\bfseries\fontsize{14}{17}\selectfont\color{navy}Contents\par}
+\vspace{2pt}
+\makeatletter\@starttoc{toc}\makeatother
+
+\partbanner{Part I}{Tabletop Field Guide for Friends}{For players}
+
+\section{How Vast Is the Coast of Maine?}
+
+Every game begins with a shuffle, and no two evenings start the same way. Counting only differences that matter to the rules, there are between $10^{64.1}$ starting deals (Expert, 2 players) and $10^{74.3}$ (Introductory, 4 players). The Milky Way holds roughly $10^{68}$ atoms. Count every physical order of the decks and the range rises to between $10^{87.2}$ and $10^{105.6}$.
+
+One deal is only the start. A single starting position opens onto roughly $10^{45}$ to $10^{80}$ sequences of player choices, and more than $10^{120}$ complete stories once the Sanity Die and the reshuffles have their say. Nobody will ever memorize this game, and no computer will ever list it.
+
+People also find this kind of game hard for a specific reason. The price of a choice often arrives about four turns after you make it, when a town you left at three Cultists comes back around. When Cultists Regroup, the spaces that were just hit are shuffled and placed back on top of the Summoning deck, so trouble returns to the places that already hurt. Good play means paying now for a disaster you cannot see yet.
+
+\section{Your Real Odds by Difficulty and Party Size}
+
+The table below is the champion's record over 600 deals in each of the nine lobby settings, and Figure~\ref{fig:2} shows how far each has moved since v1. Treat it as what steady, patient play achieves, and not as a limit. If your group wins one Standard game in three, you are keeping pace with a player that has practiced for a hundred million moves.
+
+\begin{center}
+\small
+\renewcommand{\arraystretch}{1.18}
+\setlength{\tabcolsep}{9pt}
+\tablecap{Champion win rate by setting, 600 deals per cell.}
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+\tablehead{Difficulty} & \tablehead{2 players} & \tablehead{3 players} & \tablehead{4 players} & \tablehead{All} \\
+\midrule
+Introductory & 43.7\% & 59.7\% & 52.7\% & 52.0\% \\
+Standard & 31.2\% & 44.2\% & 37.7\% & 37.7\% \\
+Expert & 22.0\% & 26.0\% & 20.8\% & 22.9\% \\
+\midrule
+\textbf{All} & \textbf{32.3\%} & \textbf{43.3\%} & \textbf{37.1\%} & \textbf{37.5\%} \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\textbf{Three players is the smoothest table}, at 43.3\%. Three sets of hands cover the map and gather Clues without the long wait between turns that a fourth seat adds. \textbf{Four players} win 37.1\%, and this is where practice paid off most, since our first release managed only 13.9\% there. Four-player hands start with two cards each, so Clues are scattered and the table wins only when people arrange to meet. \textbf{Two players} win 32.3\%. Each of you carries half the map and half the Sanity, and one Insane Investigator is half the party.
+
+\begin{figure}[!htb]
+\centering
+\includegraphics[width=\linewidth]{figures/fig2_difficulty_and_player_heatmap.png}
+\caption{\textbf{How often the champion wins, and how losses happen.} (A) CPU Student V2 win rate in each lobby setting, 600 deals per cell, with the gain over v1 in percentage points. (B) Top, the cause of every loss for five policies. Bottom, average Gates sealed by party size for v1 and the champion. Loss causes were recorded for each policy and not for each party size.}
+\label{fig:2}
+\end{figure}
+
+Most losses come from two clocks. In the champion's lost games, Cthulhu awakens in 35\% and the Cultist supply runs dry in 33\%. The whole party goes Insane in 22\%, the Player Deck runs out in 9\%, and running out of Shoggoths is a curiosity at 0.1\%. Random play shows what happens when nobody tends the board, because 83\% of its losses are the Cultist supply. Learning to play well means trading that sudden collapse for a slower race against the Old One track.
+
+Losses are often close. The champion seals an average of 2.40 Gates per game with 2 players, 2.67 with 3, and 2.47 with 4, counting wins and losses together.
+
+\section{A Plan for the Evening}
+
+\textbf{Before the first turn,} take the Harbor Detective if anyone is offered the card, and try to seat the Deepwater Harpooner beside them. Agree on which towns each person will collect, because four Gates of matching Clues will not assemble by accident.
+
+\textbf{In the first few turns,} think before spending a Clue on a Bus. With 2 players, parties that rode one by Turn 3 won 26.3\% of games, and parties that waited won 32.8\%. At larger tables the difference disappears.
+
+\textbf{Through the middle,} watch the Cultist supply as closely as the map. The game begins with 14 in reserve, and parties that kept at least 12 until the first Gate won 42.1\%, 53.5\%, and 52.5\% of games with 2, 3, and 4 players. Clear any space that holds three Cultists and is about to be drawn again. Hunt Shoggoths too, because the few parties that never removed one almost always lost.
+
+\textbf{Near the end,} spend your Relics. They are worth nothing in your hand when Cthulhu wakes, and a party that is forbidden to play them gives up between 20.5 and 36.0 points. The best moment is the one that turns into a Gate.
+
+\section{Strategy Cards for Your Table}
+
+Each card below is one measured habit. Green cards go with winning, amber cards are a trade-off, and crimson cards go with losing. The numbers come from 1,800 games per party size played by Flagship-L, the champion's teacher. A badge such as \emph{23.6\% vs 42.1\%} compares games with the habit to games without it. Those gaps show what goes together with winning, and not always what causes it. Part II tests cause directly by forbidding each tactic.
+
+\needspace{7.4in}
+\subsection{2-Player Tables}
+Two-player games average 27.2\% for this policy, and one draft pick matters more here than anywhere else. The Harbor Detective adds 11.7 points, and every one of the five best pairs includes the Detective. Trading Clues at least once is close to mandatory. Pairs that never trade win 8.2\%.
+
+\begin{tcbraster}[cardgrid]
+\begin{winscard}{Draft Harbor Detective}
+Parties with Harbor Detective convert more 2P boards into 4-Gate wins through stronger action efficiency and board tempo.
+\tcblower
+\cardfoot{1,800 games}{39.0\% WR (+11.7pp)}
+\end{winscard}
+\begin{riskycard}{Early Bus Hops Spend Future Clues}
+Spending a town Clue on a Turn 1-3 Bus ride buys tempo only when enough matching Clues remain in the Deck Ledger for an open Gate.
+\tcblower
+\cardfoot{1,800 games}{\textminus{}6.5pp WR shift}
+\end{riskycard}
+\begin{doomscard}{Letting Cultist Supply Drop Under~12}
+Allowing the Cultist reserve to dip below 12 before sealing Gate 1 invites sudden supply exhaustion when Summoning Rate reaches 3.
+\tcblower
+\cardfoot{1,800 games}{23.6\% vs 42.1\%}
+\end{doomscard}
+\begin{winscard}{Consolidate Clues Before Turn 5}
+Trading matching town Clues by Turn 4 accelerates the first Gate seal and removes Cultists across the sealed town.
+\tcblower
+\cardfoot{1,800 games}{30.5\% vs 25.4\%}
+\end{winscard}
+\begin{riskycard}{Shoggoth Entry at 1-2 Sanity}
+Stepping into a Shoggoth space below 3 Sanity without Strongbox risks an Insanity flip (\textminus{}1 action/turn) unless it seals a Gate immediately.
+\tcblower
+\cardfoot{1,800 games}{26.7\% vs 28.2\%}
+\end{riskycard}
+\begin{doomscard}{Ignoring Wave-1 3-Cultist Spaces}
+Leaving a 3-Cultist town on top of the Hot Wave after Cultists Regroup triggers cascading Awakening Rites and rapid Cthulhu defeat.
+\tcblower
+\cardfoot{1,800 games}{18.4\% vs 27.8\%}
+\end{doomscard}
+\begin{winscard}{Leverage Abyssal Fresnel Lens}
+Timing Abyssal Fresnel Lens to protect a sealed town or compress Gate-sealing costs yields one of the largest Relic win lifts at 2P.
+\tcblower
+\cardfoot{1,800 games}{34.8\% WR (+7.5pp)}
+\end{winscard}
+\begin{riskycard}{Repeated Unshielded Gate Traversals}
+Open Gates offer 1-action cross-map travel, but each crossing risks Sanity loss or +2 Cultist spikes during tight supply windows.
+\tcblower
+\cardfoot{1,800 games}{\textminus{}11.5pp if blocked}
+\end{riskycard}
+\begin{doomscard}{Playing Solo Without Clue Trades}
+Splitting a 2P party without ever trading matching Clues exhausts the Player Deck before four 5-Clue Gate seals can assemble.
+\tcblower
+\cardfoot{1,800 games}{8.2\% vs 30.7\%}
+\end{doomscard}
+\end{tcbraster}
+\begin{center}
+\footnotesize
+\renewcommand{\arraystretch}{1.18}
+\setlength{\tabcolsep}{9pt}
+\tablecap{Strongest and weakest 2-player parties.}
+\begin{tabular}{@{}llrr@{}}
+\toprule
+ & \tablehead{Party} & \tablehead{Games} & \tablehead{Win rate} \\
+\midrule
+Best & Detective, Harpooner & 83 & 47.0\% \\
+ & Detective, Driver & 83 & 42.2\% \\
+ & Detective, Physician & 84 & 40.5\% \\
+\midrule
+Worst & Physician, Driver & 89 & 16.9\% \\
+ & Correspondent, Driver & 86 & 17.4\% \\
+ & Harpooner, Keeper & 90 & 18.9\% \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\needspace{7.4in}
+\subsection{3-Player Tables}
+Three-player games average 38.4\%. The Detective and the Harpooner are nearly tied as the best picks, and the Granite Ward Stone becomes the Relic to plan around. Two of these cards are close calls. Trading before Turn 5 moved the win rate by only half a point, and entering a Shoggoth space at low Sanity went with slightly \emph{more} wins, probably because those steps were taken for a good reason.
+
+\begin{tcbraster}[cardgrid]
+\begin{winscard}{Draft Harbor Detective}
+Parties with Harbor Detective convert more 3P boards into 4-Gate wins through stronger action efficiency and board tempo.
+\tcblower
+\cardfoot{1,800 games}{42.4\% WR (+4.0pp)}
+\end{winscard}
+\begin{riskycard}{Early Bus Hops Spend Future Clues}
+Spending a town Clue on a Turn 1-3 Bus ride buys tempo only when enough matching Clues remain in the Deck Ledger for an open Gate.
+\tcblower
+\cardfoot{1,800 games}{\textminus{}0.3pp WR shift}
+\end{riskycard}
+\begin{doomscard}{Letting Cultist Supply Drop Under~12}
+Allowing the Cultist reserve to dip below 12 before sealing Gate 1 invites sudden supply exhaustion when Summoning Rate reaches 3.
+\tcblower
+\cardfoot{1,800 games}{36.5\% vs 53.5\%}
+\end{doomscard}
+\begin{winscard}{Consolidate Clues Before Turn 5}
+Trading matching town Clues by Turn 4 accelerates the first Gate seal and removes Cultists across the sealed town.
+\tcblower
+\cardfoot{1,800 games}{38.7\% vs 38.2\%}
+\end{winscard}
+\begin{riskycard}{Shoggoth Entry at 1-2 Sanity}
+Stepping into a Shoggoth space below 3 Sanity without Strongbox risks an Insanity flip (\textminus{}1 action/turn) unless it seals a Gate immediately.
+\tcblower
+\cardfoot{1,800 games}{39.2\% vs 36.5\%}
+\end{riskycard}
+\begin{doomscard}{Ignoring Wave-1 3-Cultist Spaces}
+Leaving a 3-Cultist town on top of the Hot Wave after Cultists Regroup triggers cascading Awakening Rites and rapid Cthulhu defeat.
+\tcblower
+\cardfoot{1,800 games}{26.1\% vs 39.3\%}
+\end{doomscard}
+\begin{winscard}{Leverage Granite Ward Stone}
+Timing Granite Ward Stone to protect a sealed town or compress Gate-sealing costs yields one of the largest Relic win lifts at 3P.
+\tcblower
+\cardfoot{1,800 games}{46.0\% WR (+7.7pp)}
+\end{winscard}
+\begin{riskycard}{Repeated Unshielded Gate Traversals}
+Open Gates offer 1-action cross-map travel, but each crossing risks Sanity loss or +2 Cultist spikes during tight supply windows.
+\tcblower
+\cardfoot{1,800 games}{\textminus{}25.5pp if blocked}
+\end{riskycard}
+\begin{doomscard}{Playing Solo Without Clue Trades}
+Splitting a 3P party without ever trading matching Clues exhausts the Player Deck before four 5-Clue Gate seals can assemble.
+\tcblower
+\cardfoot{1,800 games}{2.8\% vs 39.1\%}
+\end{doomscard}
+\end{tcbraster}
+\begin{center}
+\footnotesize
+\renewcommand{\arraystretch}{1.18}
+\setlength{\tabcolsep}{9pt}
+\tablecap{Strongest and weakest 3-player parties.}
+\begin{tabular}{@{}llrr@{}}
+\toprule
+ & \tablehead{Party} & \tablehead{Games} & \tablehead{Win rate} \\
+\midrule
+Best & Detective, Harpooner, Physician & 59 & 52.5\% \\
+ & Harpooner, Physician, Correspondent & 51 & 51.0\% \\
+ & Detective, Harpooner, Illusionist & 63 & 50.8\% \\
+\midrule
+Worst & Harpooner, Physician, Driver & 53 & 20.8\% \\
+ & Harpooner, Correspondent, Driver & 53 & 24.5\% \\
+ & Correspondent, Illusionist, Driver & 57 & 24.6\% \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\needspace{7.4in}
+\subsection{4-Player Tables}
+Four-player games average 31.7\%. No single role carries a large table, and the biggest lifts come from the Granite Ward Stone and from keeping Cultists in reserve. Only 59 of 1,800 parties kept 12 or more Cultists in supply until the first Gate, and those parties won 52.5\%. Nobody won a 4-player game without trading a Clue.
+
+\begin{tcbraster}[cardgrid]
+\begin{winscard}{Draft Harbor Detective}
+Parties with Harbor Detective convert more 4P boards into 4-Gate wins through stronger action efficiency and board tempo.
+\tcblower
+\cardfoot{1,800 games}{34.6\% WR (+2.9pp)}
+\end{winscard}
+\begin{riskycard}{Early Bus Hops Spend Future Clues}
+Spending a town Clue on a Turn 1-3 Bus ride buys tempo only when enough matching Clues remain in the Deck Ledger for an open Gate.
+\tcblower
+\cardfoot{1,800 games}{\textminus{}0.5pp WR shift}
+\end{riskycard}
+\begin{doomscard}{Letting Cultist Supply Drop Under~12}
+Allowing the Cultist reserve to dip below 12 before sealing Gate 1 invites sudden supply exhaustion when Summoning Rate reaches 3.
+\tcblower
+\cardfoot{1,800 games}{31.0\% vs 52.5\%}
+\end{doomscard}
+\begin{winscard}{Consolidate Clues Before Turn 5}
+Trading matching town Clues by Turn 4 accelerates the first Gate seal and removes Cultists across the sealed town.
+\tcblower
+\cardfoot{1,800 games}{32.1\% vs 31.5\%}
+\end{winscard}
+\begin{riskycard}{Shoggoth Entry at 1-2 Sanity}
+Stepping into a Shoggoth space below 3 Sanity without Strongbox risks an Insanity flip (\textminus{}1 action/turn) unless it seals a Gate immediately.
+\tcblower
+\cardfoot{1,800 games}{31.8\% vs 31.5\%}
+\end{riskycard}
+\begin{doomscard}{Ignoring Wave-1 3-Cultist Spaces}
+Leaving a 3-Cultist town on top of the Hot Wave after Cultists Regroup triggers cascading Awakening Rites and rapid Cthulhu defeat.
+\tcblower
+\cardfoot{1,800 games}{26.8\% vs 32.2\%}
+\end{doomscard}
+\begin{winscard}{Leverage Granite Ward Stone}
+Timing Granite Ward Stone to protect a sealed town or compress Gate-sealing costs yields one of the largest Relic win lifts at 4P.
+\tcblower
+\cardfoot{1,800 games}{40.0\% WR (+8.2pp)}
+\end{winscard}
+\begin{riskycard}{Repeated Unshielded Gate Traversals}
+Open Gates offer 1-action cross-map travel, but each crossing risks Sanity loss or +2 Cultist spikes during tight supply windows.
+\tcblower
+\cardfoot{1,800 games}{\textminus{}24.0pp if blocked}
+\end{riskycard}
+\begin{doomscard}{Playing Solo Without Clue Trades}
+Splitting a 4P party without ever trading matching Clues exhausts the Player Deck before four 5-Clue Gate seals can assemble.
+\tcblower
+\cardfoot{1,800 games}{0.0\% vs 32.2\%}
+\end{doomscard}
+\end{tcbraster}
+\begin{center}
+\footnotesize
+\renewcommand{\arraystretch}{1.18}
+\setlength{\tabcolsep}{9pt}
+\tablecap{Strongest and weakest 4-player parties.}
+\begin{tabular}{@{}llrr@{}}
+\toprule
+ & \tablehead{Party} & \tablehead{Games} & \tablehead{Win rate} \\
+\midrule
+Best & Detective, Harpooner, Physician, Keeper & 55 & 52.7\% \\
+ & Detective, Harpooner, Physician, Illusionist & 49 & 44.9\% \\
+ & Detective, Harpooner, Keeper, Driver & 41 & 43.9\% \\
+\midrule
+Worst & Detective, Physician, Correspondent, Driver & 44 & 20.4\% \\
+ & Keeper, Correspondent, Illusionist, Driver & 58 & 20.7\% \\
+ & Detective, Keeper, Correspondent, Driver & 48 & 20.8\% \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\section{Investigators, Relics, and Great Old Ones That Decide Games}
+
+\textbf{Draft the Harbor Detective.} In Figure~\ref{fig:4} one role stands apart. The Detective seals a Gate with four matching Clues where everyone else needs five, and that single card is worth 11.7 points with 2 players, 4.0 with 3, and 2.9 with 4. The \textbf{Deepwater Harpooner}, who removes a Shoggoth with one action, is the best partner. Together they won 47.0\% of 83 two-player games. The best trio adds the Coastal Physician (52.5\% of 59 games), and the best quartet adds the Lighthouse Keeper as well (52.7\% of 55). Those are small samples, so read them as good bets and not as guarantees.
+
+\begin{figure}[!htb]
+\centering
+\includegraphics[width=\linewidth]{figures/fig4_roles_relics_and_old_ones.png}
+\caption{\textbf{Who and what goes with winning.} (A) Win-rate lift for each Investigator over the average for that party size, with 95\% confidence intervals. (B) Top, lift in games where each Relic was played. Bottom, correlation between winning and an Old One waiting in the hidden track, where the shaded band is the range expected from chance. All panels use Flagship-L games except the Old One strip, which uses the Omniscient Oracle.}
+\label{fig:4}
+\end{figure}
+
+\textbf{Protect what you have sealed.} The Granite Ward Stone bars new Cultists and Shoggoths from a town whose Gate is sealed, and it leads at 3 players (+7.7 points) and 4 players (+8.2). With 2 players the Abyssal Fresnel Lens is best at +7.5, because it takes one Clue off the cost of a Gate. The Bowdoin Folio follows at +7.1 over 105 games, and the Mariner's Sandglass is a strong all-rounder at every size. Longer games give more chances to play a Relic, which flatters all twelve of them, so compare Relics with each other more than with zero.
+
+\textbf{Respect Yig and Dagon.} Yig asks for an extra Clue at every Gate, and Dagon drops a Cultist on all four Gates at once. Both go with fewer wins, though the effect of any single Old One is small. Keep a spare connected-town Clue for Yig, and clear Gate spaces before the track reaches Dagon. Hastur sits inside the noise, and Azathoth shows a faint positive link that we would not act on.
+
+\partbanner{Part II}{Data Science, and Are Some Deals Impossible?}{For analysts}
+
+\section{Experimental Design}
+
+Win rates in this game swing with the luck of the deal, so every policy plays the same deals. The ladder covers 3 difficulties by 3 party sizes with 600 seeds in each cell, or 5,400 games per policy, and reports 95\% Wilson confidence intervals. One-ply search is far slower, so it plays a 450-deal subset. Checkpoints were chosen on separate 648-game validation rounds before the ladder was run.
+
+\begin{center}
+\small
+\renewcommand{\arraystretch}{1.18}
+\setlength{\tabcolsep}{9pt}
+\tablecap{The matched-seed ladder.}
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+\tablehead{Policy} & \tablehead{Games} & \tablehead{Win rate} & \tablehead{95\% interval} & \tablehead{Gates} \\
+\midrule
+\textbf{CPU Student V2} & 5,400 & 37.54\% & 36.3\% to 38.8\% & 2.51 \\
+Flagship 1-ply search & 450 & 36.67\% & 32.3\% to 41.2\% & 2.55 \\
+Omniscient V2 & 5,400 & 33.44\% & 32.2\% to 34.7\% & 2.48 \\
+Flagship-L & 5,400 & 32.44\% & 31.2\% to 33.7\% & 2.45 \\
+v1 & 5,400 & 18.39\% & 17.4\% to 19.4\% & 2.03 \\
+Random & 5,400 & 0.00\% & 0.0\% to 0.1\% & 0.00 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+The champion's interval (36.3\% to 38.8\%) sits clear of Flagship-L and of the Omniscient Oracle. Its lead over one-ply search is different. Search scored 36.7\% on 450 deals, with an interval from 32.3\% to 41.2\%, so those two are tied as far as this evidence goes. On its own subset, search improved Flagship-L from 31.3\% to 36.7\%, a gain of 5.3 points.
+
+\section{A Fair Player Against an Omniscient One}
+
+The Omniscient Oracle sees the order of both decks and every hidden Old One. If hidden cards were what stood between us and victory, it should win far more often than a fair player. It does not. On the same 5,400 deals, both win 18.0\%, only the oracle wins 15.4\%, only the fair player wins 14.4\%, and both lose 52.1\%. The net advantage of seeing everything is 1.0 point, which a paired test does not separate from zero (McNemar \emph{z}~=~1.35, \emph{p}~=~0.18).
+
+The lesson is that this oracle is a strong player and not an upper bound. Knowing the future helps only if the network has learned to use it, and sequencing four Gates of work is the harder skill. The union is more informative. At least one of the two wins 47.85\% of deals in a single try, which already shows that many losses were avoidable.
+
+\section{The 16-Try Solvability Ceiling}
+
+To ask whether a deal \emph{can} be won, we replay it. For 900 deals, 100 in each cell, the fair and omniscient policies each took 16 attempts with a little randomness in their choices. One win proves the deal is winnable. In Figure~\ref{fig:3}, the fair policy rises from 31.7\% in one try to 67.7\% in sixteen, and the two together solve \textbf{78.4\%}.
+
+\begin{figure}[!htb]
+\centering
+\includegraphics[width=\linewidth]{figures/fig3_solvability_and_impossibility.png}
+\caption{\textbf{What can be won, and what the deal tells you.} (A) For each setting, the fair policy after 1 and 16 tries, the Omniscient Oracle after 16, the share won by either (green), and the unsolved tail (crimson). (B) Top, paired outcomes of Flagship-L and the oracle on 5,400 deals. Bottom, correlation between turn-0 deal features and an oracle win, where the shaded band is the range expected from chance.}
+\label{fig:3}
+\end{figure}
+
+The remaining \textbf{21.6\%} (95\% interval 19.0\% to 24.4\%) were never won. The tail is thin on easy settings and heavy on hard ones, from 4\% on Introductory with 4 players to 47\% on Expert with 2. Unsolved does not mean impossible. It means that 32 attempts by two good policies failed, so these numbers are a ceiling on the share of hopeless deals, and a stronger player would lower them.
+
+\begin{center}
+\small
+\renewcommand{\arraystretch}{1.18}
+\setlength{\tabcolsep}{9pt}
+\tablecap{Solvability by setting, 100 deals per cell.}
+\begin{tabular}{@{}lrrrrr@{}}
+\toprule
+\tablehead{Setting} & \tablehead{Fair, 1 try} & \tablehead{Fair, 16} & \tablehead{Oracle, 16} & \tablehead{Winnable} & \tablehead{Unsolved} \\
+\midrule
+Introductory 2P & 29\% & 70\% & 71\% & 82\% & 18\% \\
+Introductory 3P & 60\% & 90\% & 91\% & 95\% & 5\% \\
+Introductory 4P & 49\% & 89\% & 87\% & 96\% & 4\% \\
+\addlinespace[3pt]
+Standard 2P & 22\% & 60\% & 62\% & 75\% & 25\% \\
+Standard 3P & 36\% & 74\% & 78\% & 88\% & 12\% \\
+Standard 4P & 36\% & 77\% & 76\% & 85\% & 15\% \\
+\addlinespace[3pt]
+Expert 2P & 12\% & 40\% & 36\% & 53\% & 47\% \\
+Expert 3P & 24\% & 54\% & 59\% & 69\% & 31\% \\
+Expert 4P & 17\% & 55\% & 45\% & 63\% & 37\% \\
+\midrule
+\textbf{All 900} & \textbf{31.7\%} & \textbf{67.7\%} & \textbf{67.2\%} & \textbf{78.4\%} & \textbf{21.6\%} \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+This is what the \textbf{Winnable Deals Only} switch in the lobby uses. It draws from a bank of 2,700 seeds, 300 for each setting, and each of them has been won at least once by our own policy. The switch chooses the starting deal and nothing else. Card draws and die rolls then follow the normal rules, so a proven deal can still be lost.
+
+\section{Can We Predict a Doomed Deal at Turn 0?}
+
+Only faintly. The Omniscient Oracle carries a second output that guesses the result before the first move. Over 5,400 deals it reaches a ROC AUC of 0.635, a PR AUC of 0.459 against a 0.334 base rate, and a balanced MCC of 0.129. It can rank deals a little better than chance, and it should not be read as a probability. It gave 5,291 of the 5,400 deals less than a 10\% chance, and 32.8\% of those were won. Its Brier score of 0.319 is worse than the 0.223 you would get by always quoting the base rate.
+
+The signal it does find is about \textbf{time}. Deals whose 4th Dread Rising card lies deeper than the median are won 18.2 points more often. For the 3rd, 2nd, and 1st cards the gaps are 14.2, 7.8, and 7.5 points. Part of this is difficulty in disguise, because Expert removes eight Clue cards and its shorter deck pulls every Dread Rising card forward. Everything else is small. Yig (correlation \textminus{}0.058) and Dagon (\textminus{}0.038) hurt slightly, and how early the fifth Clue of a town appears hardly matters.
+
+\begin{notebox}{A labeling correction}
+The stored analysis report names these columns one position out of step with the featurizer that writes them. What it calls \emph{draws to 5th Portland} is the depth of the 4th Dread Rising card, and what it calls \emph{has Dagon} is Yig. The evidence is in the file itself, where the first two columns are identical and a yes-or-no flag has a median of one third. We use the featurizer's order throughout. Ithaqua fell off the end of the shifted list, so no number for it was recorded.
+\end{notebox}
+
+The rest is decided by play. Sanity rolls, the order of actions, and when a Relic is spent all come after the deal, which is why a static look at the opening leaves most of the outcome unexplained.
+
+\section{What Each Tactic Is Worth}
+
+Strategy cards describe what winners do. To measure what a tactic contributes, we forbid it and replay. Flagship-L played 200 Standard deals per party size with one action type removed, and we compared the result with its normal play on the same deals.
+
+\begin{figure}[!htb]
+\centering
+\includegraphics[width=\linewidth]{figures/fig5_tactical_counterfactuals.png}
+\caption{\textbf{Causes and companions of winning.} (A) Change in win rate when one action type is forbidden, 200 Standard deals per party size. (B) Top, win rate in games with and without three habits. Bottom, win rate by the first action of the game, with 95\% confidence intervals. \emph{Hot Wave handled} means the party did not leave a 3-Cultist space on the next Summoning wave through two or more actions.}
+\label{fig:5}
+\end{figure}
+
+Four tools are essential (Figure~\ref{fig:5}). At a 3-player table, banning Relics costs 36.0 points, banning Shoggoth kills costs 35.5, banning Bus hops costs 33.5, and banning Gate traversals costs 25.5. Since normal play wins about 39\% of Standard 3-player games, losing any of the first three nearly ends the contest. With 200 deals per party size, the order among them is not settled.
+
+Early Clue trading is the exception, and it teaches the difference between a companion and a cause. Games with no trades at all are almost always lost, yet forbidding trades for the first four turns costs at most 3.5 points and nothing at all with 4 players. What matters is that Clues change hands at some point. Games that collapse early also leave no time to trade, which inflates the gap on the card. Opening moves show the same restraint, because no first action stands clear of the others once the intervals are drawn.
+
+\section{Is the Live Win Probability Honest?}
+
+The coach shows a win probability after every move. We scored it over every decision in the ladder games.
+
+\begin{center}
+\small
+\renewcommand{\arraystretch}{1.18}
+\setlength{\tabcolsep}{9pt}
+\tablecap{Live win-probability quality over all ladder decisions. Lower is better for Brier score and ECE (expected calibration error).}
+\begin{tabular}{@{}lrrrrr@{}}
+\toprule
+\tablehead{Policy} & \tablehead{ROC AUC} & \tablehead{PR AUC} & \tablehead{Bal. MCC} & \tablehead{Brier} & \tablehead{ECE} \\
+\midrule
+\textbf{CPU Student V2} & 0.801 & 0.758 & 0.442 & 0.189 & 0.092 \\
+Flagship 1-ply search & 0.773 & 0.709 & 0.395 & 0.208 & 0.126 \\
+Omniscient V2 & 0.805 & 0.725 & 0.446 & 0.183 & 0.099 \\
+Flagship-L & 0.773 & 0.675 & 0.390 & 0.197 & 0.111 \\
+v1 & 0.815 & 0.579 & 0.459 & 0.126 & 0.022 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+The champion separates winning positions from losing ones well, with a ROC AUC of 0.801 and a balanced MCC of 0.442. Its numbers run \textbf{pessimistic}. When it says 4\%, the party goes on to win 14\% of the time, and when it says 15\%, they win 30\%. That shows up as a calibration error of 0.092, against 0.022 for v1. Trust the direction of the needle more than its exact reading. PR AUC rises with the share of winning positions, so compare it across rows with care. That share is 41.9\% for the champion and 21.0\% for v1.
+
+\partbanner{Part III}{Systems and Deep RL Engineering}{For ML engineers}
+
+\section{Rules Equivalence, Zero Leakage, and a Stack Overflow}
+
+An agent trained on the wrong rules learns the wrong game, so verification came first. A four-way audit against the classic 2016 cooperative tabletop ruleset led to 10 formal rules fixes and a declarative conformance suite that now passes 93 of 93 cases. Two engines implement those rules, one in TypeScript for the browser and one in Numba for training. Replays match between them bit for bit across 15,046 steps, and scrambling the hidden decks changes the public observation by exactly 0.0.
+
+One bug survived all of that until training found it. The engine keeps unfinished effects on a small continuation stack with 64 frames. Between Dread Rising steps, the Antiquarian Illusionist may trade Relics for free, and each trade pushed a new hand-limit check. Once in about 53 million training steps, the policy passed a Relic back and forth enough times to run off the end of the stack and write into the neighboring game's memory.
+
+The fix collapses consecutive hand-limit checks into one while preserving last-in, first-out order, adds hard bounds assertions, and ships with a regression test that plays 120 such trades and requires the stack to stay at five frames or fewer. Hand-written tests explore what the author imagined. A policy explores everything that is legal.
+
+\section{Network Designs}
+
+\begin{figure}[!htb]
+\centering
+\includegraphics[width=\linewidth]{figures/fig6_architecture_schematic.png}
+\caption{\textbf{The V2 models.} (A) Public tokens and the 24 by 24 shortest-path bias feed Flagship-L, whose pointer head scores the \emph{K} legal actions. The critic and oracle on the right also read the hidden decks, and the oracle adds them through zero-initialized projections. (B) Flagship-L is distilled into the CPU Student, which then trains alone and ships to the browser. Exported files are drawn with area proportional to size. Action probabilities are illustrative.}
+\label{fig:6}
+\end{figure}
+
+\textbf{Flagship-L} (16.1M parameters, Figure~\ref{fig:6}) is an entity Transformer with 8 layers, width 384, and 6 heads. It reads 56 tokens, made of 24 locations, 4 Investigators, 7 Old One slots, 12 Relics, 4 Folio cards, 4 pooled summaries of the discard pile, and 1 global token. Hands pass through a small set encoder first and are pooled into their owners. Attention between locations receives a learned bias from the shortest-path distance on the 24-node, 31-edge Maine map. A cross-attention pointer head then scores however many actions are legal, and illegal ones receive exactly zero probability.
+
+\textbf{FullStateCriticV2} (8.9M) sees the hidden decks, but only during training. It gives the value estimate a clearer view of the future while the policy stays fair. \textbf{OmniscientOracleV2} (16.9M) starts as a copy of Flagship-L and adds hidden-deck features through zero-initialized projections in the style of ControlNet, so its first move matches its parent's. \textbf{One-ply search} wraps Flagship-L, tries up to five likely actions in the simulator, and averages over two samples when dice or draws are involved.
+
+\textbf{CPUStudentV2} (2.39M) replaces attention with cheaper parts. Two sparse graph convolutions walk the Maine map, small pooled encoders read hands and discards, four residual MLP blocks of width 320 mix the result, and a pointer head gathers the features of each action's targets.
+
+\section{Stabilizing Sparse-Reward PPO}
+
+Phase 2A began with a shaped reward and annealed it to zero, leaving only the final win or loss. With the hints gone, the policy gradient became small and rare, and the entropy bonus that had been harmless began to dominate. Policies drifted toward randomness, and Flagship-L finished that phase at 16.9\% on the ladder.
+
+Phase 2B trains on the pure win signal from its first step, with discount 1.0. It caps the entropy coefficient at $5 \times 10^{-5}$ and sets it to zero whenever mean entropy passes a guard of 0.55. Entropy peaked at 0.558 early on, the guard engaged, and the value then fell to 0.147 by the end. Validation win rate climbed from 16.8\% to a peak of 33.0\% over 102.2M steps. Individual evaluations are noisy, with a standard error near 2 points at 648 games, which is why the curves in Figure~\ref{fig:1} are jagged.
+
+\section{Why the Smallest Network Won}
+
+Distillation used 48 rounds of DAgger, in which the student plays, the teacher labels its positions, and the student learns to agree. The best round reached 91.0\% top-1 agreement and won 32.9\% of 432 validation games. Scored on a second, larger set of 648 games, that same checkpoint won 28.2\%. The student then trained alone under the same sparse objective, with no separate critic and no teacher. It slipped to 20.5\% by 31.5M steps before climbing to \textbf{38.0\%}.
+
+On the ladder it finished 5.1 points above Flagship-L and 4.1 above the oracle. Three explanations are plausible. It starts from a competent policy, so wins are common enough for a sparse reward to teach something. Its rollouts are about five times faster (26 thousand steps per second against 5.2 thousand), which bought its 102.5M steps in 70 minutes. A small network may also be harder to overfit to its own recent games.
+
+None of these has been isolated, and one confound deserves to be stated plainly. Both networks took about 102 million steps in this phase, but the student began where its teacher ended, so its lineage holds roughly twice the experience. The missing control is Flagship-L trained for another 100 million steps. Until that run exists, the finding is that a small network can hold a policy this strong, and not that small networks learn better.
+
+Phase 2B distilled only the untied student. The code also contains a weight-tied variant, \texttt{LoopedCPUStudentV2}, but the converged comparison file has no entry for it, so we report no head-to-head number.
+
+\section{Browser Deployment Contract}
+
+\begin{center}
+\small
+\renewcommand{\arraystretch}{1.18}
+\setlength{\tabcolsep}{9pt}
+\tablecap{What ships to the browser.}
+\begin{tabular}{@{}lrr@{}}
+\toprule
+\tablehead{Property} & \tablehead{CPU Student V2} & \tablehead{Flagship-L} \\
+\midrule
+Parameters & 2.39M & 16.07M \\
+File size & 4.74 MB & 61.57 MB \\
+Format & FP16 binary & ONNX \\
+Runs on & CPU & WebGPU \\
+Loads & By default & Opt-in \\
+Max illegal probability & 0.0 & 0.0 \\
+Ladder win rate & 37.54\% & 32.44\% \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+The student runs in the browser in plain TypeScript with no dependencies. Its weights are stored in 16-bit floating point and decoded on load. Against the PyTorch original over 128 states, the exported file picks the same action every time, gives illegal moves exactly 0.0 probability, and moves the win probability by at most $1.2 \times 10^{-4}$. One decision takes 2.42 ms on a single CPU thread in PyTorch and 1.03 ms in the export verifier, and the TypeScript decoder falls in a range of 1.0-4.4 ms depending on the machine and the position.
+
+Flagship-L is available as an opt-in download for browsers with WebGPU. The 61.57 MB ONNX file reproduces the PyTorch outputs with a maximum difference of 0.0 in ONNX Runtime. It loads only when a player asks for it, so it adds nothing to the first page load. Since the small model is also the stronger one, it is the default.
+
+\section{What Stays Open}
+
+Three gaps matter most. The strategy evidence comes from Flagship-L, and repeating it with the champion would show whether the stronger player has found different habits. The unsolved tail needs a better solver before anyone can call a deal impossible. The live win probability needs recalibration, which is a small fit on held-out games and would make the coach's number mean what it says.
+
+\end{document}

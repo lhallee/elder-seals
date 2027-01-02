@@ -1,0 +1,334 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Strategy Guide | Elder Seals: The Four Thresholds of Maine</title>
+<meta name="description" content="Odds, strategy cards, solvability, and the neural players behind Elder Seals: The Four Thresholds of Maine.">
+<meta name="theme-color" content="#1b120b">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='30' fill='%230b1117' stroke='%23d9b563' stroke-width='4'/%3E%3Cpolygon points='32,10 38,26 54,26 41,36 46,52 32,42 18,52 23,36 10,26 26,26' fill='none' stroke='%2354c8a0' stroke-width='3'/%3E%3C/svg%3E">
+<style>
+:root {
+  --oak: #1b120b; --oak-2: #2a1c11; --oak-3: #3a2818; --brass: #d3ab55; --brass-dim: #9e7830;
+  --paper: #f7f0df; --paper-2: #fcf8ee; --line: #ddcfb0; --ink: #2a2016; --soft: #665640; --navy: #1a3544;
+  --wins: #1e6b52; --wins-bg: #f0f8f5; --risky: #a66014; --risky-bg: #fdf7ec; --dooms: #991b2e; --dooms-bg: #fdf2f4;
+  --serif: "Palatino Linotype", Palatino, "Book Antiqua", "URW Palladio L", Georgia, serif;
+  --sans: "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+  --nav: 60px;
+}
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; scroll-padding-top: calc(var(--nav) + 18px); -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0; color: var(--ink); font: 17.5px/1.68 var(--serif); background-color: var(--oak);
+  background-image:
+    radial-gradient(120% 60vh at 50% 0, rgba(211, 171, 85, .13), transparent 70%),
+    repeating-linear-gradient(91deg, rgba(255, 220, 160, .022) 0 2px, transparent 2px 7px, rgba(0, 0, 0, .10) 7px 8px, transparent 8px 19px);
+}
+a { color: var(--navy); text-underline-offset: 3px; text-decoration-thickness: 1px; }
+:focus-visible { outline: 3px solid var(--brass); outline-offset: 3px; border-radius: 3px; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.nb { white-space: nowrap; }
+.skip { position: fixed; left: 12px; top: -60px; z-index: 30; background: var(--paper); padding: 8px 14px; }
+.skip:focus { top: 10px; }
+
+/* Navigation */
+.nav {
+  position: sticky; top: 0; z-index: 20; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 20px;
+  min-height: var(--nav); padding: 0 26px; font: 600 14.5px/1.2 var(--sans); background: var(--oak);
+  border-bottom: 1px solid var(--brass-dim); box-shadow: 0 6px 20px rgba(0, 0, 0, .35);
+}
+.nav a { color: #eddfc0; text-decoration: none; }
+.nav > a:first-child { justify-self: start; padding: 10px 0; }
+.nav > a:first-child::before { content: ""; display: inline-block; width: 8px; height: 8px; margin: 0 9px 1px 2px; border-left: 2px solid var(--brass); border-bottom: 2px solid var(--brass); transform: rotate(45deg); }
+.nav div { display: flex; gap: 4px; }
+.nav i { font-style: normal; white-space: pre; }
+.nav div a { padding: 10px 14px; border-radius: 6px; transition: background .15s, color .15s; }
+.nav div a:hover, .nav div a.on { background: var(--oak-3); color: #fff; }
+.nav div a.on { box-shadow: inset 0 -2px 0 var(--brass); }
+.cta {
+  justify-self: end; padding: 10px 16px; border-radius: 6px; color: #24180c !important;
+  background: linear-gradient(#e6c67c, #c1963f); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .5), 0 1px 3px rgba(0, 0, 0, .5);
+}
+.cta:hover { filter: brightness(1.07); }
+.cta .short { display: none; }
+
+/* Hero */
+.hero { max-width: 1120px; margin: 0 auto; padding: 68px 28px 44px; color: #efe4cb; }
+.hero .over { margin: 0; color: var(--brass); font: 600 14px/1.4 var(--sans); }
+.hero h1 { margin: 8px 0 2px; font-size: clamp(40px, 6.4vw, 68px); line-height: 1.06; font-weight: 700; color: #fbf3df; text-wrap: balance; }
+.hero .sub { margin: 0 0 26px; font-size: clamp(20px, 2.6vw, 26px); font-style: italic; color: #d9c8a2; }
+.hero .lead { max-width: 800px; }
+.hero .lead p { margin: 0 0 16px; text-wrap: pretty; }
+.hero strong { color: #fff; }
+.stats { list-style: none; display: grid; grid-template-columns: repeat(4, 1fr); gap: 1px; margin: 32px 0; padding: 0; background: var(--brass-dim); border: 1px solid var(--brass-dim); border-radius: 8px; overflow: hidden; }
+.stats li { padding: 20px 20px 18px; background: var(--oak-2); }
+.stats b { display: block; font: 700 clamp(26px, 3.3vw, 36px)/1.1 var(--sans); color: #f0cf85; font-variant-numeric: tabular-nums; letter-spacing: -.01em; }
+.stats span { display: block; margin-top: 6px; font: 14.5px/1.35 var(--sans); color: #d6c7a6; }
+.paths { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
+.paths a { display: block; padding: 18px 20px 19px; border: 1px solid #5d4526; border-radius: 8px; background: rgba(58, 40, 24, .55); color: #e3d5b5; text-decoration: none; transition: border-color .15s, background .15s; }
+.paths a:hover { border-color: var(--brass); background: var(--oak-3); }
+.paths small { display: block; font: 600 14px/1.3 var(--sans); color: var(--brass); }
+.paths b { display: block; margin: 2px 0 5px; font-size: 22px; line-height: 1.25; color: #fbf3df; }
+.paths span { display: block; font-size: 16px; line-height: 1.5; }
+
+/* Parchment parts */
+main { max-width: 1120px; margin: 0 auto; padding: 0 20px 70px; }
+.part { margin: 0 0 34px; padding: 0 60px 48px; border-radius: 10px; background: linear-gradient(var(--paper-2), var(--paper)); box-shadow: 0 1px 0 rgba(255, 255, 255, .6) inset, 0 14px 44px rgba(0, 0, 0, .5); }
+.part-head { margin: 0 -60px 34px; padding: 26px 60px 25px; display: grid; grid-template-columns: 1fr auto; border-radius: 10px 10px 0 0; background: var(--navy); border-bottom: 4px solid var(--brass-dim); color: #fff; }
+.part-head span, .part-head em { font: 600 14.5px/1.4 var(--sans); color: #e2cc98; }
+.part-head h2 { grid-row: 2; grid-column: 1 / -1; margin: 3px 0 0; font-size: clamp(27px, 3.7vw, 38px); line-height: 1.16; text-wrap: balance; }
+.part > p, .part > h3, .part > .note { max-width: 760px; margin-left: auto; margin-right: auto; }
+.part p { margin-top: 0; margin-bottom: 18px; text-wrap: pretty; }
+.part h3 { margin-top: 44px; margin-bottom: 12px; font-size: 26px; line-height: 1.24; color: var(--navy); text-wrap: balance; }
+.part-head + h3 { margin-top: 0; }
+code { font: .86em/1.4 Consolas, "Cascadia Mono", Menlo, monospace; background: #ece2c9; padding: 1px 5px; border-radius: 3px; overflow-wrap: anywhere; }
+sup { font-size: .72em; line-height: 0; }
+
+/* Figures */
+figure { margin: 32px 0 34px; padding: 12px 12px 15px; border: 1px solid var(--line); border-radius: 8px; background: #faf8f3; box-shadow: 0 2px 10px rgba(70, 48, 20, .1); }
+figure img { display: block; width: 100%; max-width: 100%; height: auto; border-radius: 4px; }
+.zoom { display: block; cursor: zoom-in; }
+figcaption { max-width: 860px; margin: 12px auto 0; padding: 0 8px; font: 15px/1.56 var(--sans); color: #4b3f2e; }
+figcaption b { color: var(--navy); }
+.hint { display: none; color: var(--brass-dim); font-weight: 600; }
+
+/* Tables */
+.table-wrap { max-width: 760px; margin: 26px auto 30px; overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; font: 15.5px/1.4 var(--sans); font-variant-numeric: tabular-nums; }
+caption { padding: 0 0 9px; text-align: left; font-size: 14.5px; color: var(--soft); }
+th, td { padding: 9px 12px; text-align: right; border-bottom: 1px solid var(--line); white-space: nowrap; }
+th.l, td.l { text-align: left; }
+tbody th { font-weight: 500; }
+thead th { color: var(--navy); font-weight: 700; border-top: 2px solid var(--navy); border-bottom: 1px solid var(--navy); }
+tbody tr:last-child > * { border-bottom: 2px solid var(--navy); }
+tr.total > * { border-top: 1px solid var(--navy); }
+td.l { white-space: normal; min-width: 180px; }
+.note { margin-top: 26px; margin-bottom: 28px; padding: 17px 24px 2px; border-left: 4px solid var(--brass-dim); background: #f1e7cd; }
+.note h4 { margin: 0 0 5px; font: 700 16.5px/1.3 var(--sans); color: #7b5a1c; }
+.note p { font-size: 16.5px; line-height: 1.6; }
+
+/* Strategy deck: panels share one grid cell, so switching never moves the page */
+.deck { margin: 28px 0 34px; }
+.tabs { display: flex; justify-content: center; width: fit-content; margin: 0 auto 24px; padding: 5px; gap: 5px; border-radius: 9px; background: var(--oak-2); box-shadow: inset 0 1px 4px rgba(0, 0, 0, .6); }
+.tabs button { min-width: 124px; min-height: 46px; padding: 0 20px; border: 0; border-radius: 6px; cursor: pointer; font: 700 16px/1 var(--sans); color: #e6d6b2; background: transparent; }
+.tabs button:hover { background: var(--oak-3); }
+.tabs button[aria-selected="true"] { color: #24180c; background: linear-gradient(#e6c67c, #c1963f); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .5); }
+.panels { display: grid; }
+.panel { grid-area: 1 / 1; min-width: 0; visibility: hidden; }
+.panel.on { visibility: visible; }
+.part .panel h3 { margin-top: 0; }
+.panel > h3, .panel > p { max-width: 760px; margin-left: auto; margin-right: auto; }
+.cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-rows: repeat(3, auto); gap: 14px; margin-top: 22px; }
+.card { --c: var(--wins); --f: var(--wins-bg); display: flex; flex-direction: column; grid-row: var(--r); grid-column: 1; padding: 16px 17px 13px 18px; border: 1px solid var(--c); border-left-width: 5px; border-radius: 6px; background: var(--f); }
+.card.risky { --c: var(--risky); --f: var(--risky-bg); grid-column: 2; }
+.card.dooms { --c: var(--dooms); --f: var(--dooms-bg); grid-column: 3; }
+.pill { align-self: flex-start; padding: 4px 11px 5px; border-radius: 20px; background: var(--c); color: #fff; font: 700 13px/1.2 var(--sans); }
+.card h4 { margin: 10px 0 5px; font: 700 17.5px/1.28 var(--sans); color: var(--ink); text-wrap: balance; }
+.card p { margin: 0 0 13px; font-size: 15.8px; line-height: 1.5; }
+.card footer { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 10px; margin-top: auto; padding-top: 9px; border-top: 1px solid color-mix(in srgb, var(--c) 28%, transparent); font: 12.8px/1.35 var(--sans); color: #5d5140; }
+.card footer b { margin-left: auto; font-size: 15.5px; color: var(--c); font-variant-numeric: tabular-nums; }
+
+/* Lightbox */
+dialog { width: 100vw; height: 100vh; max-width: none; max-height: none; padding: 0; border: 0; background: #faf8f3; }
+dialog::backdrop { background: rgba(0, 0, 0, .7); }
+dialog div { width: 100%; height: 100%; overflow: auto; display: grid; }
+dialog img { margin: auto; width: 100%; max-width: 2000px; height: auto; }
+dialog button { position: fixed; top: 14px; right: 18px; min-height: 44px; padding: 0 20px; border: 0; border-radius: 6px; cursor: pointer; font: 700 15px/1 var(--sans); color: #24180c; background: linear-gradient(#e6c67c, #c1963f); box-shadow: 0 2px 8px rgba(0, 0, 0, .35); }
+
+.foot { max-width: 1120px; margin: 0 auto; padding: 0 28px 54px; font: 15px/1.6 var(--sans); color: #cdbc97; }
+.foot a { color: #ecd091; }
+
+@media (max-width: 1000px) {
+  .part { padding: 0 34px 40px; }
+  .part-head { margin: 0 -34px 30px; padding: 24px 34px; }
+  .cards { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; }
+  .card, .card.risky, .card.dooms { grid-row: auto; grid-column: 1; }
+  .nav { gap: 10px; padding: 0 16px; }
+  .nav div a { padding: 10px 9px; }
+}
+@media (max-width: 760px) {
+  :root { --nav: 100px; }
+  body { font-size: 17px; line-height: 1.62; }
+  .nav { grid-template-columns: 1fr auto; gap: 0 10px; padding: 7px 14px 4px; font-size: 14px; }
+  .nav div { grid-row: 2; grid-column: 1 / -1; justify-content: space-between; gap: 2px; }
+  .nav div a { flex: 1; padding: 7px 4px 8px; text-align: center; }
+  .nav div i { display: none; }
+  .nav div span { display: block; margin-top: 2px; font-weight: 500; font-size: 13.5px; }
+  .cta { padding: 10px 13px; }
+  .cta .long { display: none; }
+  .cta .short { display: inline; }
+  .hero { padding: 40px 20px 30px; }
+  .stats { grid-template-columns: 1fr 1fr; }
+  .stats li { padding: 15px 15px 14px; }
+  .paths { grid-template-columns: 1fr; }
+  main { padding: 0 8px 44px; }
+  .part { padding: 0 16px 30px; margin-bottom: 22px; }
+  .part-head { margin: 0 -16px 24px; padding: 20px 16px; }
+  .part h3 { font-size: 23px; margin-top: 36px; }
+  figure { margin: 24px -8px 26px; padding: 7px 7px 13px; }
+  .tabs { width: 100%; }
+  .tabs button { flex: 1; min-width: 0; padding: 0 6px; }
+  table { font-size: 14.5px; }
+  th, td { padding: 9px 7px; }
+  td.l { min-width: 150px; }
+  dialog img { width: 1180px; max-width: none; }
+  .hint { display: inline; }
+  .note { padding: 15px 16px 1px; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } * { transition: none !important; } }
+@media print { .nav, .tabs, dialog { display: none; } .panels { display: block; } .panel { visibility: visible; } }
+</style>
+</head>
+<body>
+<a class="skip" href="#part1">Skip to the guide</a>
+<nav class="nav" aria-label="Guide">
+  <a href="../">Back to Parlor</a>
+  <div><a href="#part1">Part I<i>: </i><span>Field Guide</span></a><a href="#part2">Part II<i>: </i><span>Data Science</span></a><a href="#part3">Part III<i>: </i><span>Deep RL</span></a></div>
+  <a class="cta" href="./ELDER_SEALS_STRATEGY_EXPLAINER.pdf"><span class="long">Download Full PDF Report</span><span class="short">PDF Report</span></a>
+</nav>
+
+<header class="hero">
+  <p class="over">Strategy &amp; Reinforcement Learning Explainer</p>
+  <h1>Elder Seals</h1>
+  <p class="sub">The Four Thresholds of Maine</p>
+  <div class="lead"><p>Elder Seals is a cooperative race to seal four Gates on a 1926 map of coastal Maine before Cthulhu wakes. We taught neural networks to play it, and the best of them turned out to be the smallest. The <strong>CPU Student V2</strong> has 2.39 million parameters, fits in 4.74 MB, and wins <strong>37.54%</strong> of 5,400 matched deals. That is 2.04 times the 18.39% of our first release. It also beats the 16.1-million-parameter network that taught it (32.44%) and a 16.9-million-parameter network that is allowed to see every face-down card (33.44%).</p><p>Those games double as a strategy laboratory. They show which Investigators and Relics go with winning, which habits lose, and how much each tactic is worth when we forbid it. They also answer a question every table asks after a bad night. At least <strong>78.4%</strong> of random deals can be won by someone, and the other 21.6% beat every one of 32 attempts.</p></div>
+  <ul class="stats"><li><b>37.54%</b><span>champion win rate</span></li><li><b>2.04x</b><span>over the first release</span></li><li><b>78.4%</b><span>of deals proven winnable</span></li><li><b>4.74 MB</b><span>and 2.4 ms on a CPU</span></li></ul>
+  <div class="paths"><a href="#part1"><small>Players</small><b>Part I</b><span>A field guide for the table. Odds, strategy cards, and the roles, Relics, and Old Ones that matter. No machine learning needed.</span></a><a href="#part2"><small>Analysts</small><b>Part II</b><span>How the evidence was gathered, whether some deals are impossible, and what each tactic is worth.</span></a><a href="#part3"><small>ML engineers</small><b>Part III</b><span>Rules verification, network designs, the sparse-reward training fix, and the browser deployment.</span></a></div>
+</header>
+
+<main>
+<section class="part" id="part0"><header class="part-head"><span>Overview</span><h2>The Result in One Picture</h2><em>For everyone</em></header>
+<p>Every policy on the right of <a href="#figure-1">Figure 1</a> played the same deals. The smallest network is at the top, and the curves on the left show how it got there, by training alone once its lessons were over.</p>
+<figure id="figure-1"><a class="zoom" href="./figures/fig1_convergence_and_ladder.png" aria-label="Enlarge Figure 1"><img src="./figures/fig1_convergence_and_ladder.png" width="3808" height="1573" loading="lazy" decoding="async" alt="Training and the final ladder."></a><figcaption><b>Figure 1.</b> <strong>Training and the final ladder.</strong> (A) Validation win rate for each Phase 2B stage, 648 games per point, with the chosen checkpoint enlarged. The dashed line is v1 on the ladder. (B) Win rate on matched seeds with 95% Wilson intervals, 5,400 games per policy except for search. <span class='hint'>Tap the figure to enlarge.</span></figcaption></figure>
+</section>
+<section class="part" id="part1"><header class="part-head"><span>Part I</span><h2>Tabletop Field Guide for Friends</h2><em>For players</em></header>
+<h3>How Vast Is the Coast of Maine?</h3>
+<p>Every game begins with a shuffle, and no two evenings start the same way. Counting only differences that matter to the rules, there are between 10<sup>64.1</sup> starting deals (Expert, 2 players) and 10<sup>74.3</sup> (Introductory, 4 players). The Milky Way holds roughly 10<sup>68</sup> atoms. Count every physical order of the decks and the range rises to between 10<sup>87.2</sup> and 10<sup>105.6</sup>.</p>
+<p>One deal is only the start. A single starting position opens onto roughly 10<sup>45</sup> to 10<sup>80</sup> sequences of player choices, and more than 10<sup>120</sup> complete stories once the Sanity Die and the reshuffles have their say. Nobody will ever memorize this game, and no computer will ever list it.</p>
+<p>People also find this kind of game hard for a specific reason. The price of a choice often arrives about four turns after you make it, when a town you left at three Cultists comes back around. When Cultists Regroup, the spaces that were just hit are shuffled and placed back on top of the Summoning deck, so trouble returns to the places that already hurt. Good play means paying now for a disaster you cannot see yet.</p>
+<h3>Your Real Odds by Difficulty and Party Size</h3>
+<p>The table below is the champion's record over 600 deals in each of the nine lobby settings, and <a href="#figure-2">Figure 2</a> shows how far each has moved since v1. Treat it as what steady, patient play achieves, and not as a limit. If your group wins one Standard game in three, you are keeping pace with a player that has practiced for a hundred million moves.</p>
+<div class="table-wrap" tabindex="0" role="region" aria-label="Champion win rate by setting, 600 deals per cell."><table><caption>Champion win rate by setting, 600 deals per cell.</caption><thead><tr><th scope="col" class=l>Difficulty</th><th scope="col">2 players</th><th scope="col">3 players</th><th scope="col">4 players</th><th scope="col">All</th></tr></thead><tbody><tr><th scope="row" class="l">Introductory</th><td>43.7%</td><td>59.7%</td><td>52.7%</td><td>52.0%</td></tr><tr><th scope="row" class="l">Standard</th><td>31.2%</td><td>44.2%</td><td>37.7%</td><td>37.7%</td></tr><tr><th scope="row" class="l">Expert</th><td>22.0%</td><td>26.0%</td><td>20.8%</td><td>22.9%</td></tr><tr class="total"><th scope="row" class="l"><strong>All</strong></th><td><strong>32.3%</strong></td><td><strong>43.3%</strong></td><td><strong>37.1%</strong></td><td><strong>37.5%</strong></td></tr></tbody></table></div>
+<p><strong>Three players is the smoothest table</strong>, at 43.3%. Three sets of hands cover the map and gather Clues without the long wait between turns that a fourth seat adds. <strong>Four players</strong> win 37.1%, and this is where practice paid off most, since our first release managed only 13.9% there. Four-player hands start with two cards each, so Clues are scattered and the table wins only when people arrange to meet. <strong>Two players</strong> win 32.3%. Each of you carries half the map and half the Sanity, and one Insane Investigator is half the party.</p>
+<figure id="figure-2"><a class="zoom" href="./figures/fig2_difficulty_and_player_heatmap.png" aria-label="Enlarge Figure 2"><img src="./figures/fig2_difficulty_and_player_heatmap.png" width="3684" height="1595" loading="lazy" decoding="async" alt="How often the champion wins, and how losses happen."></a><figcaption><b>Figure 2.</b> <strong>How often the champion wins, and how losses happen.</strong> (A) CPU Student V2 win rate in each lobby setting, 600 deals per cell, with the gain over v1 in percentage points. (B) Top, the cause of every loss for five policies. Bottom, average Gates sealed by party size for v1 and the champion. Loss causes were recorded for each policy and not for each party size. <span class='hint'>Tap the figure to enlarge.</span></figcaption></figure>
+<p>Most losses come from two clocks. In the champion's lost games, Cthulhu awakens in 35% and the Cultist supply runs dry in 33%. The whole party goes Insane in 22%, the Player Deck runs out in 9%, and running out of Shoggoths is a curiosity at 0.1%. Random play shows what happens when nobody tends the board, because 83% of its losses are the Cultist supply. Learning to play well means trading that sudden collapse for a slower race against the Old One track.</p>
+<p>Losses are often close. The champion seals an average of 2.40 Gates per game with 2 players, 2.67 with 3, and 2.47 with 4, counting wins and losses together.</p>
+<h3>A Plan for the Evening</h3>
+<p><strong>Before the first turn,</strong> take the Harbor Detective if anyone is offered the card, and try to seat the Deepwater Harpooner beside them. Agree on which towns each person will collect, because four Gates of matching Clues will not assemble by accident.</p>
+<p><strong>In the first few turns,</strong> think before spending a Clue on a Bus. With 2 players, parties that rode one by Turn 3 won 26.3% of games, and parties that waited won 32.8%. At larger tables the difference disappears.</p>
+<p><strong>Through the middle,</strong> watch the Cultist supply as closely as the map. The game begins with 14 in reserve, and parties that kept at least 12 until the first Gate won 42.1%, 53.5%, and 52.5% of games with 2, 3, and 4 players. Clear any space that holds three Cultists and is about to be drawn again. Hunt Shoggoths too, because the few parties that never removed one almost always lost.</p>
+<p><strong>Near the end,</strong> spend your Relics. They are worth nothing in your hand when Cthulhu wakes, and a party that is forbidden to play them gives up between 20.5 and 36.0 points. The best moment is the one that turns into a Gate.</p>
+<h3>Strategy Cards for Your Table</h3>
+<p>Each card below is one measured habit. Green cards go with winning, amber cards are a trade-off, and crimson cards go with losing. The numbers come from 1,800 games per party size played by Flagship-L, the champion's teacher. A badge such as <em>23.6% vs 42.1%</em> compares games with the habit to games without it. Those gaps show what goes together with winning, and not always what causes it. Part II tests cause directly by forbidding each tactic.</p>
+<div class="deck" id="cards"><div class="tabs" role="tablist" aria-label="Party size"><button type="button" role="tab" id="tab-2" aria-controls="panel-2" aria-selected="true">2-Player</button><button type="button" role="tab" id="tab-3" aria-controls="panel-3" aria-selected="false" tabindex=-1>3-Player</button><button type="button" role="tab" id="tab-4" aria-controls="panel-4" aria-selected="false" tabindex=-1>4-Player</button></div><div class="panels"><section role="tabpanel" id="panel-2" aria-labelledby="tab-2" class="panel on"><h3>2-Player Tables</h3><p>Two-player games average 27.2% for this policy, and one draft pick matters more here than anywhere else. The Harbor Detective adds 11.7 points, and every one of the five best pairs includes the Detective. Trading Clues at least once is close to mandatory. Pairs that never trade win 8.2%.</p><div class="cards"><article class="card wins" style="--r:1"><span class="pill">Wins Games</span><h4>Draft Harbor Detective</h4><p>Parties with Harbor Detective convert more 2P boards into 4-Gate wins through stronger action efficiency and board tempo.</p><footer><span>V2 Flagship-L, n=1,800 2P games</span><b>39.0% WR (+11.7pp)</b></footer></article><article class="card wins" style="--r:2"><span class="pill">Wins Games</span><h4>Consolidate Clues Before Turn 5</h4><p>Trading matching town Clues by Turn 4 accelerates the first Gate seal and removes Cultists across the sealed town.</p><footer><span>V2 Flagship-L, n=1,800 2P games</span><b>30.5% vs 25.4%</b></footer></article><article class="card wins" style="--r:3"><span class="pill">Wins Games</span><h4>Leverage Abyssal Fresnel Lens</h4><p>Timing Abyssal Fresnel Lens to protect a sealed town or compress Gate-sealing costs yields one of the largest Relic win lifts at 2P.</p><footer><span>V2 Flagship-L, n=1,800 2P games</span><b>34.8% WR (+7.5pp)</b></footer></article><article class="card risky" style="--r:1"><span class="pill">Okay but Risky</span><h4>Early Bus Hops Spend Future Clues</h4><p>Spending a town Clue on a Turn 1-3 Bus ride buys tempo only when enough matching Clues remain in the Deck Ledger for an open Gate.</p><footer><span>V2 Flagship-L, n=1,800 2P games</span><b>-6.5pp WR shift</b></footer></article><article class="card risky" style="--r:2"><span class="pill">Okay but Risky</span><h4>Shoggoth Entry at <span class="nb">1-2</span> Sanity</h4><p>Stepping into a Shoggoth space below 3 Sanity without Strongbox risks an Insanity flip (-1 action/turn) unless it seals a Gate immediately.</p><footer><span>V2 Flagship-L, n=1,800 2P games</span><b>26.7% vs 28.2%</b></footer></article><article class="card risky" style="--r:3"><span class="pill">Okay but Risky</span><h4>Repeated Unshielded Gate Traversals</h4><p>Open Gates offer 1-action cross-map travel, but each crossing risks Sanity loss or +2 Cultist spikes during tight supply windows.</p><footer><span>V2 Flagship-L, n=1,800 2P games</span><b>-11.5pp if blocked</b></footer></article><article class="card dooms" style="--r:1"><span class="pill">Dooms You</span><h4>Letting Cultist Supply Drop Under 12</h4><p>Allowing the Cultist reserve to dip below 12 before sealing Gate 1 invites sudden supply exhaustion when Summoning Rate reaches 3.</p><footer><span>V2 Flagship-L, n=1,800 2P games</span><b>23.6% vs 42.1%</b></footer></article><article class="card dooms" style="--r:2"><span class="pill">Dooms You</span><h4>Ignoring <span class="nb">Wave-1</span> <span class="nb">3-Cultist</span> Spaces</h4><p>Leaving a 3-Cultist town on top of the Hot Wave after Cultists Regroup triggers cascading Awakening Rites and rapid Cthulhu defeat.</p><footer><span>V2 Flagship-L, n=1,800 2P games</span><b>18.4% vs 27.8%</b></footer></article><article class="card dooms" style="--r:3"><span class="pill">Dooms You</span><h4>Playing Solo Without Clue Trades</h4><p>Splitting a 2P party without ever trading matching Clues exhausts the Player Deck before four 5-Clue Gate seals can assemble.</p><footer><span>V2 Flagship-L, n=1,800 2P games</span><b>8.2% vs 30.7%</b></footer></article></div><div class="table-wrap" tabindex="0" role="region" aria-label="Strongest and weakest 2-player parties."><table><caption>Strongest and weakest 2-player parties.</caption><thead><tr><th scope="col" class=l><span class=sr>Rank</span></th><th scope="col" class=l>Party</th><th scope="col">Games</th><th scope="col">Win rate</th></tr></thead><tbody><tr><th scope="row" class="l">Best</th><td class=l>Detective, Harpooner</td><td>83</td><td>47.0%</td></tr><tr><th scope="row" class="l">Best</th><td class=l>Detective, Driver</td><td>83</td><td>42.2%</td></tr><tr><th scope="row" class="l">Best</th><td class=l>Detective, Physician</td><td>84</td><td>40.5%</td></tr><tr><th scope="row" class="l">Worst</th><td class=l>Physician, Driver</td><td>89</td><td>16.9%</td></tr><tr><th scope="row" class="l">Worst</th><td class=l>Correspondent, Driver</td><td>86</td><td>17.4%</td></tr><tr><th scope="row" class="l">Worst</th><td class=l>Harpooner, Keeper</td><td>90</td><td>18.9%</td></tr></tbody></table></div></section><section role="tabpanel" id="panel-3" aria-labelledby="tab-3" class="panel"><h3>3-Player Tables</h3><p>Three-player games average 38.4%. The Detective and the Harpooner are nearly tied as the best picks, and the Granite Ward Stone becomes the Relic to plan around. Two of these cards are close calls. Trading before Turn 5 moved the win rate by only half a point, and entering a Shoggoth space at low Sanity went with slightly <em>more</em> wins, probably because those steps were taken for a good reason.</p><div class="cards"><article class="card wins" style="--r:1"><span class="pill">Wins Games</span><h4>Draft Harbor Detective</h4><p>Parties with Harbor Detective convert more 3P boards into 4-Gate wins through stronger action efficiency and board tempo.</p><footer><span>V2 Flagship-L, n=1,800 3P games</span><b>42.4% WR (+4.0pp)</b></footer></article><article class="card wins" style="--r:2"><span class="pill">Wins Games</span><h4>Consolidate Clues Before Turn 5</h4><p>Trading matching town Clues by Turn 4 accelerates the first Gate seal and removes Cultists across the sealed town.</p><footer><span>V2 Flagship-L, n=1,800 3P games</span><b>38.7% vs 38.2%</b></footer></article><article class="card wins" style="--r:3"><span class="pill">Wins Games</span><h4>Leverage Granite Ward Stone</h4><p>Timing Granite Ward Stone to protect a sealed town or compress Gate-sealing costs yields one of the largest Relic win lifts at 3P.</p><footer><span>V2 Flagship-L, n=1,800 3P games</span><b>46.0% WR (+7.7pp)</b></footer></article><article class="card risky" style="--r:1"><span class="pill">Okay but Risky</span><h4>Early Bus Hops Spend Future Clues</h4><p>Spending a town Clue on a Turn 1-3 Bus ride buys tempo only when enough matching Clues remain in the Deck Ledger for an open Gate.</p><footer><span>V2 Flagship-L, n=1,800 3P games</span><b>-0.3pp WR shift</b></footer></article><article class="card risky" style="--r:2"><span class="pill">Okay but Risky</span><h4>Shoggoth Entry at <span class="nb">1-2</span> Sanity</h4><p>Stepping into a Shoggoth space below 3 Sanity without Strongbox risks an Insanity flip (-1 action/turn) unless it seals a Gate immediately.</p><footer><span>V2 Flagship-L, n=1,800 3P games</span><b>39.2% vs 36.5%</b></footer></article><article class="card risky" style="--r:3"><span class="pill">Okay but Risky</span><h4>Repeated Unshielded Gate Traversals</h4><p>Open Gates offer 1-action cross-map travel, but each crossing risks Sanity loss or +2 Cultist spikes during tight supply windows.</p><footer><span>V2 Flagship-L, n=1,800 3P games</span><b>-25.5pp if blocked</b></footer></article><article class="card dooms" style="--r:1"><span class="pill">Dooms You</span><h4>Letting Cultist Supply Drop Under 12</h4><p>Allowing the Cultist reserve to dip below 12 before sealing Gate 1 invites sudden supply exhaustion when Summoning Rate reaches 3.</p><footer><span>V2 Flagship-L, n=1,800 3P games</span><b>36.5% vs 53.5%</b></footer></article><article class="card dooms" style="--r:2"><span class="pill">Dooms You</span><h4>Ignoring <span class="nb">Wave-1</span> <span class="nb">3-Cultist</span> Spaces</h4><p>Leaving a 3-Cultist town on top of the Hot Wave after Cultists Regroup triggers cascading Awakening Rites and rapid Cthulhu defeat.</p><footer><span>V2 Flagship-L, n=1,800 3P games</span><b>26.1% vs 39.3%</b></footer></article><article class="card dooms" style="--r:3"><span class="pill">Dooms You</span><h4>Playing Solo Without Clue Trades</h4><p>Splitting a 3P party without ever trading matching Clues exhausts the Player Deck before four 5-Clue Gate seals can assemble.</p><footer><span>V2 Flagship-L, n=1,800 3P games</span><b>2.8% vs 39.1%</b></footer></article></div><div class="table-wrap" tabindex="0" role="region" aria-label="Strongest and weakest 3-player parties."><table><caption>Strongest and weakest 3-player parties.</caption><thead><tr><th scope="col" class=l><span class=sr>Rank</span></th><th scope="col" class=l>Party</th><th scope="col">Games</th><th scope="col">Win rate</th></tr></thead><tbody><tr><th scope="row" class="l">Best</th><td class=l>Detective, Harpooner, Physician</td><td>59</td><td>52.5%</td></tr><tr><th scope="row" class="l">Best</th><td class=l>Harpooner, Physician, Correspondent</td><td>51</td><td>51.0%</td></tr><tr><th scope="row" class="l">Best</th><td class=l>Detective, Harpooner, Illusionist</td><td>63</td><td>50.8%</td></tr><tr><th scope="row" class="l">Worst</th><td class=l>Harpooner, Physician, Driver</td><td>53</td><td>20.8%</td></tr><tr><th scope="row" class="l">Worst</th><td class=l>Harpooner, Correspondent, Driver</td><td>53</td><td>24.5%</td></tr><tr><th scope="row" class="l">Worst</th><td class=l>Correspondent, Illusionist, Driver</td><td>57</td><td>24.6%</td></tr></tbody></table></div></section><section role="tabpanel" id="panel-4" aria-labelledby="tab-4" class="panel"><h3>4-Player Tables</h3><p>Four-player games average 31.7%. No single role carries a large table, and the biggest lifts come from the Granite Ward Stone and from keeping Cultists in reserve. Only 59 of 1,800 parties kept 12 or more Cultists in supply until the first Gate, and those parties won 52.5%. Nobody won a 4-player game without trading a Clue.</p><div class="cards"><article class="card wins" style="--r:1"><span class="pill">Wins Games</span><h4>Draft Harbor Detective</h4><p>Parties with Harbor Detective convert more 4P boards into 4-Gate wins through stronger action efficiency and board tempo.</p><footer><span>V2 Flagship-L, n=1,800 4P games</span><b>34.6% WR (+2.9pp)</b></footer></article><article class="card wins" style="--r:2"><span class="pill">Wins Games</span><h4>Consolidate Clues Before Turn 5</h4><p>Trading matching town Clues by Turn 4 accelerates the first Gate seal and removes Cultists across the sealed town.</p><footer><span>V2 Flagship-L, n=1,800 4P games</span><b>32.1% vs 31.5%</b></footer></article><article class="card wins" style="--r:3"><span class="pill">Wins Games</span><h4>Leverage Granite Ward Stone</h4><p>Timing Granite Ward Stone to protect a sealed town or compress Gate-sealing costs yields one of the largest Relic win lifts at 4P.</p><footer><span>V2 Flagship-L, n=1,800 4P games</span><b>40.0% WR (+8.2pp)</b></footer></article><article class="card risky" style="--r:1"><span class="pill">Okay but Risky</span><h4>Early Bus Hops Spend Future Clues</h4><p>Spending a town Clue on a Turn 1-3 Bus ride buys tempo only when enough matching Clues remain in the Deck Ledger for an open Gate.</p><footer><span>V2 Flagship-L, n=1,800 4P games</span><b>-0.5pp WR shift</b></footer></article><article class="card risky" style="--r:2"><span class="pill">Okay but Risky</span><h4>Shoggoth Entry at <span class="nb">1-2</span> Sanity</h4><p>Stepping into a Shoggoth space below 3 Sanity without Strongbox risks an Insanity flip (-1 action/turn) unless it seals a Gate immediately.</p><footer><span>V2 Flagship-L, n=1,800 4P games</span><b>31.8% vs 31.5%</b></footer></article><article class="card risky" style="--r:3"><span class="pill">Okay but Risky</span><h4>Repeated Unshielded Gate Traversals</h4><p>Open Gates offer 1-action cross-map travel, but each crossing risks Sanity loss or +2 Cultist spikes during tight supply windows.</p><footer><span>V2 Flagship-L, n=1,800 4P games</span><b>-24.0pp if blocked</b></footer></article><article class="card dooms" style="--r:1"><span class="pill">Dooms You</span><h4>Letting Cultist Supply Drop Under 12</h4><p>Allowing the Cultist reserve to dip below 12 before sealing Gate 1 invites sudden supply exhaustion when Summoning Rate reaches 3.</p><footer><span>V2 Flagship-L, n=1,800 4P games</span><b>31.0% vs 52.5%</b></footer></article><article class="card dooms" style="--r:2"><span class="pill">Dooms You</span><h4>Ignoring <span class="nb">Wave-1</span> <span class="nb">3-Cultist</span> Spaces</h4><p>Leaving a 3-Cultist town on top of the Hot Wave after Cultists Regroup triggers cascading Awakening Rites and rapid Cthulhu defeat.</p><footer><span>V2 Flagship-L, n=1,800 4P games</span><b>26.8% vs 32.2%</b></footer></article><article class="card dooms" style="--r:3"><span class="pill">Dooms You</span><h4>Playing Solo Without Clue Trades</h4><p>Splitting a 4P party without ever trading matching Clues exhausts the Player Deck before four 5-Clue Gate seals can assemble.</p><footer><span>V2 Flagship-L, n=1,800 4P games</span><b>0.0% vs 32.2%</b></footer></article></div><div class="table-wrap" tabindex="0" role="region" aria-label="Strongest and weakest 4-player parties."><table><caption>Strongest and weakest 4-player parties.</caption><thead><tr><th scope="col" class=l><span class=sr>Rank</span></th><th scope="col" class=l>Party</th><th scope="col">Games</th><th scope="col">Win rate</th></tr></thead><tbody><tr><th scope="row" class="l">Best</th><td class=l>Detective, Harpooner, Physician, Keeper</td><td>55</td><td>52.7%</td></tr><tr><th scope="row" class="l">Best</th><td class=l>Detective, Harpooner, Physician, Illusionist</td><td>49</td><td>44.9%</td></tr><tr><th scope="row" class="l">Best</th><td class=l>Detective, Harpooner, Keeper, Driver</td><td>41</td><td>43.9%</td></tr><tr><th scope="row" class="l">Worst</th><td class=l>Detective, Physician, Correspondent, Driver</td><td>44</td><td>20.4%</td></tr><tr><th scope="row" class="l">Worst</th><td class=l>Keeper, Correspondent, Illusionist, Driver</td><td>58</td><td>20.7%</td></tr><tr><th scope="row" class="l">Worst</th><td class=l>Detective, Keeper, Correspondent, Driver</td><td>48</td><td>20.8%</td></tr></tbody></table></div></section></div></div>
+<h3>Investigators, Relics, and Great Old Ones That Decide Games</h3>
+<p><strong>Draft the Harbor Detective.</strong> In <a href="#figure-3">Figure 3</a> one role stands apart. The Detective seals a Gate with four matching Clues where everyone else needs five, and that single card is worth 11.7 points with 2 players, 4.0 with 3, and 2.9 with 4. The <strong>Deepwater Harpooner</strong>, who removes a Shoggoth with one action, is the best partner. Together they won 47.0% of 83 two-player games. The best trio adds the Coastal Physician (52.5% of 59 games), and the best quartet adds the Lighthouse Keeper as well (52.7% of 55). Those are small samples, so read them as good bets and not as guarantees.</p>
+<figure id="figure-3"><a class="zoom" href="./figures/fig4_roles_relics_and_old_ones.png" aria-label="Enlarge Figure 3"><img src="./figures/fig4_roles_relics_and_old_ones.png" width="3807" height="1874" loading="lazy" decoding="async" alt="Who and what goes with winning."></a><figcaption><b>Figure 3.</b> <strong>Who and what goes with winning.</strong> (A) Win-rate lift for each Investigator over the average for that party size, with 95% confidence intervals. (B) Top, lift in games where each Relic was played. Bottom, correlation between winning and an Old One waiting in the hidden track, where the shaded band is the range expected from chance. All panels use Flagship-L games except the Old One strip, which uses the Omniscient Oracle. <span class='hint'>Tap the figure to enlarge.</span></figcaption></figure>
+<p><strong>Protect what you have sealed.</strong> The Granite Ward Stone bars new Cultists and Shoggoths from a town whose Gate is sealed, and it leads at 3 players (+7.7 points) and 4 players (+8.2). With 2 players the Abyssal Fresnel Lens is best at +7.5, because it takes one Clue off the cost of a Gate. The Bowdoin Folio follows at +7.1 over 105 games, and the Mariner's Sandglass is a strong all-rounder at every size. Longer games give more chances to play a Relic, which flatters all twelve of them, so compare Relics with each other more than with zero.</p>
+<p><strong>Respect Yig and Dagon.</strong> Yig asks for an extra Clue at every Gate, and Dagon drops a Cultist on all four Gates at once. Both go with fewer wins, though the effect of any single Old One is small. Keep a spare connected-town Clue for Yig, and clear Gate spaces before the track reaches Dagon. Hastur sits inside the noise, and Azathoth shows a faint positive link that we would not act on.</p>
+</section>
+<section class="part" id="part2"><header class="part-head"><span>Part II</span><h2>Data Science, and Are Some Deals Impossible?</h2><em>For analysts</em></header>
+<h3>Experimental Design</h3>
+<p>Win rates in this game swing with the luck of the deal, so every policy plays the same deals. The ladder covers 3 difficulties by 3 party sizes with 600 seeds in each cell, or 5,400 games per policy, and reports 95% Wilson confidence intervals. One-ply search is far slower, so it plays a 450-deal subset. Checkpoints were chosen on separate 648-game validation rounds before the ladder was run.</p>
+<div class="table-wrap" tabindex="0" role="region" aria-label="The matched-seed ladder."><table><caption>The matched-seed ladder.</caption><thead><tr><th scope="col" class=l>Policy</th><th scope="col">Games</th><th scope="col">Win rate</th><th scope="col">95% interval</th><th scope="col">Gates</th></tr></thead><tbody><tr><th scope="row" class="l"><strong>CPU Student V2</strong></th><td>5,400</td><td>37.54%</td><td>36.3% to 38.8%</td><td>2.51</td></tr><tr><th scope="row" class="l">Flagship 1-ply search</th><td>450</td><td>36.67%</td><td>32.3% to 41.2%</td><td>2.55</td></tr><tr><th scope="row" class="l">Omniscient V2</th><td>5,400</td><td>33.44%</td><td>32.2% to 34.7%</td><td>2.48</td></tr><tr><th scope="row" class="l">Flagship-L</th><td>5,400</td><td>32.44%</td><td>31.2% to 33.7%</td><td>2.45</td></tr><tr><th scope="row" class="l">v1</th><td>5,400</td><td>18.39%</td><td>17.4% to 19.4%</td><td>2.03</td></tr><tr><th scope="row" class="l">Random</th><td>5,400</td><td>0.00%</td><td>0.0% to 0.1%</td><td>0.00</td></tr></tbody></table></div>
+<p>The champion's interval (36.3% to 38.8%) sits clear of Flagship-L and of the Omniscient Oracle. Its lead over one-ply search is different. Search scored 36.7% on 450 deals, with an interval from 32.3% to 41.2%, so those two are tied as far as this evidence goes. On its own subset, search improved Flagship-L from 31.3% to 36.7%, a gain of 5.3 points.</p>
+<h3>A Fair Player Against an Omniscient One</h3>
+<p>The Omniscient Oracle sees the order of both decks and every hidden Old One. If hidden cards were what stood between us and victory, it should win far more often than a fair player. It does not. On the same 5,400 deals, both win 18.0%, only the oracle wins 15.4%, only the fair player wins 14.4%, and both lose 52.1%. The net advantage of seeing everything is 1.0 point, which a paired test does not separate from zero (McNemar <em>z</em>&nbsp;=&nbsp;1.35, <em>p</em>&nbsp;=&nbsp;0.18).</p>
+<p>The lesson is that this oracle is a strong player and not an upper bound. Knowing the future helps only if the network has learned to use it, and sequencing four Gates of work is the harder skill. The union is more informative. At least one of the two wins 47.85% of deals in a single try, which already shows that many losses were avoidable.</p>
+<h3>The 16-Try Solvability Ceiling</h3>
+<p>To ask whether a deal <em>can</em> be won, we replay it. For 900 deals, 100 in each cell, the fair and omniscient policies each took 16 attempts with a little randomness in their choices. One win proves the deal is winnable. In <a href="#figure-4">Figure 4</a>, the fair policy rises from 31.7% in one try to 67.7% in sixteen, and the two together solve <strong>78.4%</strong>.</p>
+<figure id="figure-4"><a class="zoom" href="./figures/fig3_solvability_and_impossibility.png" aria-label="Enlarge Figure 4"><img src="./figures/fig3_solvability_and_impossibility.png" width="3779" height="1693" loading="lazy" decoding="async" alt="What can be won, and what the deal tells you."></a><figcaption><b>Figure 4.</b> <strong>What can be won, and what the deal tells you.</strong> (A) For each setting, the fair policy after 1 and 16 tries, the Omniscient Oracle after 16, the share won by either (green), and the unsolved tail (crimson). (B) Top, paired outcomes of Flagship-L and the oracle on 5,400 deals. Bottom, correlation between turn-0 deal features and an oracle win, where the shaded band is the range expected from chance. <span class='hint'>Tap the figure to enlarge.</span></figcaption></figure>
+<p>The remaining <strong>21.6%</strong> (95% interval 19.0% to 24.4%) were never won. The tail is thin on easy settings and heavy on hard ones, from 4% on Introductory with 4 players to 47% on Expert with 2. Unsolved does not mean impossible. It means that 32 attempts by two good policies failed, so these numbers are a ceiling on the share of hopeless deals, and a stronger player would lower them.</p>
+<div class="table-wrap" tabindex="0" role="region" aria-label="Solvability by setting, 100 deals per cell."><table><caption>Solvability by setting, 100 deals per cell.</caption><thead><tr><th scope="col" class=l>Setting</th><th scope="col">Fair, 1 try</th><th scope="col">Fair, 16</th><th scope="col">Oracle, 16</th><th scope="col">Winnable</th><th scope="col">Unsolved</th></tr></thead><tbody><tr><th scope="row" class="l">Introductory 2P</th><td>29%</td><td>70%</td><td>71%</td><td>82%</td><td>18%</td></tr><tr><th scope="row" class="l">Introductory 3P</th><td>60%</td><td>90%</td><td>91%</td><td>95%</td><td>5%</td></tr><tr><th scope="row" class="l">Introductory 4P</th><td>49%</td><td>89%</td><td>87%</td><td>96%</td><td>4%</td></tr><tr><th scope="row" class="l">Standard 2P</th><td>22%</td><td>60%</td><td>62%</td><td>75%</td><td>25%</td></tr><tr><th scope="row" class="l">Standard 3P</th><td>36%</td><td>74%</td><td>78%</td><td>88%</td><td>12%</td></tr><tr><th scope="row" class="l">Standard 4P</th><td>36%</td><td>77%</td><td>76%</td><td>85%</td><td>15%</td></tr><tr><th scope="row" class="l">Expert 2P</th><td>12%</td><td>40%</td><td>36%</td><td>53%</td><td>47%</td></tr><tr><th scope="row" class="l">Expert 3P</th><td>24%</td><td>54%</td><td>59%</td><td>69%</td><td>31%</td></tr><tr><th scope="row" class="l">Expert 4P</th><td>17%</td><td>55%</td><td>45%</td><td>63%</td><td>37%</td></tr><tr class="total"><th scope="row" class="l"><strong>All 900</strong></th><td><strong>31.7%</strong></td><td><strong>67.7%</strong></td><td><strong>67.2%</strong></td><td><strong>78.4%</strong></td><td><strong>21.6%</strong></td></tr></tbody></table></div>
+<p>This is what the <strong>Winnable Deals Only</strong> switch in the lobby uses. It draws from a bank of 2,700 seeds, 300 for each setting, and each of them has been won at least once by our own policy. The switch chooses the starting deal and nothing else. Card draws and die rolls then follow the normal rules, so a proven deal can still be lost.</p>
+<h3>Can We Predict a Doomed Deal at Turn 0?</h3>
+<p>Only faintly. The Omniscient Oracle carries a second output that guesses the result before the first move. Over 5,400 deals it reaches a ROC AUC of 0.635, a PR AUC of 0.459 against a 0.334 base rate, and a balanced MCC of 0.129. It can rank deals a little better than chance, and it should not be read as a probability. It gave 5,291 of the 5,400 deals less than a 10% chance, and 32.8% of those were won. Its Brier score of 0.319 is worse than the 0.223 you would get by always quoting the base rate.</p>
+<p>The signal it does find is about <strong>time</strong>. Deals whose 4th Dread Rising card lies deeper than the median are won 18.2 points more often. For the 3rd, 2nd, and 1st cards the gaps are 14.2, 7.8, and 7.5 points. Part of this is difficulty in disguise, because Expert removes eight Clue cards and its shorter deck pulls every Dread Rising card forward. Everything else is small. Yig (correlation -0.058) and Dagon (-0.038) hurt slightly, and how early the fifth Clue of a town appears hardly matters.</p>
+<aside class="note"><h4>A labeling correction</h4><p>The stored analysis report names these columns one position out of step with the featurizer that writes them. What it calls <em>draws to 5th Portland</em> is the depth of the 4th Dread Rising card, and what it calls <em>has Dagon</em> is Yig. The evidence is in the file itself, where the first two columns are identical and a yes-or-no flag has a median of one third. We use the featurizer's order throughout. Ithaqua fell off the end of the shifted list, so no number for it was recorded.</p></aside>
+<p>The rest is decided by play. Sanity rolls, the order of actions, and when a Relic is spent all come after the deal, which is why a static look at the opening leaves most of the outcome unexplained.</p>
+<h3>What Each Tactic Is Worth</h3>
+<p>Strategy cards describe what winners do. To measure what a tactic contributes, we forbid it and replay. Flagship-L played 200 Standard deals per party size with one action type removed, and we compared the result with its normal play on the same deals.</p>
+<figure id="figure-5"><a class="zoom" href="./figures/fig5_tactical_counterfactuals.png" aria-label="Enlarge Figure 5"><img src="./figures/fig5_tactical_counterfactuals.png" width="3782" height="1694" loading="lazy" decoding="async" alt="Causes and companions of winning."></a><figcaption><b>Figure 5.</b> <strong>Causes and companions of winning.</strong> (A) Change in win rate when one action type is forbidden, 200 Standard deals per party size. (B) Top, win rate in games with and without three habits. Bottom, win rate by the first action of the game, with 95% confidence intervals. <em>Hot Wave handled</em> means the party did not leave a 3-Cultist space on the next Summoning wave through two or more actions. <span class='hint'>Tap the figure to enlarge.</span></figcaption></figure>
+<p>Four tools are essential (<a href="#figure-5">Figure 5</a>). At a 3-player table, banning Relics costs 36.0 points, banning Shoggoth kills costs 35.5, banning Bus hops costs 33.5, and banning Gate traversals costs 25.5. Since normal play wins about 39% of Standard 3-player games, losing any of the first three nearly ends the contest. With 200 deals per party size, the order among them is not settled.</p>
+<p>Early Clue trading is the exception, and it teaches the difference between a companion and a cause. Games with no trades at all are almost always lost, yet forbidding trades for the first four turns costs at most 3.5 points and nothing at all with 4 players. What matters is that Clues change hands at some point. Games that collapse early also leave no time to trade, which inflates the gap on the card. Opening moves show the same restraint, because no first action stands clear of the others once the intervals are drawn.</p>
+<h3>Is the Live Win Probability Honest?</h3>
+<p>The coach shows a win probability after every move. We scored it over every decision in the ladder games.</p>
+<div class="table-wrap" tabindex="0" role="region" aria-label="Live win-probability quality over all ladder decisions. Lower is better for Brier score and ECE (expected calibration error)."><table><caption>Live win-probability quality over all ladder decisions. Lower is better for Brier score and ECE (expected calibration error).</caption><thead><tr><th scope="col" class=l>Policy</th><th scope="col">ROC AUC</th><th scope="col">PR AUC</th><th scope="col">Bal. MCC</th><th scope="col">Brier</th><th scope="col">ECE</th></tr></thead><tbody><tr><th scope="row" class="l"><strong>CPU Student V2</strong></th><td>0.801</td><td>0.758</td><td>0.442</td><td>0.189</td><td>0.092</td></tr><tr><th scope="row" class="l">Flagship 1-ply search</th><td>0.773</td><td>0.709</td><td>0.395</td><td>0.208</td><td>0.126</td></tr><tr><th scope="row" class="l">Omniscient V2</th><td>0.805</td><td>0.725</td><td>0.446</td><td>0.183</td><td>0.099</td></tr><tr><th scope="row" class="l">Flagship-L</th><td>0.773</td><td>0.675</td><td>0.390</td><td>0.197</td><td>0.111</td></tr><tr><th scope="row" class="l">v1</th><td>0.815</td><td>0.579</td><td>0.459</td><td>0.126</td><td>0.022</td></tr></tbody></table></div>
+<p>The champion separates winning positions from losing ones well, with a ROC AUC of 0.801 and a balanced MCC of 0.442. Its numbers run <strong>pessimistic</strong>. When it says 4%, the party goes on to win 14% of the time, and when it says 15%, they win 30%. That shows up as a calibration error of 0.092, against 0.022 for v1. Trust the direction of the needle more than its exact reading. PR AUC rises with the share of winning positions, so compare it across rows with care. That share is 41.9% for the champion and 21.0% for v1.</p>
+</section>
+<section class="part" id="part3"><header class="part-head"><span>Part III</span><h2>Systems and Deep RL Engineering</h2><em>For ML engineers</em></header>
+<h3>Rules Equivalence, Zero Leakage, and a Stack Overflow</h3>
+<p>An agent trained on the wrong rules learns the wrong game, so verification came first. A four-way audit against the classic 2016 cooperative tabletop ruleset led to 10 formal rules fixes and a declarative conformance suite that now passes 93 of 93 cases. Two engines implement those rules, one in TypeScript for the browser and one in Numba for training. Replays match between them bit for bit across 15,046 steps, and scrambling the hidden decks changes the public observation by exactly 0.0.</p>
+<p>One bug survived all of that until training found it. The engine keeps unfinished effects on a small continuation stack with 64 frames. Between Dread Rising steps, the Antiquarian Illusionist may trade Relics for free, and each trade pushed a new hand-limit check. Once in about 53 million training steps, the policy passed a Relic back and forth enough times to run off the end of the stack and write into the neighboring game's memory.</p>
+<p>The fix collapses consecutive hand-limit checks into one while preserving last-in, first-out order, adds hard bounds assertions, and ships with a regression test that plays 120 such trades and requires the stack to stay at five frames or fewer. Hand-written tests explore what the author imagined. A policy explores everything that is legal.</p>
+<h3>Network Designs</h3>
+<figure id="figure-6"><a class="zoom" href="./figures/fig6_architecture_schematic.png" aria-label="Enlarge Figure 6"><img src="./figures/fig6_architecture_schematic.png" width="4146" height="2046" loading="lazy" decoding="async" alt="The V2 models."></a><figcaption><b>Figure 6.</b> <strong>The V2 models.</strong> (A) Public tokens and the 24 by 24 shortest-path bias feed Flagship-L, whose pointer head scores the <em>K</em> legal actions. The critic and oracle on the right also read the hidden decks, and the oracle adds them through zero-initialized projections. (B) Flagship-L is distilled into the CPU Student, which then trains alone and ships to the browser. Exported files are drawn with area proportional to size. Action probabilities are illustrative. <span class='hint'>Tap the figure to enlarge.</span></figcaption></figure>
+<p><strong>Flagship-L</strong> (16.1M parameters, <a href="#figure-6">Figure 6</a>) is an entity Transformer with 8 layers, width 384, and 6 heads. It reads 56 tokens, made of 24 locations, 4 Investigators, 7 Old One slots, 12 Relics, 4 Folio cards, 4 pooled summaries of the discard pile, and 1 global token. Hands pass through a small set encoder first and are pooled into their owners. Attention between locations receives a learned bias from the shortest-path distance on the 24-node, 31-edge Maine map. A cross-attention pointer head then scores however many actions are legal, and illegal ones receive exactly zero probability.</p>
+<p><strong>FullStateCriticV2</strong> (8.9M) sees the hidden decks, but only during training. It gives the value estimate a clearer view of the future while the policy stays fair. <strong>OmniscientOracleV2</strong> (16.9M) starts as a copy of Flagship-L and adds hidden-deck features through zero-initialized projections in the style of ControlNet, so its first move matches its parent's. <strong>One-ply search</strong> wraps Flagship-L, tries up to five likely actions in the simulator, and averages over two samples when dice or draws are involved.</p>
+<p><strong>CPUStudentV2</strong> (2.39M) replaces attention with cheaper parts. Two sparse graph convolutions walk the Maine map, small pooled encoders read hands and discards, four residual MLP blocks of width 320 mix the result, and a pointer head gathers the features of each action's targets.</p>
+<h3>Stabilizing Sparse-Reward PPO</h3>
+<p>Phase 2A began with a shaped reward and annealed it to zero, leaving only the final win or loss. With the hints gone, the policy gradient became small and rare, and the entropy bonus that had been harmless began to dominate. Policies drifted toward randomness, and Flagship-L finished that phase at 16.9% on the ladder.</p>
+<p>Phase 2B trains on the pure win signal from its first step, with discount 1.0. It caps the entropy coefficient at <span class="nb">5 x 10<sup>-5</sup></span> and sets it to zero whenever mean entropy passes a guard of 0.55. Entropy peaked at 0.558 early on, the guard engaged, and the value then fell to 0.147 by the end. Validation win rate climbed from 16.8% to a peak of 33.0% over 102.2M steps. Individual evaluations are noisy, with a standard error near 2 points at 648 games, which is why the curves in <a href="#figure-1">Figure 1</a> are jagged.</p>
+<h3>Why the Smallest Network Won</h3>
+<p>Distillation used 48 rounds of DAgger, in which the student plays, the teacher labels its positions, and the student learns to agree. The best round reached 91.0% top-1 agreement and won 32.9% of 432 validation games. Scored on a second, larger set of 648 games, that same checkpoint won 28.2%. The student then trained alone under the same sparse objective, with no separate critic and no teacher. It slipped to 20.5% by 31.5M steps before climbing to <strong>38.0%</strong>.</p>
+<p>On the ladder it finished 5.1 points above Flagship-L and 4.1 above the oracle. Three explanations are plausible. It starts from a competent policy, so wins are common enough for a sparse reward to teach something. Its rollouts are about five times faster (26 thousand steps per second against 5.2 thousand), which bought its 102.5M steps in 70 minutes. A small network may also be harder to overfit to its own recent games.</p>
+<p>None of these has been isolated, and one confound deserves to be stated plainly. Both networks took about 102 million steps in this phase, but the student began where its teacher ended, so its lineage holds roughly twice the experience. The missing control is Flagship-L trained for another 100 million steps. Until that run exists, the finding is that a small network can hold a policy this strong, and not that small networks learn better.</p>
+<p>Phase 2B distilled only the untied student. The code also contains a weight-tied variant, <code>LoopedCPUStudentV2</code>, but the converged comparison file has no entry for it, so we report no head-to-head number.</p>
+<h3>Browser Deployment Contract</h3>
+<div class="table-wrap" tabindex="0" role="region" aria-label="What ships to the browser."><table><caption>What ships to the browser.</caption><thead><tr><th scope="col" class=l>Property</th><th scope="col">CPU Student V2</th><th scope="col">Flagship-L</th></tr></thead><tbody><tr><th scope="row" class="l">Parameters</th><td>2.39M</td><td>16.07M</td></tr><tr><th scope="row" class="l">File size</th><td>4.74 MB</td><td>61.57 MB</td></tr><tr><th scope="row" class="l">Format</th><td>FP16 binary</td><td>ONNX</td></tr><tr><th scope="row" class="l">Runs on</th><td>CPU</td><td>WebGPU</td></tr><tr><th scope="row" class="l">Loads</th><td>By default</td><td>Opt-in</td></tr><tr><th scope="row" class="l">Max illegal probability</th><td>0.0</td><td>0.0</td></tr><tr><th scope="row" class="l">Ladder win rate</th><td>37.54%</td><td>32.44%</td></tr></tbody></table></div>
+<p>The student runs in the browser in plain TypeScript with no dependencies. Its weights are stored in 16-bit floating point and decoded on load. Against the PyTorch original over 128 states, the exported file picks the same action every time, gives illegal moves exactly 0.0 probability, and moves the win probability by at most <span class="nb">1.2 x 10<sup>-4</sup></span>. One decision takes 2.42 ms on a single CPU thread in PyTorch and 1.03 ms in the export verifier, and the TypeScript decoder falls in a range of 1.0-4.4 ms depending on the machine and the position.</p>
+<p>Flagship-L is available as an opt-in download for browsers with WebGPU. The 61.57 MB ONNX file reproduces the PyTorch outputs with a maximum difference of 0.0 in ONNX Runtime. It loads only when a player asks for it, so it adds nothing to the first page load. Since the small model is also the stronger one, it is the default.</p>
+<h3>What Stays Open</h3>
+<p>Three gaps matter most. The strategy evidence comes from Flagship-L, and repeating it with the champion would show whether the stronger player has found different habits. The unsolved tail needs a better solver before anyone can call a deal impossible. The live win probability needs recalibration, which is a small fit on held-out games and would make the coach's number mean what it says.</p>
+</section>
+</main>
+
+<footer class="foot">
+  <a href="../">Return to the parlor</a> or take the <a href="./ELDER_SEALS_STRATEGY_EXPLAINER.pdf">full PDF report</a> to the table.
+</footer>
+
+<dialog id="viewer" aria-label="Enlarged figure"><div><img alt=""></div><button type="button">Close</button></dialog>
+
+<script>
+(() => {
+  const tabs = [...document.querySelectorAll('[role="tab"]')];
+  const select = (tab, focus) => {
+    for (const t of tabs) {
+      const on = t === tab;
+      t.setAttribute('aria-selected', String(on));
+      t.tabIndex = on ? 0 : -1;
+      document.getElementById(t.getAttribute('aria-controls')).classList.toggle('on', on);
+    }
+    if (focus) tab.focus();
+  };
+  tabs.forEach((tab, i) => {
+    tab.addEventListener('click', () => select(tab, false));
+    tab.addEventListener('keydown', (e) => {
+      const step = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
+      if (step) { e.preventDefault(); select(tabs[(i + step + tabs.length) % tabs.length], true); }
+    });
+  });
+
+  const viewer = document.getElementById('viewer');
+  const large = viewer.querySelector('img');
+  document.querySelectorAll('.zoom').forEach((link) => link.addEventListener('click', (e) => {
+    if (e.ctrlKey || e.metaKey || e.shiftKey || !viewer.showModal) return;
+    e.preventDefault();
+    large.src = link.href;
+    large.alt = link.querySelector('img').alt;
+    viewer.showModal();
+  }));
+  viewer.addEventListener('click', () => viewer.close());
+
+  const links = [...document.querySelectorAll('.nav div a')];
+  const watch = new IntersectionObserver((entries) => {
+    for (const entry of entries) {
+      const link = links.find((a) => a.hash === '#' + entry.target.id);
+      if (link) link.classList.toggle('on', entry.isIntersecting);
+    }
+  }, { rootMargin: '-30% 0px -69% 0px' });
+  document.querySelectorAll('.part').forEach((part) => watch.observe(part));
+})();
+</script>
+</body>
+</html>
