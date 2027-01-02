@@ -42,6 +42,10 @@ def run_catan_gh200_suite(
     amp: str = "bf16",
     seed: int = 42,
     export_web_dir: Path | None = None,
+    stage1_wall_seconds: float | None = None,
+    stage2_wall_seconds: float | None = None,
+    stage3_wall_seconds: float | None = None,
+    eval_games_override: int | None = None,
     dry_run: bool = False,
 ) -> dict[str, Any]:
     """Run (or dry-run plan) the complete 4-stage Isles of Casco GH200 RL suite."""
@@ -113,6 +117,8 @@ def run_catan_gh200_suite(
             output_dir=str(stage1_dir),
             metrics_path=str(stage1_dir / "metrics.jsonl"),
         )
+        if stage1_wall_seconds is not None:
+            s1_raw["max_wall_seconds"] = float(stage1_wall_seconds)
         s1_cfg = CatanPPOConfig(**s1_raw)
 
         s2_cfg = CatanDistillConfig(
@@ -125,8 +131,8 @@ def run_catan_gh200_suite(
             num_iters=180,
             epochs_per_iter=2,
             minibatch_size=1024,
-            max_wall_seconds=2400.0,
-            eval_interval=20,
+            max_wall_seconds=float(stage2_wall_seconds) if stage2_wall_seconds is not None else 2400.0,
+            eval_interval=15,
             eval_games_per_mode=64,
             output_dir=str(stage2_dir),
         )
@@ -141,8 +147,10 @@ def run_catan_gh200_suite(
             output_dir=str(stage3_dir),
             metrics_path=str(stage3_dir / "metrics.jsonl"),
         )
+        if stage3_wall_seconds is not None:
+            s3_raw["max_wall_seconds"] = float(stage3_wall_seconds)
         s3_cfg = CatanPPOConfig(**s3_raw)
-        eval_games = 120
+        eval_games = int(eval_games_override) if eval_games_override is not None else 120
 
     plan = {
         "preset": preset,
@@ -215,6 +223,10 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--device", type=str, default="auto")
     p.add_argument("--amp", type=str, default="bf16", choices=["bf16", "fp16", "none"])
     p.add_argument("--seed", type=int, default=42)
+    p.add_argument("--stage1-wall-seconds", type=float, default=None)
+    p.add_argument("--stage2-wall-seconds", type=float, default=None)
+    p.add_argument("--stage3-wall-seconds", type=float, default=None)
+    p.add_argument("--eval-games", type=int, default=None)
     p.add_argument("--dry-run", action="store_true")
     return p.parse_args(argv)
 
@@ -228,6 +240,10 @@ if __name__ == "__main__":
         amp=a.amp,
         seed=a.seed,
         export_web_dir=Path(a.export_web_dir) if a.export_web_dir else None,
+        stage1_wall_seconds=a.stage1_wall_seconds,
+        stage2_wall_seconds=a.stage2_wall_seconds,
+        stage3_wall_seconds=a.stage3_wall_seconds,
+        eval_games_override=a.eval_games,
         dry_run=a.dry_run,
     )
     print(json.dumps(res, indent=2))

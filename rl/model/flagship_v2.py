@@ -407,24 +407,27 @@ class PublicCoreTokenizer(nn.Module):
         dtype = obs["global_dense"].dtype
 
         # 1. Hand Set-Attention pooled per investigator (b, 4, d_sub)
+        cfg = self.cfg
         hand_cat = obs["hand_cat"].long()  # (b, 32, 2)
+        h_card = hand_cat[:, :, 0].clamp(0, cfg.num_card_types - 1)
+        h_owner = hand_cat[:, :, 1].clamp(0, cfg.num_rel_players - 1)
         hand_in = torch.cat(
             (
-                emb.card_emb(hand_cat[:, :, 0]).to(dtype),
-                emb.rel_player_emb(hand_cat[:, :, 1]).to(dtype),
+                emb.card_emb(h_card).to(dtype),
+                emb.rel_player_emb(h_owner).to(dtype),
                 obs["hand_dense"],
             ),
             dim=-1,
         )  # (b, 32, de + da + 4)
-        hand_pool = self.hand_encoder(hand_in, hand_cat[:, :, 1], obs["hand_mask"])  # (b, 4, d_sub)
+        hand_pool = self.hand_encoder(hand_in, h_owner, obs["hand_mask"])  # (b, 4, d_sub)
 
         # 2. Ordered Player Discard Encoder -> 4 pooled tokens (b, 4, d_sub)
         pdisc_cat = obs["pdisc_cat"].long()  # (b, 60, 3)
         pdisc_in = torch.cat(
             (
-                emb.card_emb(pdisc_cat[:, :, 0]).to(dtype),
-                emb.pdisc_pos_emb(pdisc_cat[:, :, 1].clamp(0, self.cfg.max_pdisc_len - 1)).to(dtype),
-                emb.dread_seg_emb(pdisc_cat[:, :, 2].clamp(0, self.cfg.num_dread_segs - 1)).to(dtype),
+                emb.card_emb(pdisc_cat[:, :, 0].clamp(0, cfg.num_card_types - 1)).to(dtype),
+                emb.pdisc_pos_emb(pdisc_cat[:, :, 1].clamp(0, cfg.max_pdisc_len - 1)).to(dtype),
+                emb.dread_seg_emb(pdisc_cat[:, :, 2].clamp(0, cfg.num_dread_segs - 1)).to(dtype),
             ),
             dim=-1,
         )  # (b, 60, 2*de + da)
@@ -435,10 +438,10 @@ class PublicCoreTokenizer(nn.Module):
         g_cat = obs["global_cat"].long()  # (b, 4)
         g_in = torch.cat(
             (
-                emb.diff_emb(g_cat[:, 0]).to(dtype),
-                emb.pcount_emb(g_cat[:, 1]).to(dtype),
-                emb.phase_emb(g_cat[:, 2]).to(dtype),
-                emb.rel_player_emb(g_cat[:, 3]).to(dtype),
+                emb.diff_emb(g_cat[:, 0].clamp(0, cfg.num_difficulties - 1)).to(dtype),
+                emb.pcount_emb(g_cat[:, 1].clamp(0, cfg.num_player_counts - 1)).to(dtype),
+                emb.phase_emb(g_cat[:, 2].clamp(0, cfg.num_phases - 1)).to(dtype),
+                emb.rel_player_emb(g_cat[:, 3].clamp(0, cfg.num_rel_players - 1)).to(dtype),
                 obs["global_dense"],
             ),
             dim=-1,
@@ -449,11 +452,11 @@ class PublicCoreTokenizer(nn.Module):
         l_cat = obs["loc_cat"].long()  # (b, 24, 5)
         l_in = torch.cat(
             (
-                emb.loc_emb(l_cat[:, :, 0]).to(dtype),
-                emb.town_emb(l_cat[:, :, 1]).to(dtype),
-                emb.wave_emb(l_cat[:, :, 2]).to(dtype),
-                emb.sdisc_rank_emb(l_cat[:, :, 3]).to(dtype),
-                emb.rev_step_emb(l_cat[:, :, 4]).to(dtype),
+                emb.loc_emb(l_cat[:, :, 0].clamp(0, cfg.num_locations - 1)).to(dtype),
+                emb.town_emb(l_cat[:, :, 1].clamp(0, cfg.num_towns - 1)).to(dtype),
+                emb.wave_emb(l_cat[:, :, 2].clamp(0, cfg.num_wave_depths - 1)).to(dtype),
+                emb.sdisc_rank_emb(l_cat[:, :, 3].clamp(0, cfg.num_summon_ranks - 1)).to(dtype),
+                emb.rev_step_emb(l_cat[:, :, 4].clamp(0, 1)).to(dtype),
                 obs["loc_dense"],
             ),
             dim=-1,
@@ -464,11 +467,11 @@ class PublicCoreTokenizer(nn.Module):
         i_cat = obs["inv_cat"].long()  # (b, 4, 5)
         i_in = torch.cat(
             (
-                emb.role_emb(i_cat[:, :, 0]).to(dtype),
-                emb.loc_emb(i_cat[:, :, 1]).to(dtype),
-                emb.town_emb(i_cat[:, :, 2]).to(dtype),
-                emb.rel_player_emb(i_cat[:, :, 3]).to(dtype),
-                emb.loc_emb(i_cat[:, :, 4]).to(dtype),
+                emb.role_emb(i_cat[:, :, 0].clamp(0, cfg.num_roles - 1)).to(dtype),
+                emb.loc_emb(i_cat[:, :, 1].clamp(0, cfg.num_locations - 1)).to(dtype),
+                emb.town_emb(i_cat[:, :, 2].clamp(0, cfg.num_towns - 1)).to(dtype),
+                emb.rel_player_emb(i_cat[:, :, 3].clamp(0, cfg.num_rel_players - 1)).to(dtype),
+                emb.loc_emb(i_cat[:, :, 4].clamp(0, cfg.num_locations - 1)).to(dtype),
                 obs["inv_dense"],
                 hand_pool,
             ),
@@ -480,8 +483,8 @@ class PublicCoreTokenizer(nn.Module):
         oo_cat = obs["oo_cat"].long()  # (b, 7, 2)
         oo_in = torch.cat(
             (
-                emb.oo_slot_emb(oo_cat[:, :, 0]).to(dtype),
-                emb.oo_emb(oo_cat[:, :, 1]).to(dtype),
+                emb.oo_slot_emb(oo_cat[:, :, 0].clamp(0, 6)).to(dtype),
+                emb.oo_emb(oo_cat[:, :, 1].clamp(0, cfg.num_old_ones - 1)).to(dtype),
                 obs["oo_dense"],
             ),
             dim=-1,
@@ -492,8 +495,8 @@ class PublicCoreTokenizer(nn.Module):
         r_cat = obs["relic_cat"].long()  # (b, 12, 2)
         r_in = torch.cat(
             (
-                emb.relic_emb(r_cat[:, :, 0]).to(dtype),
-                emb.relic_status_emb(r_cat[:, :, 1]).to(dtype),
+                emb.relic_emb(r_cat[:, :, 0].clamp(0, cfg.num_relics - 1)).to(dtype),
+                emb.relic_status_emb(r_cat[:, :, 1].clamp(0, cfg.num_relic_statuses - 1)).to(dtype),
                 obs["relic_dense"],
             ),
             dim=-1,
@@ -505,8 +508,8 @@ class PublicCoreTokenizer(nn.Module):
         f_mask_f = obs["folio_mask"].to(dtype).unsqueeze(-1)  # (b, 4, 1)
         f_in = torch.cat(
             (
-                emb.card_emb(f_cat[:, :, 0]).to(dtype),
-                emb.folio_slot_emb(f_cat[:, :, 1]).to(dtype),
+                emb.card_emb(f_cat[:, :, 0].clamp(0, cfg.num_card_types - 1)).to(dtype),
+                emb.folio_slot_emb(f_cat[:, :, 1].clamp(0, 3)).to(dtype),
                 f_mask_f,
             ),
             dim=-1,
@@ -566,9 +569,10 @@ class HiddenStateAugmenter(nn.Module):
         emb = self.emb
 
         # Residual injections of hidden info onto Global [0], Old One [29..35], and Relic [36..47] tokens
+        cfg = self.cfg
         tokens = core_tokens.clone()  # (b, 56, d)
         tokens[:, 0, :] = tokens[:, 0, :] + self.hidden_global_proj(full_obs["hidden_global"].to(dtype))  # (b, d)
-        true_oo_emb = emb.oo_emb(full_obs["hidden_oo_id"].long()).to(dtype)  # (b, 7, de)
+        true_oo_emb = emb.oo_emb(full_obs["hidden_oo_id"].long().clamp(0, cfg.num_old_ones - 1)).to(dtype)  # (b, 7, de)
         tokens[:, 29:36, :] = tokens[:, 29:36, :] + self.hidden_oo_proj(true_oo_emb)  # (b, 7, d)
         tokens[:, 36:48, :] = tokens[:, 36:48, :] + self.hidden_relic_proj(
             full_obs["hidden_relic_meta"].to(dtype)
@@ -578,8 +582,8 @@ class HiddenStateAugmenter(nn.Module):
         hp_cat = full_obs["hidden_pdeck_cat"].long()  # (b, 56, 2)
         hp_in = torch.cat(
             (
-                emb.card_emb(hp_cat[:, :, 0]).to(dtype),
-                self.hpdeck_pos_emb(hp_cat[:, :, 1].clamp(0, self.cfg.max_hidden_pdeck_len - 1)).to(dtype),
+                emb.card_emb(hp_cat[:, :, 0].clamp(0, cfg.num_card_types - 1)).to(dtype),
+                self.hpdeck_pos_emb(hp_cat[:, :, 1].clamp(0, cfg.max_hidden_pdeck_len - 1)).to(dtype),
             ),
             dim=-1,
         )  # (b, 56, 2*de)
@@ -589,8 +593,8 @@ class HiddenStateAugmenter(nn.Module):
         hs_cat = full_obs["hidden_sdeck_cat"].long()  # (b, 24, 2)
         hs_in = torch.cat(
             (
-                emb.loc_emb(hs_cat[:, :, 0]).to(dtype),
-                self.hsdeck_pos_emb(hs_cat[:, :, 1].clamp(0, self.cfg.max_hidden_sdeck_len - 1)).to(dtype),
+                emb.loc_emb(hs_cat[:, :, 0].clamp(0, cfg.num_locations - 1)).to(dtype),
+                self.hsdeck_pos_emb(hs_cat[:, :, 1].clamp(0, cfg.max_hidden_sdeck_len - 1)).to(dtype),
             ),
             dim=-1,
         )  # (b, 24, 2*de)
@@ -691,24 +695,33 @@ class ActionCrossAttentionPointer(nn.Module):
 
         if use_sparse:
             # Hybrid sparse pointer: compute all heavy action projections & FFN strictly on valid legal slots (m << b*k)
+            cfg = self.cfg
             b_idx, s_idx = legal_mask.nonzero(as_tuple=True)  # (m,), (m,)
             vc = act_cat[b_idx, s_idx]  # (m, 8)
             vd = act_dense[b_idx, s_idx].to(ctx_dtype)  # (m, 20)
+            c0 = vc[:, 0].clamp(0, cfg.num_action_types - 1)
+            c1 = vc[:, 1].clamp(0, cfg.num_locations - 1)
+            c2 = vc[:, 2].clamp(0, cfg.num_towns - 1)
+            c3 = vc[:, 3].clamp(0, cfg.num_rel_players - 1)
+            c4 = vc[:, 4].clamp(0, cfg.num_roles - 1)
+            c5 = vc[:, 5].clamp(0, cfg.num_relics - 1)
+            c6 = vc[:, 6].clamp(0, cfg.num_old_ones - 1)
+            c7 = vc[:, 7].clamp(0, cfg.num_locations - 1)
             act_in_m = torch.cat(
                 (
-                    loc_to_bank[b_idx, vc[:, 1]],
-                    loc_from_bank[b_idx, vc[:, 7]],
-                    inv_bank[b_idx, vc[:, 3]],
-                    relic_bank[b_idx, vc[:, 5]],
-                    oo_bank[b_idx, vc[:, 6]],
-                    emb.action_type_emb(vc[:, 0]).to(ctx_dtype),
-                    emb.loc_emb(vc[:, 1]).to(ctx_dtype),
-                    emb.town_emb(vc[:, 2]).to(ctx_dtype),
-                    emb.rel_player_emb(vc[:, 3]).to(ctx_dtype),
-                    emb.role_emb(vc[:, 4]).to(ctx_dtype),
-                    emb.relic_emb(vc[:, 5]).to(ctx_dtype),
-                    emb.oo_emb(vc[:, 6]).to(ctx_dtype),
-                    emb.loc_emb(vc[:, 7]).to(ctx_dtype),
+                    loc_to_bank[b_idx, c1],
+                    loc_from_bank[b_idx, c7],
+                    inv_bank[b_idx, c3],
+                    relic_bank[b_idx, c5],
+                    oo_bank[b_idx, c6],
+                    emb.action_type_emb(c0).to(ctx_dtype),
+                    emb.loc_emb(c1).to(ctx_dtype),
+                    emb.town_emb(c2).to(ctx_dtype),
+                    emb.rel_player_emb(c3).to(ctx_dtype),
+                    emb.role_emb(c4).to(ctx_dtype),
+                    emb.relic_emb(c5).to(ctx_dtype),
+                    emb.oo_emb(c6).to(ctx_dtype),
+                    emb.loc_emb(c7).to(ctx_dtype),
                     vd,
                 ),
                 dim=-1,
@@ -733,11 +746,21 @@ class ActionCrossAttentionPointer(nn.Module):
             # bank: (b, v, dg); idx: (b, k) -> (b, k, dg)
             return torch.gather(bank, 1, idx.unsqueeze(-1).expand(-1, -1, dg))
 
-        g_to_loc = _gather(loc_to_bank, act_cat[:, :, 1])  # (b, k, dg)
-        g_inv = _gather(inv_bank, act_cat[:, :, 3])  # (b, k, dg)
-        g_relic = _gather(relic_bank, act_cat[:, :, 5])  # (b, k, dg)
-        g_oo = _gather(oo_bank, act_cat[:, :, 6])  # (b, k, dg)
-        g_from_loc = _gather(loc_from_bank, act_cat[:, :, 7])  # (b, k, dg)
+        cfg = self.cfg
+        a0 = act_cat[:, :, 0].clamp(0, cfg.num_action_types - 1)
+        a1 = act_cat[:, :, 1].clamp(0, cfg.num_locations - 1)
+        a2 = act_cat[:, :, 2].clamp(0, cfg.num_towns - 1)
+        a3 = act_cat[:, :, 3].clamp(0, cfg.num_rel_players - 1)
+        a4 = act_cat[:, :, 4].clamp(0, cfg.num_roles - 1)
+        a5 = act_cat[:, :, 5].clamp(0, cfg.num_relics - 1)
+        a6 = act_cat[:, :, 6].clamp(0, cfg.num_old_ones - 1)
+        a7 = act_cat[:, :, 7].clamp(0, cfg.num_locations - 1)
+
+        g_to_loc = _gather(loc_to_bank, a1)  # (b, k, dg)
+        g_inv = _gather(inv_bank, a3)  # (b, k, dg)
+        g_relic = _gather(relic_bank, a5)  # (b, k, dg)
+        g_oo = _gather(oo_bank, a6)  # (b, k, dg)
+        g_from_loc = _gather(loc_from_bank, a7)  # (b, k, dg)
 
         act_in = torch.cat(
             (
@@ -746,14 +769,14 @@ class ActionCrossAttentionPointer(nn.Module):
                 g_inv,
                 g_relic,
                 g_oo,
-                emb.action_type_emb(act_cat[:, :, 0]).to(ctx_dtype),
-                emb.loc_emb(act_cat[:, :, 1]).to(ctx_dtype),
-                emb.town_emb(act_cat[:, :, 2]).to(ctx_dtype),
-                emb.rel_player_emb(act_cat[:, :, 3]).to(ctx_dtype),
-                emb.role_emb(act_cat[:, :, 4]).to(ctx_dtype),
-                emb.relic_emb(act_cat[:, :, 5]).to(ctx_dtype),
-                emb.oo_emb(act_cat[:, :, 6]).to(ctx_dtype),
-                emb.loc_emb(act_cat[:, :, 7]).to(ctx_dtype),
+                emb.action_type_emb(a0).to(ctx_dtype),
+                emb.loc_emb(a1).to(ctx_dtype),
+                emb.town_emb(a2).to(ctx_dtype),
+                emb.rel_player_emb(a3).to(ctx_dtype),
+                emb.role_emb(a4).to(ctx_dtype),
+                emb.relic_emb(a5).to(ctx_dtype),
+                emb.oo_emb(a6).to(ctx_dtype),
+                emb.loc_emb(a7).to(ctx_dtype),
                 act_dense.to(ctx_dtype),
             ),
             dim=-1,

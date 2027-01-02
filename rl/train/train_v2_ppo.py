@@ -317,6 +317,36 @@ def v2_shaping_schedule(cfg: V2PPOConfig, progress: float) -> float:
     return cfg.shaping_start + decay_t * (cfg.shaping_end - cfg.shaping_start)
 
 
+_V2_CAT_MAX: tuple[tuple[str, int], ...] = (
+    ("loc_cat", 24),
+    ("inv_cat", 24),
+    ("oo_cat", 12),
+    ("relic_cat", 12),
+    ("folio_cat", 17),
+    ("hand_cat", 17),
+    ("pdisc_cat", 59),
+    ("global_cat", 15),
+    ("act_cat", 27),
+)
+
+
+def _diag_log_oob_if_any(obs: Mapping[str, Any], step: int, budget: list[int]) -> None:
+    """Fast OOB sentinel: logs exact offending categorical tensor without crashing long runs."""
+    if budget[0] <= 0:
+        return
+    for key, hi in _V2_CAT_MAX:
+        arr = obs.get(key)
+        if arr is None:
+            continue
+        mn = int(arr.min())
+        mx = int(arr.max())
+        if mn < 0 or mx > hi:
+            budget[0] -= 1
+            print(f"[OOB-DIAG step={step}] key={key} min={mn} max={mx} expected=[0..{hi}]", flush=True)
+            if budget[0] <= 0:
+                return
+
+
 def _strip_compile_prefix(state_dict: Mapping[str, Tensor]) -> dict[str, Tensor]:
     return {
         (k[10:] if k.startswith("_orig_mod.") else k): v
@@ -737,6 +767,7 @@ def train_v2(
         last_val_metrics = init_val
 
     prev_ent_mean = 0.50
+    oob_diag_budget = [10]
     evals_without_gain = 0
     plateau_ref_wr = float(init_val["win_rate"])
     update = start_update
@@ -798,6 +829,7 @@ def train_v2(
 
         with torch.no_grad():
             for _ in range(cfg.rollout_steps):
+                _diag_log_oob_if_any(obs, global_step, oob_diag_budget)
                 pub_t, full_t = split_obs_v2_to_tensors(obs, device, include_full=include_full)
                 with torch.amp.autocast("cuda", dtype=amp_dtype, enabled=amp_dtype is not None):
                     if cfg.mode == "omniscient":

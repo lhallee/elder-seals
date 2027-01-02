@@ -158,7 +158,7 @@ from .catalog import (
 )
 
 # ---------------------------------------------------------------------------
-# Packed `int16[STATE_STRIDE]` Layout Offsets (2,720 bytes per environment)
+# Packed `int16[STATE_STRIDE]` Layout Offsets (2,912 bytes per environment)
 # ---------------------------------------------------------------------------
 
 S_DIFF = 0
@@ -211,8 +211,8 @@ O_OO_REV = 103           # 7  (103..109)
 O_OO_CANC = 110          # 7  (110..116)
 O_OO_UNUSED = 117        # 5  (117..121)
 
-O_INV = 128              # 4 * 28 = 112 (128..239)
-INV_STRIDE = 28
+O_INV = 128              # 4 * 36 = 144 (128..271)
+INV_STRIDE = 36
 I_ROLE = 0
 I_LOC = 1
 I_SANITY = 2
@@ -223,33 +223,33 @@ I_TRIG_SLAYER = 6
 I_USED_CORR = 7
 I_PLAYED_RELIC = 8
 I_DEF_CULT_LOC = 9
-I_HAND = 10              # 16 (10..25)
-MAX_HAND = 16
+I_HAND = 10              # 24 (10..33; 34..35 pad)
+MAX_HAND = 24
 
-O_PDECK = 240            # 56 (240..295)
-O_PDISC = 296            # 60 (296..355)
-O_RESERVE = 356          # 12 (356..367)
-O_REM_RELICS = 368       # 12 (368..379)
-O_SDECK = 380            # 24 (380..403)
-O_SDISC = 404            # 24 (404..427)
-O_SPROG_REV = 428        # 8  (428..435)
+O_PDECK = 272            # 56 (272..327)
+O_PDISC = 328            # 60 (328..387)
+O_RESERVE = 388          # 12 (388..399)
+O_REM_RELICS = 400       # 12 (400..411)
+O_SDECK = 412            # 24 (412..435)
+O_SDISC = 436            # 24 (436..459)
+O_SPROG_REV = 460        # 8  (460..467)
 
-O_WAVE_DEPTH = 440       # 24 (440..463)
-O_WAVE_STEP = 464        # 24 (464..487)
-O_FOLIO_KNOWN = 488      # 4  (488..491): exact known top playerDeck card IDs (-1 empty)
-O_DREAD_DRAW_AT = 492    # 4  (492..495): public draw indices when each Dread Rising was drawn (-1 undrawn)
+O_WAVE_DEPTH = 472       # 24 (472..495)
+O_WAVE_STEP = 496        # 24 (496..519)
+O_FOLIO_KNOWN = 520      # 4  (520..523): exact known top playerDeck card IDs (-1 empty)
+O_DREAD_DRAW_AT = 524    # 4  (524..527): public draw indices when each Dread Rising was drawn (-1 undrawn)
 
-O_PROMPT = 496           # 16 * 14 = 224 (496..719)
+O_PROMPT = 528           # 16 * 14 = 224 (528..751)
 MAX_PROMPT_QUEUE = 16
 PROMPT_WIDTH = 14
 
-O_CONT = 720             # 64 * 10 = 640 (720..1359)
+O_CONT = 752             # 64 * 10 = 640 (752..1391)
 MAX_CONT_STACK = 64
 CONT_WIDTH = 10
 
-O_PDISC_SEG = 1360       # 60 (1360..1419): removed_dread_count when each card entered playerDiscard
+O_PDISC_SEG = 1392       # 60 (1392..1451): removed_dread_count when each card entered playerDiscard
 
-STATE_STRIDE = 1424
+STATE_STRIDE = 1456
 
 MAX_LEGAL_ACTIONS = 512
 ACTION_WIDTH = 10
@@ -448,6 +448,7 @@ def _remove_hand_card(st: np.ndarray, p: int, card_id: int) -> None:
 def _append_hand_card(st: np.ndarray, p: int, card_id: int) -> None:
     po = _inv_off(p)
     hlen = int(st[po + I_HAND_LEN])
+    assert hlen < MAX_HAND, "MAX_HAND overflow"
     st[po + I_HAND + hlen] = card_id
     st[po + I_HAND_LEN] = hlen + 1
 
@@ -455,6 +456,7 @@ def _append_hand_card(st: np.ndarray, p: int, card_id: int) -> None:
 @njit(cache=True, inline="always")
 def _append_pdisc(st: np.ndarray, card_id: int) -> None:
     dlen = int(st[S_PDISC_LEN])
+    assert dlen < 60, "O_PDISC overflow"
     st[O_PDISC + dlen] = card_id
     st[O_PDISC_SEG + dlen] = st[S_REMOVED_DREAD]
     st[S_PDISC_LEN] = dlen + 1
@@ -535,6 +537,7 @@ def _push_prompt_front(
     a7: int = 0, a8: int = 0, a9: int = 0, a10: int = 0, a11: int = 0, a12: int = 0, a13: int = 0,
 ) -> None:
     pl = int(st[S_PROMPT_LEN])
+    assert pl < MAX_PROMPT_QUEUE, "MAX_PROMPT_QUEUE overflow"
     for i in range(pl, 0, -1):
         dst = O_PROMPT + i * PROMPT_WIDTH
         src = dst - PROMPT_WIDTH
@@ -561,6 +564,7 @@ def _push_prompt_front(
 @njit(cache=True)
 def _pop_prompt_front(st: np.ndarray) -> None:
     pl = int(st[S_PROMPT_LEN])
+    assert pl > 0, "PROMPT_QUEUE underflow"
     for i in range(pl - 1):
         dst = O_PROMPT + i * PROMPT_WIDTH
         src = dst + PROMPT_WIDTH
@@ -577,6 +581,7 @@ def _push_cont(
     a6: int = 0, a7: int = 0, a8: int = 0, a9: int = 0,
 ) -> None:
     cl = int(st[S_CONT_LEN])
+    assert cl < MAX_CONT_STACK, "MAX_CONT_STACK overflow"
     co = O_CONT + cl * CONT_WIDTH
     st[co + 0] = kind
     st[co + 1] = a1
@@ -589,6 +594,41 @@ def _push_cont(
     st[co + 8] = a8
     st[co + 9] = a9
     st[S_CONT_LEN] = cl + 1
+
+
+@njit(cache=True)
+def _push_check_hand_limit(st: np.ndarray, p: int) -> None:
+    """Push `CONT_CHECK_HAND_LIMIT(p)`, deduplicating within the contiguous top block.
+
+    Prevents unbounded duplicate `CONT_CHECK_HAND_LIMIT` accumulation when Sane
+    Antiquarian Illusionist performs repeated free Relic trades during
+    `PROMPT_BETWEEN_DREAD_RISING` (where hand-limit checks remain deferred until
+    after Dread Rising #2). Moving an existing duplicate for `p` to the top
+    preserves exact LIFO first-resolution order while bounding deferred frames
+    to at most 4 (one per investigator).
+    """
+    cl = int(st[S_CONT_LEN])
+    dup_idx = -1
+    for i in range(cl - 1, -1, -1):
+        co = O_CONT + i * CONT_WIDTH
+        if st[co] != CONT_CHECK_HAND_LIMIT:
+            break
+        if st[co + 1] == p:
+            dup_idx = i
+            break
+    if dup_idx >= 0:
+        for j in range(dup_idx, cl - 1):
+            dst = O_CONT + j * CONT_WIDTH
+            src = dst + CONT_WIDTH
+            for m in range(CONT_WIDTH):
+                st[dst + m] = st[src + m]
+        top = O_CONT + (cl - 1) * CONT_WIDTH
+        st[top + 0] = CONT_CHECK_HAND_LIMIT
+        st[top + 1] = p
+        for m in range(2, CONT_WIDTH):
+            st[top + m] = 0
+        return
+    _push_cont(st, CONT_CHECK_HAND_LIMIT, p)
 
 
 @njit(cache=True, inline="always")
@@ -876,17 +916,23 @@ def _apply_sanity_loss(st: np.ndarray, p: int, amount: int) -> None:
                 if k == CONT_DREAD_RISING_STEP or k == CONT_RESUME_SUMMONING_STEP:
                     ins = idx
                     break
-            for j in range(cl, ins, -1):
-                dst = O_CONT + j * CONT_WIDTH
-                src = dst - CONT_WIDTH
-                for m in range(CONT_WIDTH):
-                    st[dst + m] = st[src + m]
-            co = O_CONT + ins * CONT_WIDTH
-            st[co] = CONT_CHECK_HAND_LIMIT
-            st[co + 1] = p
-            for m in range(2, CONT_WIDTH):
-                st[co + m] = 0
-            st[S_CONT_LEN] = cl + 1
+            if ins == cl:
+                _push_check_hand_limit(st, p)
+            else:
+                if ins > 0 and st[O_CONT + (ins - 1) * CONT_WIDTH] == CONT_CHECK_HAND_LIMIT and st[O_CONT + (ins - 1) * CONT_WIDTH + 1] == p:
+                    return
+                assert cl < MAX_CONT_STACK, "MAX_CONT_STACK overflow"
+                for j in range(cl, ins, -1):
+                    dst = O_CONT + j * CONT_WIDTH
+                    src = dst - CONT_WIDTH
+                    for m in range(CONT_WIDTH):
+                        st[dst + m] = st[src + m]
+                co = O_CONT + ins * CONT_WIDTH
+                st[co] = CONT_CHECK_HAND_LIMIT
+                st[co + 1] = p
+                for m in range(2, CONT_WIDTH):
+                    st[co + m] = 0
+                st[S_CONT_LEN] = cl + 1
 
 
 @njit(cache=True)
@@ -2378,7 +2424,7 @@ def apply_action_row(st: np.ndarray, rng: np.uint32, la: np.ndarray, action_idx:
             st[O_RESERVE + rlen - 1] = -1
             st[S_RESERVE_LEN] = rlen - 1
             _append_hand_card(st, act_p, gained)
-            _push_cont(st, CONT_CHECK_HAND_LIMIT, act_p)
+            _push_check_hand_limit(st, act_p)
             need_drain = True
 
     elif atype == ACT_GIVE_CLUE:
@@ -2388,7 +2434,7 @@ def apply_action_row(st: np.ndarray, rng: np.uint32, la: np.ndarray, action_idx:
         _recompute_actions_rem(st)
         _remove_hand_card(st, act_p, a2)
         _append_hand_card(st, a1, a2)
-        _push_cont(st, CONT_CHECK_HAND_LIMIT, a1)
+        _push_check_hand_limit(st, a1)
         need_drain = True
 
     elif atype == ACT_TAKE_CLUE:
@@ -2398,7 +2444,7 @@ def apply_action_row(st: np.ndarray, rng: np.uint32, la: np.ndarray, action_idx:
         _recompute_actions_rem(st)
         _remove_hand_card(st, a1, a2)
         _append_hand_card(st, act_p, a2)
-        _push_cont(st, CONT_CHECK_HAND_LIMIT, act_p)
+        _push_check_hand_limit(st, act_p)
         need_drain = True
 
     elif atype == ACT_GIVE_RELIC:
@@ -2409,7 +2455,7 @@ def apply_action_row(st: np.ndarray, rng: np.uint32, la: np.ndarray, action_idx:
             _recompute_actions_rem(st)
         _remove_hand_card(st, a1, a3)
         _append_hand_card(st, a2, a3)
-        _push_cont(st, CONT_CHECK_HAND_LIMIT, a2)
+        _push_check_hand_limit(st, a2)
         need_drain = True
 
     elif atype == ACT_TAKE_RELIC:
@@ -2420,7 +2466,7 @@ def apply_action_row(st: np.ndarray, rng: np.uint32, la: np.ndarray, action_idx:
             _recompute_actions_rem(st)
         _remove_hand_card(st, a2, a3)
         _append_hand_card(st, a1, a3)
-        _push_cont(st, CONT_CHECK_HAND_LIMIT, a1)
+        _push_check_hand_limit(st, a1)
         need_drain = True
 
     elif atype == ACT_SEAL_GATE:
@@ -2501,7 +2547,7 @@ def apply_action_row(st: np.ndarray, rng: np.uint32, la: np.ndarray, action_idx:
         _remove_pdisc(st, a1)
         _append_hand_card(st, act_p, a1)
         st[apo + I_USED_CORR] = 1
-        _push_cont(st, CONT_CHECK_HAND_LIMIT, act_p)
+        _push_check_hand_limit(st, act_p)
         need_drain = True
 
     elif atype == ACT_PLAY_RELIC:
@@ -2514,7 +2560,7 @@ def apply_action_row(st: np.ndarray, rng: np.uint32, la: np.ndarray, action_idx:
             pk = int(st[O_PROMPT])
             if pk == PROMPT_HAND_LIMIT and st[O_PROMPT + 1] == actor_p:
                 _pop_prompt_front(st)
-                _push_cont(st, CONT_CHECK_HAND_LIMIT, actor_p)
+                _push_check_hand_limit(st, actor_p)
             elif pk == PROMPT_INSANE_ILLUSIONIST_RELIC and st[O_PROMPT + 1] == actor_p:
                 _pop_prompt_front(st)
 
@@ -2575,7 +2621,7 @@ def apply_action_row(st: np.ndarray, rng: np.uint32, la: np.ndarray, action_idx:
             if sub == 0 and a5 >= 0:
                 _remove_pdisc(st, a5)
                 _append_hand_card(st, act_p, a5)
-                _push_cont(st, CONT_CHECK_HAND_LIMIT, act_p)
+                _push_check_hand_limit(st, act_p)
         elif rid == REL_FRESNEL_LENS:
             st[S_GATE_DISCOUNT] += 1
         elif rid == REL_SIGIL_OF_LENG:

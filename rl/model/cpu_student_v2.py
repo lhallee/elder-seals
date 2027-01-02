@@ -265,11 +265,13 @@ class _CPUStudentV2Base(nn.Module):
 
         # 1. Gated Hand Attention Pool -> (b, 4, d_hand)
         h_cat = obs["hand_cat"].long()  # (b, 32, 2)
+        h_card = h_cat[:, :, 0].clamp(0, cfg.num_card_types - 1)
+        h_owner = h_cat[:, :, 1].clamp(0, cfg.num_rel_players - 1)
         h_mask = obs["hand_mask"]  # (b, 32) bool
         h_in = torch.cat(
             (
-                self.card_emb(h_cat[:, :, 0]).to(dtype),
-                self.rel_player_emb(h_cat[:, :, 1]).to(dtype),
+                self.card_emb(h_card).to(dtype),
+                self.rel_player_emb(h_owner).to(dtype),
                 obs["hand_dense"].to(dtype),
             ),
             dim=-1,
@@ -277,7 +279,7 @@ class _CPUStudentV2Base(nn.Module):
         H_hand = F.silu(self.hand_norm(self.hand_fc(h_in))) * h_mask.to(dtype).unsqueeze(-1)  # (b, 32, d_hand)
         gate_scores = self.hand_gate(H_hand).squeeze(-1).float()  # (b, 32)
         owner_slots = torch.arange(4, device=H_hand.device, dtype=torch.long)[None, :, None]  # (1, 4, 1)
-        slot_mask = (h_cat[:, None, :, 1] == owner_slots) & h_mask[:, None, :]  # (b, 4, 32)
+        slot_mask = (h_owner[:, None, :] == owner_slots) & h_mask[:, None, :]  # (b, 4, 32)
         slot_any = slot_mask.any(dim=-1)  # (b, 4)
         w_hand = F.softmax(gate_scores[:, None, :].masked_fill(~slot_mask, -1e9), dim=-1)  # (b, 4, 32)
         w_hand = w_hand.masked_fill(~slot_mask, 0.0) * slot_any.float().unsqueeze(-1)  # (b, 4, 32)
@@ -289,7 +291,7 @@ class _CPUStudentV2Base(nn.Module):
         pd_mask_f = pd_mask.to(dtype).unsqueeze(-1)  # (b, 60, 1)
         pd_in = torch.cat(
             (
-                self.card_emb(pd_cat[:, :, 0]).to(dtype),
+                self.card_emb(pd_cat[:, :, 0].clamp(0, cfg.num_card_types - 1)).to(dtype),
                 self.pdisc_pos_emb(pd_cat[:, :, 1].clamp(0, cfg.max_pdisc_len - 1)).to(dtype),
                 self.dread_seg_emb(pd_cat[:, :, 2].clamp(0, cfg.num_dread_segs - 1)).to(dtype),
             ),
@@ -313,11 +315,11 @@ class _CPUStudentV2Base(nn.Module):
         l_cat = obs["loc_cat"].long()  # (b, 24, 5)
         l_in = torch.cat(
             (
-                self.loc_emb(l_cat[:, :, 0]).to(dtype),
-                self.town_emb(l_cat[:, :, 1]).to(dtype),
-                self.wave_emb(l_cat[:, :, 2]).to(dtype),
-                self.sdisc_rank_emb(l_cat[:, :, 3]).to(dtype),
-                self.rev_step_emb(l_cat[:, :, 4]).to(dtype),
+                self.loc_emb(l_cat[:, :, 0].clamp(0, cfg.num_locations - 1)).to(dtype),
+                self.town_emb(l_cat[:, :, 1].clamp(0, cfg.num_towns - 1)).to(dtype),
+                self.wave_emb(l_cat[:, :, 2].clamp(0, cfg.num_wave_depths - 1)).to(dtype),
+                self.sdisc_rank_emb(l_cat[:, :, 3].clamp(0, cfg.num_summon_ranks - 1)).to(dtype),
+                self.rev_step_emb(l_cat[:, :, 4].clamp(0, 1)).to(dtype),
                 obs["loc_dense"].to(dtype),
             ),
             dim=-1,
@@ -336,11 +338,11 @@ class _CPUStudentV2Base(nn.Module):
             self.inv_proj(
                 torch.cat(
                     (
-                        self.role_emb(i_cat[:, :, 0]).to(dtype),
-                        self.loc_emb(i_cat[:, :, 1]).to(dtype),
-                        self.town_emb(i_cat[:, :, 2]).to(dtype),
-                        self.rel_player_emb(i_cat[:, :, 3]).to(dtype),
-                        self.loc_emb(i_cat[:, :, 4]).to(dtype),
+                        self.role_emb(i_cat[:, :, 0].clamp(0, cfg.num_roles - 1)).to(dtype),
+                        self.loc_emb(i_cat[:, :, 1].clamp(0, cfg.num_locations - 1)).to(dtype),
+                        self.town_emb(i_cat[:, :, 2].clamp(0, cfg.num_towns - 1)).to(dtype),
+                        self.rel_player_emb(i_cat[:, :, 3].clamp(0, cfg.num_rel_players - 1)).to(dtype),
+                        self.loc_emb(i_cat[:, :, 4].clamp(0, cfg.num_locations - 1)).to(dtype),
                         obs["inv_dense"].to(dtype),
                         hand_pool,
                     ),
@@ -354,8 +356,8 @@ class _CPUStudentV2Base(nn.Module):
             self.oo_proj(
                 torch.cat(
                     (
-                        self.oo_slot_emb(oo_cat[:, :, 0]).to(dtype),
-                        self.oo_emb(oo_cat[:, :, 1]).to(dtype),
+                        self.oo_slot_emb(oo_cat[:, :, 0].clamp(0, 6)).to(dtype),
+                        self.oo_emb(oo_cat[:, :, 1].clamp(0, cfg.num_old_ones - 1)).to(dtype),
                         obs["oo_dense"].to(dtype),
                     ),
                     dim=-1,
@@ -368,8 +370,8 @@ class _CPUStudentV2Base(nn.Module):
             self.relic_proj(
                 torch.cat(
                     (
-                        self.relic_emb(r_cat[:, :, 0]).to(dtype),
-                        self.relic_status_emb(r_cat[:, :, 1]).to(dtype),
+                        self.relic_emb(r_cat[:, :, 0].clamp(0, cfg.num_relics - 1)).to(dtype),
+                        self.relic_status_emb(r_cat[:, :, 1].clamp(0, cfg.num_relic_statuses - 1)).to(dtype),
                         obs["relic_dense"].to(dtype),
                     ),
                     dim=-1,
@@ -382,8 +384,8 @@ class _CPUStudentV2Base(nn.Module):
             self.folio_proj(
                 torch.cat(
                     (
-                        self.card_emb(f_cat[:, :, 0]).to(dtype),
-                        self.folio_slot_emb(f_cat[:, :, 1]).to(dtype),
+                        self.card_emb(f_cat[:, :, 0].clamp(0, cfg.num_card_types - 1)).to(dtype),
+                        self.folio_slot_emb(f_cat[:, :, 1].clamp(0, 3)).to(dtype),
                         obs["folio_mask"].to(dtype).unsqueeze(-1),
                     ),
                     dim=-1,
@@ -394,10 +396,10 @@ class _CPUStudentV2Base(nn.Module):
         g_cat = obs["global_cat"].long()  # (b, 4)
         g_vec = torch.cat(
             (
-                self.diff_emb(g_cat[:, 0]).to(dtype),
-                self.pcount_emb(g_cat[:, 1]).to(dtype),
-                self.phase_emb(g_cat[:, 2]).to(dtype),
-                self.rel_player_emb(g_cat[:, 3]).to(dtype),
+                self.diff_emb(g_cat[:, 0].clamp(0, cfg.num_difficulties - 1)).to(dtype),
+                self.pcount_emb(g_cat[:, 1].clamp(0, cfg.num_player_counts - 1)).to(dtype),
+                self.phase_emb(g_cat[:, 2].clamp(0, cfg.num_phases - 1)).to(dtype),
+                self.rel_player_emb(g_cat[:, 3].clamp(0, cfg.num_rel_players - 1)).to(dtype),
                 obs["global_dense"].to(dtype),
             ),
             dim=-1,
@@ -457,22 +459,30 @@ class _CPUStudentV2Base(nn.Module):
         batch_idx, slot_idx = legal_mask.nonzero(as_tuple=True)  # (m,), (m,)
         vc = obs["act_cat"][batch_idx, slot_idx].long()  # (m, 8)
         vd = obs["act_dense"][batch_idx, slot_idx].to(dtype)  # (m, 20)
+        c0 = vc[:, 0].clamp(0, cfg.num_action_types - 1)
+        c1 = vc[:, 1].clamp(0, cfg.num_locations - 1)
+        c2 = vc[:, 2].clamp(0, cfg.num_towns - 1)
+        c3 = vc[:, 3].clamp(0, cfg.num_rel_players - 1)
+        c4 = vc[:, 4].clamp(0, cfg.num_roles - 1)
+        c5 = vc[:, 5].clamp(0, cfg.num_relics - 1)
+        c6 = vc[:, 6].clamp(0, cfg.num_old_ones - 1)
+        c7 = vc[:, 7].clamp(0, cfg.num_locations - 1)
 
         act_in = torch.cat(
             (
-                loc_bank[batch_idx, vc[:, 1]],  # (m, d_graph)
-                loc_bank[batch_idx, vc[:, 7]],  # (m, d_graph)
-                inv_bank[batch_idx, vc[:, 3]],  # (m, d_inv_tok)
-                rel_bank[batch_idx, vc[:, 5]],  # (m, d_relic_tok)
-                oo_bank[batch_idx, vc[:, 6]],  # (m, d_oo_tok)
-                self.action_type_emb(vc[:, 0]).to(dtype),
-                self.loc_emb(vc[:, 1]).to(dtype),
-                self.town_emb(vc[:, 2]).to(dtype),
-                self.rel_player_emb(vc[:, 3]).to(dtype),
-                self.role_emb(vc[:, 4]).to(dtype),
-                self.relic_emb(vc[:, 5]).to(dtype),
-                self.oo_emb(vc[:, 6]).to(dtype),
-                self.loc_emb(vc[:, 7]).to(dtype),
+                loc_bank[batch_idx, c1],  # (m, d_graph)
+                loc_bank[batch_idx, c7],  # (m, d_graph)
+                inv_bank[batch_idx, c3],  # (m, d_inv_tok)
+                rel_bank[batch_idx, c5],  # (m, d_relic_tok)
+                oo_bank[batch_idx, c6],  # (m, d_oo_tok)
+                self.action_type_emb(c0).to(dtype),
+                self.loc_emb(c1).to(dtype),
+                self.town_emb(c2).to(dtype),
+                self.rel_player_emb(c3).to(dtype),
+                self.role_emb(c4).to(dtype),
+                self.relic_emb(c5).to(dtype),
+                self.oo_emb(c6).to(dtype),
+                self.loc_emb(c7).to(dtype),
                 vd,
             ),
             dim=-1,

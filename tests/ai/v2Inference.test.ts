@@ -730,4 +730,53 @@ describe('V2 Browser AI Inference (CPUStudentV2, LoopedCPUStudentV2, Opt-In WebG
     expect(offlineRes.backend).toBe('heuristic');
     expect(offlineRes.engineStatus).toBe('cpu');
   });
+
+  it('loads the real exported public/ai/coach_weights_v2.bin + coach_manifest_v2.json, verifies SHA-256, scores valid moves with 0.0 illegal probability in fast CPU latency', async () => {
+    const manifestText = readFileSync(join(PUBLIC_AI_DIR, 'coach_manifest_v2.json'), 'utf8');
+    const weightsBytes = readBinaryFile(join(PUBLIC_AI_DIR, 'coach_weights_v2.bin'));
+    const weightsAb = new ArrayBuffer(weightsBytes.byteLength);
+    new Uint8Array(weightsAb).set(weightsBytes);
+
+    await clearAllCoachCaches();
+    const realV2Fetch = vi.fn<typeof fetch>(async (input) => {
+      const url = String(input);
+      if (url.endsWith('coach_manifest_v2.json')) {
+        return makeResponse(manifestText, 200, 'application/json');
+      }
+      if (url.endsWith('coach_weights_v2.bin')) {
+        return makeResponse(weightsAb, 200, 'application/octet-stream');
+      }
+      return makeResponse('Not Found', 404, 'text/plain');
+    });
+
+    const loaded = await loadPreferredCoachModel({
+      baseUrl: '/ai',
+      enginePreference: 'cpu',
+      fetchFn: realV2Fetch,
+    });
+    expect(loaded.backend).toBe('v2_cpu');
+    expect(loaded.engineStatus).toBe('cpu');
+    expect(loaded.fallbackNotice).toBeNull();
+    expect(loaded.model?.kind).toBe('v2_cpu');
+
+    const { state, events } = playMidGameState(1932);
+    const legal = getLegalActions(state);
+    expect(legal.length).toBeGreaterThan(1);
+
+    const warm = scoreLegalActionsUnified(state, events, legal, loaded.model);
+    expect(warm.backend).toBe('v2_cpu');
+    expect(warm.source).toBe('neural');
+    expect(warm.winProb).toBeGreaterThan(0);
+    expect(warm.winProb).toBeLessThan(1);
+    expect(warm.ranked.length).toBe(legal.length);
+    const probSum = warm.ranked.reduce((acc, r) => acc + r.prob, 0);
+    expect(Math.abs(probSum - 1.0)).toBeLessThan(1e-4);
+
+    const t0 = performance.now();
+    for (let i = 0; i < 5; i += 1) {
+      scoreLegalActionsUnified(state, events, legal, loaded.model);
+    }
+    const meanMs = (performance.now() - t0) / 5;
+    expect(meanMs).toBeLessThan(50);
+  });
 });

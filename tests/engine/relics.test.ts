@@ -549,4 +549,57 @@ describe('All 12 Maine Relic Cards', () => {
     expect(s1.state.investigators[0]!.hand.some((c) => c.uid === theirUid)).toBe(true);
     expect(s1.state.investigators[1]!.hand.some((c) => c.uid === myUid)).toBe(true);
   });
+
+  it('13. Regression: 120 free Illusionist Relic ping-pong trades inside between_dread_rising keep continuationStack deduplicated and bounded (<= 5)', () => {
+    let state = makeCleanGame(['illusionist', 'physician']);
+    state = withInvestigatorPatch(state, 'illusionist', { locationId: 'union_station' });
+    state = withInvestigatorPatch(state, 'physician', { locationId: 'union_station' });
+    state = arrangeCards(state, {
+      topOfDeck: [(c) => c.kind === 'dread_rising', (c) => c.kind === 'dread_rising'],
+      hands: {
+        illusionist: [isRelicOf('granite_fetish')],
+        physician: [isClueOf('portland')],
+      },
+    });
+    state = { ...state, rngState: findRngStateForDieSequence(['blank', 'blank']) };
+    assertInvariants(state);
+
+    let cur = applyAction(state, { type: 'end_actions' }).state;
+    cur = applyAction(cur, { type: 'advance_draw' }).state;
+    expect(cur.pendingPromptQueue[0]?.kind).toBe('between_dread_rising');
+
+    for (let step = 0; step < 120; step += 1) {
+      const illHasRelic = cur.investigators[0]!.hand.some((c) => c.uid === 'relic_granite_fetish');
+      cur = applyAction(
+        cur,
+        illHasRelic
+          ? {
+              type: 'give_relic',
+              actorId: 'illusionist',
+              toInvestigatorId: 'physician',
+              cardUid: 'relic_granite_fetish',
+              asFreeIllusionistAction: true,
+            }
+          : {
+              type: 'take_relic',
+              actorId: 'illusionist',
+              fromInvestigatorId: 'physician',
+              cardUid: 'relic_granite_fetish',
+              asFreeIllusionistAction: true,
+            },
+      ).state;
+      expect(cur.continuationStack.length).toBeLessThanOrEqual(5);
+      // Most recently receiving investigator sits at index 0 (exact LIFO dedup)
+      const topFrame = cur.continuationStack[0];
+      expect(topFrame?.kind).toBe('check_hand_limit');
+      if (topFrame?.kind === 'check_hand_limit') {
+        expect(topFrame.investigatorId).toBe(illHasRelic ? 'physician' : 'illusionist');
+      }
+    }
+
+    assertInvariants(cur);
+    cur = applyAction(cur, { type: 'continue_after_dread_rising' }).state;
+    assertInvariants(cur);
+    expect(cur.pendingPromptQueue.some((p) => p.kind === 'between_dread_rising')).toBe(false);
+  });
 });

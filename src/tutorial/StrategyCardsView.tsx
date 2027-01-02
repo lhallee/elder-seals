@@ -1,4 +1,4 @@
-import { Play, ShieldCheck, Skull, TriangleAlert, type LucideIcon } from 'lucide-react';
+import { BookOpen, Play, ShieldCheck, Skull, TriangleAlert, type LucideIcon } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import type { TutorialDrillKind } from '../engine/tutorialScenarios';
 import type { PlayerCount } from '../engine/types';
@@ -54,9 +54,10 @@ export function StrategyCardsView({ initialPlayers = 2, onPractice }: StrategyCa
   }, []);
   return (
     <div data-strategy-cards={players} className="flex min-h-0 flex-1 flex-col text-[#241b13]">
-      <div className="flex flex-none items-center gap-4 pb-3 phone:gap-2.5 phone:pb-2">
+      <div className="flex flex-none flex-wrap items-center gap-3 pb-3 phone:gap-2 phone:pb-2">
         <PartyToggle value={players} onChange={setPlayers} />
-        <p className="min-w-0 text-[14.5px] italic leading-[17px] text-[#55432f] phone:text-[13px] phone:leading-[15px]" data-deck-source>Measured, not guessed: {deck.generatedFrom}.</p>
+        <p className="min-w-0 flex-1 text-[14.5px] italic leading-[17px] text-[#55432f] phone:text-[13px] phone:leading-[15px]" data-deck-source>Measured, not guessed: {deck.generatedFrom}.</p>
+        <a href="./guide/" target="_blank" rel="noopener noreferrer" data-strategy-report-link className="brass-btn flex h-9 flex-none items-center gap-1.5 whitespace-nowrap px-3 font-display text-[13.5px] font-bold text-[#eadfc8] no-underline phone:h-11 phone:px-2.5 phone:text-[13px]"><BookOpen size={15} aria-hidden />Full Report &amp; PDF</a>
       </div>
       <div className="scroll-brass grid min-h-0 flex-1 grid-cols-3 content-start gap-x-4 overflow-y-auto pb-1 pr-2 phone:grid-cols-1 phone:gap-y-3 phone:overscroll-contain phone:pr-0 lying:grid-cols-3 lying:gap-x-2.5">
         {VERDICTS.map((verdict) => {

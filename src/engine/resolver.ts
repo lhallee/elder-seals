@@ -231,6 +231,51 @@ function pushContinuations(
   };
 }
 
+/**
+ * Push `{ kind: 'check_hand_limit', investigatorId }`, deduplicating within the
+ * contiguous top block of deferred `check_hand_limit` frames.
+ *
+ * Moving an existing duplicate for `investigatorId` to index 0 preserves exact
+ * LIFO first-resolution order while keeping `continuationStack` bounded (<= 4
+ * deferred hand-limit frames) under repeated free Illusionist Relic trades
+ * inside `between_dread_rising`.
+ */
+function pushCheckHandLimit(
+  state: GameState,
+  investigatorId: InvestigatorId,
+): GameState {
+  const stack = state.continuationStack;
+  let dupIdx = -1;
+  for (let i = 0; i < stack.length; i += 1) {
+    const f = stack[i]!;
+    if (f.kind !== 'check_hand_limit') {
+      break;
+    }
+    if (f.investigatorId === investigatorId) {
+      dupIdx = i;
+      break;
+    }
+  }
+  const frame: ResolutionContinuation = {
+    kind: 'check_hand_limit',
+    investigatorId,
+  };
+  if (dupIdx >= 0) {
+    return {
+      ...state,
+      continuationStack: [
+        frame,
+        ...stack.slice(0, dupIdx),
+        ...stack.slice(dupIdx + 1),
+      ],
+    };
+  }
+  return {
+    ...state,
+    continuationStack: [frame, ...stack],
+  };
+}
+
 function pushPromptFront(
   state: GameState,
   prompt: PendingInteraction,
@@ -461,16 +506,22 @@ function applySanityLoss(
         }
       }
       if (deferIndex === -1) {
-        cur = pushContinuations(cur, frame);
+        cur = pushCheckHandLimit(cur, investigatorId);
       } else {
-        cur = {
-          ...cur,
-          continuationStack: [
-            ...cur.continuationStack.slice(0, deferIndex + 1),
-            frame,
-            ...cur.continuationStack.slice(deferIndex + 1),
-          ],
-        };
+        const afterFrame = cur.continuationStack[deferIndex + 1];
+        if (
+          afterFrame?.kind !== 'check_hand_limit' ||
+          afterFrame.investigatorId !== investigatorId
+        ) {
+          cur = {
+            ...cur,
+            continuationStack: [
+              ...cur.continuationStack.slice(0, deferIndex + 1),
+              frame,
+              ...cur.continuationStack.slice(deferIndex + 1),
+            ],
+          };
+        }
       }
     }
   }
@@ -2289,7 +2340,7 @@ export function applyAction(state: GameState, action: GameAction): EngineStepRes
             relicId: gained.relicId,
           },
         });
-        cur = pushContinuations(cur, { kind: 'check_hand_limit', investigatorId: active.id });
+        cur = pushCheckHandLimit(cur, active.id);
         cur = drainContinuations(cur, events);
       }
 
@@ -2323,7 +2374,7 @@ export function applyAction(state: GameState, action: GameAction): EngineStepRes
         affectedLocations: [active.locationId],
         affectedInvestigators: [active.id, target.id],
       });
-      cur = pushContinuations(cur, { kind: 'check_hand_limit', investigatorId: target.id });
+      cur = pushCheckHandLimit(cur, target.id);
       cur = drainContinuations(cur, events);
       return { state: cur, events };
     }
@@ -2355,7 +2406,7 @@ export function applyAction(state: GameState, action: GameAction): EngineStepRes
         affectedLocations: [active.locationId],
         affectedInvestigators: [source.id, active.id],
       });
-      cur = pushContinuations(cur, { kind: 'check_hand_limit', investigatorId: active.id });
+      cur = pushCheckHandLimit(cur, active.id);
       cur = drainContinuations(cur, events);
       return { state: cur, events };
     }
@@ -2387,7 +2438,7 @@ export function applyAction(state: GameState, action: GameAction): EngineStepRes
         affectedInvestigators: [actor.id, target.id],
         affectedRelic: card.relicId,
       });
-      cur = pushContinuations(cur, { kind: 'check_hand_limit', investigatorId: target.id });
+      cur = pushCheckHandLimit(cur, target.id);
       cur = drainContinuations(cur, events);
       return { state: cur, events };
     }
@@ -2419,7 +2470,7 @@ export function applyAction(state: GameState, action: GameAction): EngineStepRes
         affectedInvestigators: [giver.id, actor.id],
         affectedRelic: card.relicId,
       });
-      cur = pushContinuations(cur, { kind: 'check_hand_limit', investigatorId: actor.id });
+      cur = pushCheckHandLimit(cur, actor.id);
       cur = drainContinuations(cur, events);
       return { state: cur, events };
     }
@@ -2654,7 +2705,7 @@ export function applyAction(state: GameState, action: GameAction): EngineStepRes
         affectedLocations: [active.locationId],
         affectedInvestigators: [active.id],
       });
-      cur = pushContinuations(cur, { kind: 'check_hand_limit', investigatorId: active.id });
+      cur = pushCheckHandLimit(cur, active.id);
       cur = drainContinuations(cur, events);
       return { state: cur, events };
     }
@@ -2674,10 +2725,7 @@ export function applyAction(state: GameState, action: GameAction): EngineStepRes
           ...cur,
           pendingPromptQueue: cur.pendingPromptQueue.slice(1),
         };
-        cur = pushContinuations(cur, {
-          kind: 'check_hand_limit',
-          investigatorId: actor.id,
-        });
+        cur = pushCheckHandLimit(cur, actor.id);
       } else if (
         topPrompt?.kind === 'insane_illusionist_must_play_relic' &&
         topPrompt.investigatorId === actor.id
@@ -2874,10 +2922,7 @@ export function applyAction(state: GameState, action: GameAction): EngineStepRes
               affectedRelic: 'mariners_sandglass',
             });
             // Check active investigator's hand limit AFTER the Relic's Sanity roll completes
-            cur = pushContinuations(cur, {
-              kind: 'check_hand_limit',
-              investigatorId: active.id,
-            });
+            cur = pushCheckHandLimit(cur, active.id);
           }
           break;
         }

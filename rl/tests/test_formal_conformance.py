@@ -833,14 +833,167 @@ def test_fix05_and_fix10_enumerations() -> None:
     ), "Fix #10: Beacon Lamp 4-hotspot spread purge missing from legal actions"
 
 
+def test_between_dread_rising_free_relic_pingpong_bounded() -> None:
+    """Regression: 120 free Illusionist Relic ping-pong trades in between_dread_rising.
+
+    Verifies:
+    - Contiguous `CONT_CHECK_HAND_LIMIT` deduplication keeps `S_CONT_LEN <= 5`
+      (zero `O_CONT` overflow into adjacent `state_i16[e+1]` or heap end `e=N-1`).
+    - Zero OOB indices across every column of all 9 V2 categorical tensors.
+    - Clean exit via `ACT_CONTINUE_AFTER_DREAD_RISING` afterward.
+    - `MAX_HAND = 24` safely absorbs >= 18 temporary cards inside `between_dread_rising`
+      without corrupting adjacent investigator state.
+    """
+    from rl.sim.catalog import (
+        ACT_ADVANCE_DRAW,
+        ACT_CONTINUE_AFTER_DREAD_RISING,
+        ACT_GIVE_RELIC,
+        ACT_TAKE_RELIC,
+        OO_NYARLATHOTEP,
+        OO_YIG,
+        ROLE_ILLUSIONIST,
+    )
+    from rl.sim.engine import (
+        MAX_HAND,
+        S_CONT_LEN,
+        S_NUM_PLAYERS,
+        S_PDECK_LEN,
+        S_PROMPT_LEN,
+        refresh_and_advance_row,
+    )
+    from rl.sim.featurizer_v2 import (
+        ACT_CAT_V2_VOCABS,
+        FOLIO_CAT_VOCABS,
+        GLOBAL_CAT_VOCABS,
+        HAND_CAT_VOCABS,
+        INV_CAT_VOCABS,
+        LOC_CAT_VOCABS,
+        OO_CAT_VOCABS,
+        PDISC_CAT_VOCABS,
+        RELIC_CAT_VOCABS,
+    )
+    from rl.sim.vec_env import BatchEnvV2
+
+    vocabs = {
+        "loc_cat": LOC_CAT_VOCABS,
+        "inv_cat": INV_CAT_VOCABS,
+        "oo_cat": OO_CAT_VOCABS,
+        "relic_cat": RELIC_CAT_VOCABS,
+        "folio_cat": FOLIO_CAT_VOCABS,
+        "hand_cat": HAND_CAT_VOCABS,
+        "pdisc_cat": PDISC_CAT_VOCABS,
+        "global_cat": GLOBAL_CAT_VOCABS,
+        "act_cat": ACT_CAT_V2_VOCABS,
+    }
+
+    # Test BOTH env 0 (adjacent to env 1) AND env 2 (last env in buffer, heap boundary!)
+    env = BatchEnvV2(
+        num_envs=3,
+        difficulties=("standard",),
+        player_counts=(4,),
+        seed=2027,
+        auto_advance_forced=True,
+    )
+    env.reset()
+
+    for target_e in (0, 2):
+        st = env.bufs.state_i16[target_e]
+        st[O_CULTISTS : O_CULTISTS + 24] = 0
+        st[O_SHOGGOTHS : O_SHOGGOTHS + 24] = 0
+        st[O_OO_ID + 0] = OO_NYARLATHOTEP
+        st[O_OO_ID + 1] = OO_YIG
+        st[O_OO_REV : O_OO_REV + 7] = 0
+        st[O_INV + 0 * INV_STRIDE + I_ROLE] = ROLE_ILLUSIONIST
+        st[O_INV + 0 * INV_STRIDE + I_INSANE] = 0
+        st[O_INV + 0 * INV_STRIDE + I_LOC] = 0
+        st[O_INV + 1 * INV_STRIDE + I_LOC] = 0
+        st[O_INV + 0 * INV_STRIDE + I_HAND + 0] = RELIC_CARD_BASE + 0
+        st[O_INV + 0 * INV_STRIDE + I_HAND_LEN] = 1
+        st[O_INV + 1 * INV_STRIDE + I_HAND_LEN] = 0
+        st[O_PDECK + 0] = DREAD_CARD_BASE + 0
+        st[O_PDECK + 1] = DREAD_CARD_BASE + 1
+        st[S_PDECK_LEN] = max(int(st[S_PDECK_LEN]), 10)
+        st[S_TURN_PHASE] = PHASE_DRAW
+        st[S_ACTIONS_REM] = 0
+        rng, cnt = refresh_and_advance_row(
+            st, env.bufs.rng_state[target_e], env.bufs.legal_actions[target_e], False
+        )
+        env.bufs.rng_state[target_e] = rng
+        env.bufs.legal_counts[target_e] = cnt
+
+    # Advance draw on envs 0 and 2 to open PROMPT_BETWEEN_DREAD_RISING
+    acts = np.zeros(3, dtype=np.int32)
+    for target_e in (0, 2):
+        la = env.bufs.legal_actions[target_e]
+        cnt = int(env.bufs.legal_counts[target_e])
+        adv = [i for i in range(cnt) if int(la[i, 0]) == ACT_ADVANCE_DRAW]
+        assert adv, f"env {target_e} missing ACT_ADVANCE_DRAW"
+        acts[target_e] = adv[0]
+    obs, *_ = env.step(acts)
+
+    for target_e in (0, 2):
+        st = env.bufs.state_i16[target_e]
+        assert int(st[S_PROMPT_LEN]) > 0 and int(st[O_PROMPT]) == PROMPT_BETWEEN_DREAD_RISING
+
+    # Execute 120 consecutive free Relic ping-pong trades on BOTH env 0 and env 2!
+    for step in range(120):
+        acts = np.zeros(3, dtype=np.int32)
+        for target_e in (0, 2):
+            la = env.bufs.legal_actions[target_e]
+            cnt = int(env.bufs.legal_counts[target_e])
+            tr = [
+                i
+                for i in range(cnt)
+                if int(la[i, 0]) in (ACT_GIVE_RELIC, ACT_TAKE_RELIC)
+            ]
+            assert tr, f"step {step}: env {target_e} lost free Relic trade"
+            acts[target_e] = tr[0]
+        obs, *_ = env.step(acts)
+
+        for target_e in (0, 2):
+            cl = int(env.bufs.state_i16[target_e, S_CONT_LEN])
+            assert cl <= 5, f"step {step}: env {target_e} S_CONT_LEN={cl} exceeded bound 5"
+        assert int(env.bufs.state_i16[1, S_NUM_PLAYERS]) == 4, "Adjacent env 1 corrupted!"
+
+        for key, vlist in vocabs.items():
+            arr = obs[key]
+            for col, hi in enumerate(vlist):
+                sub = arr[..., col]
+                mn, mx = int(sub.min()), int(sub.max())
+                assert 0 <= mn and mx < hi, (
+                    f"step {step}: OOB {key}[..., {col}] min={mn} max={mx} expected=[0..{hi - 1}]"
+                )
+
+    # Cleanly exit PROMPT_BETWEEN_DREAD_RISING on envs 0 and 2
+    acts = np.zeros(3, dtype=np.int32)
+    for target_e in (0, 2):
+        la = env.bufs.legal_actions[target_e]
+        cnt = int(env.bufs.legal_counts[target_e])
+        cont_idx = [i for i in range(cnt) if int(la[i, 0]) == ACT_CONTINUE_AFTER_DREAD_RISING]
+        assert cont_idx, f"env {target_e} missing ACT_CONTINUE_AFTER_DREAD_RISING"
+        acts[target_e] = cont_idx[0]
+    env.step(acts)
+
+    # Verify MAX_HAND = 24 can safely absorb 18+ temporary cards without corrupting next player
+    assert MAX_HAND == 24
+    st0 = env.bufs.state_i16[0]
+    orig_p1_role = int(st0[O_INV + 1 * INV_STRIDE + I_ROLE])
+    orig_p0_hlen = int(st0[O_INV + 0 * INV_STRIDE + I_HAND_LEN])
+    for extra in range(18 - orig_p0_hlen):
+        st0[O_INV + 0 * INV_STRIDE + I_HAND + orig_p0_hlen + extra] = extra
+    st0[O_INV + 0 * INV_STRIDE + I_HAND_LEN] = 18
+    assert int(st0[O_INV + 1 * INV_STRIDE + I_ROLE]) == orig_p1_role
+
+
 if __name__ == "__main__":
     t0 = time.perf_counter()
     test_static_2016_spec()
     t1 = time.perf_counter()
     test_declarative_cases_2016()
     test_fix05_and_fix10_enumerations()
+    test_between_dread_rising_free_relic_pingpong_bounded()
     t2 = time.perf_counter()
     print(
-        f"[PASS] Formal 2016 Conformance Spec ({len(SPEC['cases'])} declarative cases + full static spec + Fix #5/#10): "
+        f"[PASS] Formal 2016 Conformance Spec ({len(SPEC['cases'])} declarative cases + full static spec + Fix #5/#10 + O_CONT ping-pong regression): "
         f"static={t1 - t0:.2f}s, cases={t2 - t1:.2f}s, total={t2 - t0:.2f}s!"
     )

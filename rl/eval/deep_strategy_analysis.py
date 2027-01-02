@@ -89,6 +89,7 @@ OPENING_ACTION_GROUPS: dict[int, str] = {
 }
 
 TURN0_FEATURE_NAMES: tuple[str, ...] = (
+    "next_dread_pos",
     "dread1_pos",
     "dread2_pos",
     "dread3_pos",
@@ -105,6 +106,7 @@ TURN0_FEATURE_NAMES: tuple[str, ...] = (
     "has_azathoth",
     "has_ithaqua",
 )
+assert len(TURN0_FEATURE_NAMES) == 16
 
 
 def wilson_ci(wins: int, total: int, z: float = 1.959964) -> tuple[float, float]:

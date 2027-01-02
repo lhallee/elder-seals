@@ -168,7 +168,43 @@ def distill_catan(
     best_wr = -1.0
     total_samples = 0
     last_metrics: dict[str, float] = {}
+    last_eval_it = 0
 
+    def _eval_and_save(cur_it: int) -> None:
+        nonlocal best_wr, last_eval_it
+        last_eval_it = cur_it
+        if cfg.eval_games_per_mode > 0:
+            ev4 = evaluate_catan_policy(student, device, amp_dtype, 4, "heuristic", cfg.eval_games_per_mode, 97000, cfg.max_episode_steps)
+            ev3 = evaluate_catan_policy(student, device, amp_dtype, 3, "heuristic", cfg.eval_games_per_mode, 97500, cfg.max_episode_steps)
+            overall = 0.5 * (ev4["win_rate"] + ev3["win_rate"])
+            eval_rec = {
+                "iter": cur_it,
+                "eval_4p_heur_wr": ev4["win_rate"],
+                "eval_3p_heur_wr": ev3["win_rate"],
+                "eval_overall_heur_wr": overall,
+                "eval_4p_brier": ev4["brier"],
+            }
+            append_jsonl(metrics_path, eval_rec)
+            print(
+                f"  [DISTILL EVAL it={cur_it:03d}] 4P_vs_Heur={ev4['win_rate']*100:.1f}% | "
+                f"3P_vs_Heur={ev3['win_rate']*100:.1f}% | Brier={ev4['brier']:.3f}"
+            )
+        else:
+            overall = 0.0
+            eval_rec = {"iter": cur_it, "eval_overall_heur_wr": 0.0}
+        payload = {
+            "arch": "cpu_student_catan",
+            "model_config": student_cfg.to_dict(),
+            "actor_state_dict": student.state_dict(),
+            "distill_config": asdict(cfg),
+            "eval_metrics": eval_rec,
+        }
+        torch.save(payload, out_dir / "latest.pt")
+        if overall >= best_wr or not (out_dir / "best.pt").exists():
+            best_wr = max(best_wr, overall)
+            torch.save(payload, out_dir / "best.pt")
+
+    last_completed_it = 0
     for it in range(1, cfg.num_iters + 1):
         elapsed = time.perf_counter() - t_start
         if cfg.max_wall_seconds > 0.0 and elapsed >= cfg.max_wall_seconds:
@@ -328,37 +364,13 @@ def distill_catan(
                 f"val={last_metrics['val_mse']:.4f} wp={last_metrics['win_bce']:.4f}"
             )
 
+        last_completed_it = it
         if it % cfg.eval_interval == 0 or it == cfg.num_iters:
-            if cfg.eval_games_per_mode > 0:
-                ev4 = evaluate_catan_policy(student, device, amp_dtype, 4, "heuristic", cfg.eval_games_per_mode, 97000, cfg.max_episode_steps)
-                ev3 = evaluate_catan_policy(student, device, amp_dtype, 3, "heuristic", cfg.eval_games_per_mode, 97500, cfg.max_episode_steps)
-                overall = 0.5 * (ev4["win_rate"] + ev3["win_rate"])
-                eval_rec = {
-                    "iter": it,
-                    "eval_4p_heur_wr": ev4["win_rate"],
-                    "eval_3p_heur_wr": ev3["win_rate"],
-                    "eval_overall_heur_wr": overall,
-                    "eval_4p_brier": ev4["brier"],
-                }
-                append_jsonl(metrics_path, eval_rec)
-                print(
-                    f"  [DISTILL EVAL it={it:03d}] 4P_vs_Heur={ev4['win_rate']*100:.1f}% | "
-                    f"3P_vs_Heur={ev3['win_rate']*100:.1f}% | Brier={ev4['brier']:.3f}"
-                )
-            else:
-                overall = 0.0
-                eval_rec = {"iter": it, "eval_overall_heur_wr": 0.0}
-            payload = {
-                "arch": "cpu_student_catan",
-                "model_config": student_cfg.to_dict(),
-                "actor_state_dict": student.state_dict(),
-                "distill_config": asdict(cfg),
-                "eval_metrics": eval_rec,
-            }
-            torch.save(payload, out_dir / "latest.pt")
-            if overall >= best_wr:
-                best_wr = overall
-                torch.save(payload, out_dir / "best.pt")
+            _eval_and_save(it)
+
+    # Guarantee final eval + `best.pt` even when `max_wall_seconds` stops early!
+    if last_eval_it != last_completed_it or not (out_dir / "best.pt").exists():
+        _eval_and_save(last_completed_it)
 
     summary = {
         "total_samples": total_samples,

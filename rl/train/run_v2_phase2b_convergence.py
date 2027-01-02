@@ -50,10 +50,14 @@ from rl.train.train_v2_ppo import V2PPOConfig, train_v2  # noqa: E402
 
 def run_phase2b(
     init_flagship: str,
+    resume_flagship: str = "",
+    start_stage: str = "1b",
     v1_ckpt: str = "rl/checkpoints/gh200_run/best.pt",
     output_root: str = "rl/checkpoints/v2_gh200_converged",
     flagship_max_sec: float = 19_800.0,
     flagship_min_sec: float = 12_600.0,
+    flagship_lr_start: float = 6.0e-5,
+    flagship_lr_end: float = 5.0e-6,
     omniscient_sec: float = 6_300.0,
     distill_iters: int = 48,
     student_solo_sec: float = 4_200.0,
@@ -69,45 +73,52 @@ def run_phase2b(
     t_start = time.perf_counter()
 
     # Stage 1B: Flagship-L True Convergence (pure P(win), ent_guard=0.55, 648-game evals)
-    print("\n=== STAGE 1B: Flagship-L True Convergence (Pure P(win), ent_guard=0.55) ===", flush=True)
     flag_dir = root / "flagship_converged"
-    flag_summary = train_v2(
-        V2PPOConfig(
-            mode="flagship",
-            warm_start_from=init_flagship,
-            num_envs=1024,
-            rollout_steps=128,
-            total_steps=300_000_000,
-            max_wall_seconds=flagship_max_sec,
-            ppo_epochs=2,
-            minibatch_size=4096,
-            grad_accum_steps=1,
-            amp="bf16",
-            lr_start=6.0e-5,
-            lr_end=5.0e-6,
-            critic_lr_mult=1.25,
-            gamma_start=1.0,
-            gamma_end=1.0,
-            ent_coef_start=0.00010,
-            ent_coef_end=0.00001,
-            ent_guard=0.55,
-            shaping_start=0.0,
-            shaping_end=0.0,
-            shaping_hold_frac=0.0,
-            shaping_zero_frac=0.01,
-            curriculum="mixed",
-            log_interval=5,
-            eval_interval=30,
-            eval_games_per_diff=216,
-            save_interval=30,
-            early_stop_patience=4,
-            early_stop_min_sec=flagship_min_sec,
-            early_stop_min_delta=0.005,
-            output_dir=str(flag_dir),
-            metrics_path=str(flag_dir / "metrics.jsonl"),
+    if start_stage == "2b":
+        flag_ckpt = init_flagship or str(flag_dir / "best.pt")
+        sum_p = flag_dir / "summary.json"
+        flag_summary = json.loads(sum_p.read_text(encoding="utf-8")) if sum_p.exists() else {"best_checkpoint": flag_ckpt}
+        print(f"\n=== SKIPPING STAGE 1B (--start-stage 2b): using {flag_ckpt} ===", flush=True)
+    else:
+        print("\n=== STAGE 1B: Flagship-L True Convergence (Pure P(win), ent_guard=0.55) ===", flush=True)
+        flag_summary = train_v2(
+            V2PPOConfig(
+                mode="flagship",
+                warm_start_from="" if resume_flagship else init_flagship,
+                resume=resume_flagship,
+                num_envs=1024,
+                rollout_steps=128,
+                total_steps=300_000_000,
+                max_wall_seconds=flagship_max_sec,
+                ppo_epochs=2,
+                minibatch_size=4096,
+                grad_accum_steps=1,
+                amp="bf16",
+                lr_start=flagship_lr_start,
+                lr_end=flagship_lr_end,
+                critic_lr_mult=1.25,
+                gamma_start=1.0,
+                gamma_end=1.0,
+                ent_coef_start=0.00010,
+                ent_coef_end=0.00001,
+                ent_guard=0.55,
+                shaping_start=0.0,
+                shaping_end=0.0,
+                shaping_hold_frac=0.0,
+                shaping_zero_frac=0.01,
+                curriculum="mixed",
+                log_interval=5,
+                eval_interval=30,
+                eval_games_per_diff=216,
+                save_interval=30,
+                early_stop_patience=4,
+                early_stop_min_sec=flagship_min_sec,
+                early_stop_min_delta=0.005,
+                output_dir=str(flag_dir),
+                metrics_path=str(flag_dir / "metrics.jsonl"),
+            )
         )
-    )
-    flag_ckpt = flag_summary["best_checkpoint"]
+        flag_ckpt = flag_summary["best_checkpoint"]
 
     # Stage 2B: OmniscientOracleV2 True Convergence (ControlNet warm-start from converged Flagship-L)
     print("\n=== STAGE 2B: OmniscientOracleV2 True Convergence ===", flush=True)
@@ -275,21 +286,29 @@ def run_phase2b(
 
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description="Run Phase 2B True Convergence GH200 Pipeline.")
-    parser.add_argument("--init-flagship", type=str, required=True)
+    parser.add_argument("--init-flagship", type=str, default="")
+    parser.add_argument("--resume-flagship", type=str, default="")
+    parser.add_argument("--start-stage", choices=("1b", "2b"), default="1b")
     parser.add_argument("--v1-ckpt", type=str, default="rl/checkpoints/gh200_run/best.pt")
     parser.add_argument("--output-root", type=str, default="rl/checkpoints/v2_gh200_converged")
     parser.add_argument("--flagship-max-sec", type=float, default=19_800.0)
     parser.add_argument("--flagship-min-sec", type=float, default=12_600.0)
+    parser.add_argument("--flagship-lr-start", type=float, default=6.0e-5)
+    parser.add_argument("--flagship-lr-end", type=float, default=5.0e-6)
     parser.add_argument("--omniscient-sec", type=float, default=6_300.0)
     parser.add_argument("--distill-iters", type=int, default=48)
     parser.add_argument("--student-solo-sec", type=float, default=4_200.0)
     ns = parser.parse_args(argv)
     run_phase2b(
         init_flagship=ns.init_flagship,
+        resume_flagship=ns.resume_flagship,
+        start_stage=ns.start_stage,
         v1_ckpt=ns.v1_ckpt,
         output_root=ns.output_root,
         flagship_max_sec=ns.flagship_max_sec,
         flagship_min_sec=ns.flagship_min_sec,
+        flagship_lr_start=ns.flagship_lr_start,
+        flagship_lr_end=ns.flagship_lr_end,
         omniscient_sec=ns.omniscient_sec,
         distill_iters=ns.distill_iters,
         student_solo_sec=ns.student_solo_sec,

@@ -1,0 +1,2009 @@
+{
+  "format_version": 2,
+  "student_arch": "cpu_student",
+  "precision": "fp16",
+  "endianness": "little",
+  "weights_file": "coach_weights_v2.bin",
+  "weights_sha256": "aac543de932087d55e91d3e9850cece490cbc80ea3e657a7f0778785fe37c9ab",
+  "total_bytes": 4965020,
+  "total_params": 2386567,
+  "model_config": {
+    "num_card_types": 18,
+    "num_locations": 25,
+    "num_towns": 5,
+    "num_roles": 8,
+    "num_old_ones": 13,
+    "num_relics": 13,
+    "num_wave_depths": 6,
+    "num_summon_ranks": 25,
+    "num_relic_statuses": 8,
+    "num_difficulties": 3,
+    "num_player_counts": 3,
+    "num_phases": 16,
+    "num_action_types": 28,
+    "num_rel_players": 5,
+    "num_dread_segs": 5,
+    "max_pdisc_len": 60,
+    "loc_dense_dim": 16,
+    "inv_dense_dim": 20,
+    "oo_dense_dim": 3,
+    "relic_dense_dim": 3,
+    "hand_dense_dim": 4,
+    "global_dense_dim": 44,
+    "act_dense_dim": 20,
+    "d_ent": 24,
+    "d_attr": 12,
+    "d_hand": 48,
+    "d_disc": 48,
+    "num_disc_queries": 4,
+    "d_graph": 64,
+    "d_inv_tok": 48,
+    "d_oo_tok": 24,
+    "d_relic_tok": 24,
+    "d_folio_tok": 24,
+    "d_model": 320,
+    "d_ff": 640,
+    "num_res_blocks": 4,
+    "d_action_hidden": 256,
+    "d_pointer": 128,
+    "d_value_hidden": 160,
+    "layer_norm_eps": 1e-05,
+    "num_loops": 4
+  },
+  "graph": {
+    "a_norm_24x24": [
+      [
+        0.33333298563957214,
+        0.2886750102043152,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.33333298563957214,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      [
+        0.2886750102043152,
+        0.25,
+        0.22360700368881226,
+        0.25,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.22360700368881226,
+        0.20000000298023224,
+        0.22360700368881226,
+        0.22360700368881226,
+        0.22360700368881226,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.25,
+        0.22360700368881226,
+        0.25,
+        0.25,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0,
+        0.22360700368881226,
+        0.25,
+        0.25,
+        0.25,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0,
+        0.22360700368881226,
+        0.0,
+        0.25,
+        0.25,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.2886750102043152,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      [
+        0.33333298563957214,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.33333298563957214,
+        0.0,
+        0.258199006319046,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.5,
+        0.3162280023097992,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.258199006319046,
+        0.3162280023097992,
+        0.20000000298023224,
+        0.258199006319046,
+        0.22360700368881226,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.258199006319046,
+        0.33333298563957214,
+        0.2886750102043152,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.22360700368881226,
+        0.2886750102043152,
+        0.25,
+        0.2886750102043152,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.2886750102043152,
+        0.33333298563957214,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.2886750102043152,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.2886750102043152,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.33333298563957214,
+        0.0,
+        0.0,
+        0.0,
+        0.2886750102043152,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.33333298563957214,
+        0.2886750102043152,
+        0.0,
+        0.2886750102043152,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.2886750102043152,
+        0.25,
+        0.2886750102043152,
+        0.25,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.2886750102043152,
+        0.33333298563957214,
+        0.0,
+        0.33333298563957214,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.2886750102043152,
+        0.2886750102043152,
+        0.25,
+        0.0,
+        0.25,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.33333298563957214,
+        0.0,
+        0.33333298563957214,
+        0.2886750102043152,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.2886750102043152,
+        0.25,
+        0.25,
+        0.22360700368881226,
+        0.0,
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.2886750102043152,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.25,
+        0.25,
+        0.22360700368881226,
+        0.0,
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.22360700368881226,
+        0.22360700368881226,
+        0.20000000298023224,
+        0.258199006319046,
+        0.258199006319046,
+        0.0
+      ],
+      [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.258199006319046,
+        0.33333298563957214,
+        0.0,
+        0.33333298563957214
+      ],
+      [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.258199006319046,
+        0.0,
+        0.33333298563957214,
+        0.33333298563957214
+      ],
+      [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.33333298563957214,
+        0.33333298563957214,
+        0.33333298563957214
+      ]
+    ],
+    "town_pool_4x24": [
+      [
+        0.16666699945926666,
+        0.16666699945926666,
+        0.16666699945926666,
+        0.16666699945926666,
+        0.16666699945926666,
+        0.16666699945926666,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.16666699945926666,
+        0.16666699945926666,
+        0.16666699945926666,
+        0.16666699945926666,
+        0.16666699945926666,
+        0.16666699945926666,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.16666699945926666,
+        0.16666699945926666,
+        0.16666699945926666,
+        0.16666699945926666,
+        0.16666699945926666,
+        0.16666699945926666,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.16666699945926666,
+        0.16666699945926666,
+        0.16666699945926666,
+        0.16666699945926666,
+        0.16666699945926666,
+        0.16666699945926666
+      ]
+    ]
+  },
+  "canonical_ids": {
+    "roles": [
+      "investigator",
+      "physician",
+      "chauffeur",
+      "slayer",
+      "illusionist",
+      "esotericist",
+      "correspondent"
+    ],
+    "towns": [
+      "portland",
+      "bangor",
+      "eastport",
+      "bar_harbor"
+    ],
+    "locations": [
+      "union_station",
+      "observatory_hill",
+      "old_port_precinct",
+      "portland_head_light",
+      "custom_house_lodge",
+      "munjoy_wharf",
+      "kenduskeag_cafe",
+      "sawmill_ruins",
+      "cedar_chapel",
+      "penobscot_inn",
+      "timber_homestead",
+      "caribou_bog",
+      "quoddy_shipyard",
+      "passamaquoddy_infirmary",
+      "sardine_cannery",
+      "old_sow_promenade",
+      "tidewater_curios",
+      "tidal_wharves",
+      "acadia_pines",
+      "jordan_pond_lodge",
+      "harbor_fish_market",
+      "thunder_hole_wharf",
+      "criterion_theater",
+      "bass_harbor_light"
+    ],
+    "old_ones": [
+      "cthulhu",
+      "azathoth",
+      "atlach_nacha",
+      "dagon",
+      "hastur",
+      "ithaqua",
+      "nyarlathotep",
+      "shub_niggurath",
+      "shudde_mell",
+      "tsathoggua",
+      "yig",
+      "yog_sothoth"
+    ],
+    "relics": [
+      "beacon_lamp",
+      "scrimshaw_idol",
+      "granite_fetish",
+      "bowdoin_folio",
+      "granite_ward_stone",
+      "mariners_sandglass",
+      "fresnel_lens",
+      "sigil_of_leng",
+      "silver_harbor_key",
+      "fog_bell_chime",
+      "caulked_iron_box",
+      "binnacle_mirror"
+    ],
+    "difficulties": [
+      "introductory",
+      "standard",
+      "expert"
+    ],
+    "player_counts": [
+      "2",
+      "3",
+      "4"
+    ],
+    "phase_prompts": [
+      "actions",
+      "draw",
+      "summon",
+      "game_over",
+      "hand_limit_discard",
+      "shoggoth_tie_break",
+      "insane_seal_sanctuary",
+      "atlach_nacha_choice",
+      "shudde_mell_loss",
+      "tsathoggua_discard",
+      "bowdoin_folio_order",
+      "between_dread_rising",
+      "insane_illusionist_must_play_relic"
+    ],
+    "action_types": [
+      "walk",
+      "take_bus",
+      "correspondent_bus_hop",
+      "use_gate",
+      "defeat_cultist",
+      "defeat_shoggoth",
+      "give_clue",
+      "take_clue",
+      "give_relic",
+      "take_relic",
+      "seal_gate",
+      "esotericist_move_cultist",
+      "esotericist_move_shoggoth",
+      "esotericist_insane_move_cultists",
+      "correspondent_insane_recover_clue",
+      "play_relic",
+      "end_actions",
+      "advance_draw",
+      "continue_after_dread_rising",
+      "advance_summon",
+      "resolve_hand_limit_discard",
+      "resolve_shoggoth_tie_break",
+      "resolve_insane_sanctuary",
+      "resolve_atlach_nacha",
+      "resolve_shudde_mell",
+      "resolve_tsathoggua",
+      "resolve_folio_order"
+    ]
+  },
+  "tensors": [
+    {
+      "name": "disc_queries",
+      "shape": [
+        4,
+        48
+      ],
+      "dtype": "float32",
+      "byte_offset": 0,
+      "num_elements": 192,
+      "num_bytes": 768
+    },
+    {
+      "name": "card_emb.weight",
+      "shape": [
+        18,
+        24
+      ],
+      "dtype": "float32",
+      "byte_offset": 768,
+      "num_elements": 432,
+      "num_bytes": 1728
+    },
+    {
+      "name": "loc_emb.weight",
+      "shape": [
+        25,
+        24
+      ],
+      "dtype": "float32",
+      "byte_offset": 2496,
+      "num_elements": 600,
+      "num_bytes": 2400
+    },
+    {
+      "name": "town_emb.weight",
+      "shape": [
+        5,
+        12
+      ],
+      "dtype": "float32",
+      "byte_offset": 4896,
+      "num_elements": 60,
+      "num_bytes": 240
+    },
+    {
+      "name": "role_emb.weight",
+      "shape": [
+        8,
+        24
+      ],
+      "dtype": "float32",
+      "byte_offset": 5136,
+      "num_elements": 192,
+      "num_bytes": 768
+    },
+    {
+      "name": "oo_emb.weight",
+      "shape": [
+        13,
+        24
+      ],
+      "dtype": "float32",
+      "byte_offset": 5904,
+      "num_elements": 312,
+      "num_bytes": 1248
+    },
+    {
+      "name": "relic_emb.weight",
+      "shape": [
+        13,
+        24
+      ],
+      "dtype": "float32",
+      "byte_offset": 7152,
+      "num_elements": 312,
+      "num_bytes": 1248
+    },
+    {
+      "name": "wave_emb.weight",
+      "shape": [
+        6,
+        12
+      ],
+      "dtype": "float32",
+      "byte_offset": 8400,
+      "num_elements": 72,
+      "num_bytes": 288
+    },
+    {
+      "name": "sdisc_rank_emb.weight",
+      "shape": [
+        25,
+        12
+      ],
+      "dtype": "float32",
+      "byte_offset": 8688,
+      "num_elements": 300,
+      "num_bytes": 1200
+    },
+    {
+      "name": "rev_step_emb.weight",
+      "shape": [
+        2,
+        12
+      ],
+      "dtype": "float32",
+      "byte_offset": 9888,
+      "num_elements": 24,
+      "num_bytes": 96
+    },
+    {
+      "name": "relic_status_emb.weight",
+      "shape": [
+        8,
+        12
+      ],
+      "dtype": "float32",
+      "byte_offset": 9984,
+      "num_elements": 96,
+      "num_bytes": 384
+    },
+    {
+      "name": "oo_slot_emb.weight",
+      "shape": [
+        7,
+        12
+      ],
+      "dtype": "float32",
+      "byte_offset": 10368,
+      "num_elements": 84,
+      "num_bytes": 336
+    },
+    {
+      "name": "folio_slot_emb.weight",
+      "shape": [
+        4,
+        12
+      ],
+      "dtype": "float32",
+      "byte_offset": 10704,
+      "num_elements": 48,
+      "num_bytes": 192
+    },
+    {
+      "name": "rel_player_emb.weight",
+      "shape": [
+        5,
+        12
+      ],
+      "dtype": "float32",
+      "byte_offset": 10896,
+      "num_elements": 60,
+      "num_bytes": 240
+    },
+    {
+      "name": "diff_emb.weight",
+      "shape": [
+        3,
+        12
+      ],
+      "dtype": "float32",
+      "byte_offset": 11136,
+      "num_elements": 36,
+      "num_bytes": 144
+    },
+    {
+      "name": "pcount_emb.weight",
+      "shape": [
+        3,
+        12
+      ],
+      "dtype": "float32",
+      "byte_offset": 11280,
+      "num_elements": 36,
+      "num_bytes": 144
+    },
+    {
+      "name": "phase_emb.weight",
+      "shape": [
+        16,
+        12
+      ],
+      "dtype": "float32",
+      "byte_offset": 11424,
+      "num_elements": 192,
+      "num_bytes": 768
+    },
+    {
+      "name": "action_type_emb.weight",
+      "shape": [
+        28,
+        24
+      ],
+      "dtype": "float32",
+      "byte_offset": 12192,
+      "num_elements": 672,
+      "num_bytes": 2688
+    },
+    {
+      "name": "pdisc_pos_emb.weight",
+      "shape": [
+        60,
+        12
+      ],
+      "dtype": "float32",
+      "byte_offset": 14880,
+      "num_elements": 720,
+      "num_bytes": 2880
+    },
+    {
+      "name": "dread_seg_emb.weight",
+      "shape": [
+        5,
+        12
+      ],
+      "dtype": "float32",
+      "byte_offset": 17760,
+      "num_elements": 60,
+      "num_bytes": 240
+    },
+    {
+      "name": "hand_fc.weight",
+      "shape": [
+        48,
+        40
+      ],
+      "dtype": "float32",
+      "byte_offset": 18000,
+      "num_elements": 1920,
+      "num_bytes": 7680
+    },
+    {
+      "name": "hand_fc.bias",
+      "shape": [
+        48
+      ],
+      "dtype": "float32",
+      "byte_offset": 25680,
+      "num_elements": 48,
+      "num_bytes": 192
+    },
+    {
+      "name": "hand_norm.weight",
+      "shape": [
+        48
+      ],
+      "dtype": "float32",
+      "byte_offset": 25872,
+      "num_elements": 48,
+      "num_bytes": 192
+    },
+    {
+      "name": "hand_norm.bias",
+      "shape": [
+        48
+      ],
+      "dtype": "float32",
+      "byte_offset": 26064,
+      "num_elements": 48,
+      "num_bytes": 192
+    },
+    {
+      "name": "hand_gate.weight",
+      "shape": [
+        1,
+        48
+      ],
+      "dtype": "float32",
+      "byte_offset": 26256,
+      "num_elements": 48,
+      "num_bytes": 192
+    },
+    {
+      "name": "hand_gate.bias",
+      "shape": [
+        1
+      ],
+      "dtype": "float32",
+      "byte_offset": 26448,
+      "num_elements": 1,
+      "num_bytes": 4
+    },
+    {
+      "name": "disc_in.weight",
+      "shape": [
+        48,
+        48
+      ],
+      "dtype": "float32",
+      "byte_offset": 26452,
+      "num_elements": 2304,
+      "num_bytes": 9216
+    },
+    {
+      "name": "disc_in.bias",
+      "shape": [
+        48
+      ],
+      "dtype": "float32",
+      "byte_offset": 35668,
+      "num_elements": 48,
+      "num_bytes": 192
+    },
+    {
+      "name": "disc_conv1.bias",
+      "shape": [
+        48
+      ],
+      "dtype": "float32",
+      "byte_offset": 35860,
+      "num_elements": 48,
+      "num_bytes": 192
+    },
+    {
+      "name": "disc_conv2.bias",
+      "shape": [
+        48
+      ],
+      "dtype": "float32",
+      "byte_offset": 36052,
+      "num_elements": 48,
+      "num_bytes": 192
+    },
+    {
+      "name": "disc_norm1.weight",
+      "shape": [
+        48
+      ],
+      "dtype": "float32",
+      "byte_offset": 36244,
+      "num_elements": 48,
+      "num_bytes": 192
+    },
+    {
+      "name": "disc_norm1.bias",
+      "shape": [
+        48
+      ],
+      "dtype": "float32",
+      "byte_offset": 36436,
+      "num_elements": 48,
+      "num_bytes": 192
+    },
+    {
+      "name": "disc_norm2.weight",
+      "shape": [
+        48
+      ],
+      "dtype": "float32",
+      "byte_offset": 36628,
+      "num_elements": 48,
+      "num_bytes": 192
+    },
+    {
+      "name": "disc_norm2.bias",
+      "shape": [
+        48
+      ],
+      "dtype": "float32",
+      "byte_offset": 36820,
+      "num_elements": 48,
+      "num_bytes": 192
+    },
+    {
+      "name": "loc_in.bias",
+      "shape": [
+        64
+      ],
+      "dtype": "float32",
+      "byte_offset": 37012,
+      "num_elements": 64,
+      "num_bytes": 256
+    },
+    {
+      "name": "loc_in_norm.weight",
+      "shape": [
+        64
+      ],
+      "dtype": "float32",
+      "byte_offset": 37268,
+      "num_elements": 64,
+      "num_bytes": 256
+    },
+    {
+      "name": "loc_in_norm.bias",
+      "shape": [
+        64
+      ],
+      "dtype": "float32",
+      "byte_offset": 37524,
+      "num_elements": 64,
+      "num_bytes": 256
+    },
+    {
+      "name": "gcn1.self_proj.bias",
+      "shape": [
+        64
+      ],
+      "dtype": "float32",
+      "byte_offset": 37780,
+      "num_elements": 64,
+      "num_bytes": 256
+    },
+    {
+      "name": "gcn1.norm.weight",
+      "shape": [
+        64
+      ],
+      "dtype": "float32",
+      "byte_offset": 38036,
+      "num_elements": 64,
+      "num_bytes": 256
+    },
+    {
+      "name": "gcn1.norm.bias",
+      "shape": [
+        64
+      ],
+      "dtype": "float32",
+      "byte_offset": 38292,
+      "num_elements": 64,
+      "num_bytes": 256
+    },
+    {
+      "name": "gcn2.self_proj.bias",
+      "shape": [
+        64
+      ],
+      "dtype": "float32",
+      "byte_offset": 38548,
+      "num_elements": 64,
+      "num_bytes": 256
+    },
+    {
+      "name": "gcn2.norm.weight",
+      "shape": [
+        64
+      ],
+      "dtype": "float32",
+      "byte_offset": 38804,
+      "num_elements": 64,
+      "num_bytes": 256
+    },
+    {
+      "name": "gcn2.norm.bias",
+      "shape": [
+        64
+      ],
+      "dtype": "float32",
+      "byte_offset": 39060,
+      "num_elements": 64,
+      "num_bytes": 256
+    },
+    {
+      "name": "inv_proj.bias",
+      "shape": [
+        48
+      ],
+      "dtype": "float32",
+      "byte_offset": 39316,
+      "num_elements": 48,
+      "num_bytes": 192
+    },
+    {
+      "name": "oo_proj.weight",
+      "shape": [
+        24,
+        39
+      ],
+      "dtype": "float32",
+      "byte_offset": 39508,
+      "num_elements": 936,
+      "num_bytes": 3744
+    },
+    {
+      "name": "oo_proj.bias",
+      "shape": [
+        24
+      ],
+      "dtype": "float32",
+      "byte_offset": 43252,
+      "num_elements": 24,
+      "num_bytes": 96
+    },
+    {
+      "name": "relic_proj.weight",
+      "shape": [
+        24,
+        39
+      ],
+      "dtype": "float32",
+      "byte_offset": 43348,
+      "num_elements": 936,
+      "num_bytes": 3744
+    },
+    {
+      "name": "relic_proj.bias",
+      "shape": [
+        24
+      ],
+      "dtype": "float32",
+      "byte_offset": 47092,
+      "num_elements": 24,
+      "num_bytes": 96
+    },
+    {
+      "name": "folio_proj.weight",
+      "shape": [
+        24,
+        37
+      ],
+      "dtype": "float32",
+      "byte_offset": 47188,
+      "num_elements": 888,
+      "num_bytes": 3552
+    },
+    {
+      "name": "folio_proj.bias",
+      "shape": [
+        24
+      ],
+      "dtype": "float32",
+      "byte_offset": 50740,
+      "num_elements": 24,
+      "num_bytes": 96
+    },
+    {
+      "name": "state_in_proj.bias",
+      "shape": [
+        320
+      ],
+      "dtype": "float32",
+      "byte_offset": 50836,
+      "num_elements": 320,
+      "num_bytes": 1280
+    },
+    {
+      "name": "state_in_norm.weight",
+      "shape": [
+        320
+      ],
+      "dtype": "float32",
+      "byte_offset": 52116,
+      "num_elements": 320,
+      "num_bytes": 1280
+    },
+    {
+      "name": "state_in_norm.bias",
+      "shape": [
+        320
+      ],
+      "dtype": "float32",
+      "byte_offset": 53396,
+      "num_elements": 320,
+      "num_bytes": 1280
+    },
+    {
+      "name": "state_out_norm.weight",
+      "shape": [
+        320
+      ],
+      "dtype": "float32",
+      "byte_offset": 54676,
+      "num_elements": 320,
+      "num_bytes": 1280
+    },
+    {
+      "name": "state_out_norm.bias",
+      "shape": [
+        320
+      ],
+      "dtype": "float32",
+      "byte_offset": 55956,
+      "num_elements": 320,
+      "num_bytes": 1280
+    },
+    {
+      "name": "val_fc1.bias",
+      "shape": [
+        160
+      ],
+      "dtype": "float32",
+      "byte_offset": 57236,
+      "num_elements": 160,
+      "num_bytes": 640
+    },
+    {
+      "name": "val_out.weight",
+      "shape": [
+        1,
+        160
+      ],
+      "dtype": "float32",
+      "byte_offset": 57876,
+      "num_elements": 160,
+      "num_bytes": 640
+    },
+    {
+      "name": "val_out.bias",
+      "shape": [
+        1
+      ],
+      "dtype": "float32",
+      "byte_offset": 58516,
+      "num_elements": 1,
+      "num_bytes": 4
+    },
+    {
+      "name": "win_prob_out.weight",
+      "shape": [
+        1,
+        160
+      ],
+      "dtype": "float32",
+      "byte_offset": 58520,
+      "num_elements": 160,
+      "num_bytes": 640
+    },
+    {
+      "name": "win_prob_out.bias",
+      "shape": [
+        1
+      ],
+      "dtype": "float32",
+      "byte_offset": 59160,
+      "num_elements": 1,
+      "num_bytes": 4
+    },
+    {
+      "name": "act_fc1.bias",
+      "shape": [
+        256
+      ],
+      "dtype": "float32",
+      "byte_offset": 59164,
+      "num_elements": 256,
+      "num_bytes": 1024
+    },
+    {
+      "name": "act_norm.weight",
+      "shape": [
+        256
+      ],
+      "dtype": "float32",
+      "byte_offset": 60188,
+      "num_elements": 256,
+      "num_bytes": 1024
+    },
+    {
+      "name": "act_norm.bias",
+      "shape": [
+        256
+      ],
+      "dtype": "float32",
+      "byte_offset": 61212,
+      "num_elements": 256,
+      "num_bytes": 1024
+    },
+    {
+      "name": "act_fc2.weight",
+      "shape": [
+        128,
+        256
+      ],
+      "dtype": "float32",
+      "byte_offset": 62236,
+      "num_elements": 32768,
+      "num_bytes": 131072
+    },
+    {
+      "name": "act_fc2.bias",
+      "shape": [
+        128
+      ],
+      "dtype": "float32",
+      "byte_offset": 193308,
+      "num_elements": 128,
+      "num_bytes": 512
+    },
+    {
+      "name": "pointer_query.weight",
+      "shape": [
+        128,
+        320
+      ],
+      "dtype": "float32",
+      "byte_offset": 193820,
+      "num_elements": 40960,
+      "num_bytes": 163840
+    },
+    {
+      "name": "pointer_query.bias",
+      "shape": [
+        128
+      ],
+      "dtype": "float32",
+      "byte_offset": 357660,
+      "num_elements": 128,
+      "num_bytes": 512
+    },
+    {
+      "name": "res_blocks.0.norm.weight",
+      "shape": [
+        320
+      ],
+      "dtype": "float32",
+      "byte_offset": 358172,
+      "num_elements": 320,
+      "num_bytes": 1280
+    },
+    {
+      "name": "res_blocks.0.norm.bias",
+      "shape": [
+        320
+      ],
+      "dtype": "float32",
+      "byte_offset": 359452,
+      "num_elements": 320,
+      "num_bytes": 1280
+    },
+    {
+      "name": "res_blocks.0.fc1.bias",
+      "shape": [
+        640
+      ],
+      "dtype": "float32",
+      "byte_offset": 360732,
+      "num_elements": 640,
+      "num_bytes": 2560
+    },
+    {
+      "name": "res_blocks.0.fc2.bias",
+      "shape": [
+        320
+      ],
+      "dtype": "float32",
+      "byte_offset": 363292,
+      "num_elements": 320,
+      "num_bytes": 1280
+    },
+    {
+      "name": "res_blocks.1.norm.weight",
+      "shape": [
+        320
+      ],
+      "dtype": "float32",
+      "byte_offset": 364572,
+      "num_elements": 320,
+      "num_bytes": 1280
+    },
+    {
+      "name": "res_blocks.1.norm.bias",
+      "shape": [
+        320
+      ],
+      "dtype": "float32",
+      "byte_offset": 365852,
+      "num_elements": 320,
+      "num_bytes": 1280
+    },
+    {
+      "name": "res_blocks.1.fc1.bias",
+      "shape": [
+        640
+      ],
+      "dtype": "float32",
+      "byte_offset": 367132,
+      "num_elements": 640,
+      "num_bytes": 2560
+    },
+    {
+      "name": "res_blocks.1.fc2.bias",
+      "shape": [
+        320
+      ],
+      "dtype": "float32",
+      "byte_offset": 369692,
+      "num_elements": 320,
+      "num_bytes": 1280
+    },
+    {
+      "name": "res_blocks.2.norm.weight",
+      "shape": [
+        320
+      ],
+      "dtype": "float32",
+      "byte_offset": 370972,
+      "num_elements": 320,
+      "num_bytes": 1280
+    },
+    {
+      "name": "res_blocks.2.norm.bias",
+      "shape": [
+        320
+      ],
+      "dtype": "float32",
+      "byte_offset": 372252,
+      "num_elements": 320,
+      "num_bytes": 1280
+    },
+    {
+      "name": "res_blocks.2.fc1.bias",
+      "shape": [
+        640
+      ],
+      "dtype": "float32",
+      "byte_offset": 373532,
+      "num_elements": 640,
+      "num_bytes": 2560
+    },
+    {
+      "name": "res_blocks.2.fc2.bias",
+      "shape": [
+        320
+      ],
+      "dtype": "float32",
+      "byte_offset": 376092,
+      "num_elements": 320,
+      "num_bytes": 1280
+    },
+    {
+      "name": "res_blocks.3.norm.weight",
+      "shape": [
+        320
+      ],
+      "dtype": "float32",
+      "byte_offset": 377372,
+      "num_elements": 320,
+      "num_bytes": 1280
+    },
+    {
+      "name": "res_blocks.3.norm.bias",
+      "shape": [
+        320
+      ],
+      "dtype": "float32",
+      "byte_offset": 378652,
+      "num_elements": 320,
+      "num_bytes": 1280
+    },
+    {
+      "name": "res_blocks.3.fc1.bias",
+      "shape": [
+        640
+      ],
+      "dtype": "float32",
+      "byte_offset": 379932,
+      "num_elements": 640,
+      "num_bytes": 2560
+    },
+    {
+      "name": "res_blocks.3.fc2.bias",
+      "shape": [
+        320
+      ],
+      "dtype": "float32",
+      "byte_offset": 382492,
+      "num_elements": 320,
+      "num_bytes": 1280
+    },
+    {
+      "name": "disc_conv1.weight",
+      "shape": [
+        48,
+        48,
+        3
+      ],
+      "dtype": "float16",
+      "byte_offset": 383772,
+      "num_elements": 6912,
+      "num_bytes": 13824
+    },
+    {
+      "name": "disc_conv2.weight",
+      "shape": [
+        48,
+        48,
+        3
+      ],
+      "dtype": "float16",
+      "byte_offset": 397596,
+      "num_elements": 6912,
+      "num_bytes": 13824
+    },
+    {
+      "name": "loc_in.weight",
+      "shape": [
+        64,
+        88
+      ],
+      "dtype": "float16",
+      "byte_offset": 411420,
+      "num_elements": 5632,
+      "num_bytes": 11264
+    },
+    {
+      "name": "gcn1.self_proj.weight",
+      "shape": [
+        64,
+        64
+      ],
+      "dtype": "float16",
+      "byte_offset": 422684,
+      "num_elements": 4096,
+      "num_bytes": 8192
+    },
+    {
+      "name": "gcn1.neigh_proj.weight",
+      "shape": [
+        64,
+        64
+      ],
+      "dtype": "float16",
+      "byte_offset": 430876,
+      "num_elements": 4096,
+      "num_bytes": 8192
+    },
+    {
+      "name": "gcn2.self_proj.weight",
+      "shape": [
+        64,
+        64
+      ],
+      "dtype": "float16",
+      "byte_offset": 439068,
+      "num_elements": 4096,
+      "num_bytes": 8192
+    },
+    {
+      "name": "gcn2.neigh_proj.weight",
+      "shape": [
+        64,
+        64
+      ],
+      "dtype": "float16",
+      "byte_offset": 447260,
+      "num_elements": 4096,
+      "num_bytes": 8192
+    },
+    {
+      "name": "inv_proj.weight",
+      "shape": [
+        48,
+        164
+      ],
+      "dtype": "float16",
+      "byte_offset": 455452,
+      "num_elements": 7872,
+      "num_bytes": 15744
+    },
+    {
+      "name": "state_in_proj.weight",
+      "shape": [
+        320,
+        1412
+      ],
+      "dtype": "float16",
+      "byte_offset": 471196,
+      "num_elements": 451840,
+      "num_bytes": 903680
+    },
+    {
+      "name": "val_fc1.weight",
+      "shape": [
+        160,
+        320
+      ],
+      "dtype": "float16",
+      "byte_offset": 1374876,
+      "num_elements": 51200,
+      "num_bytes": 102400
+    },
+    {
+      "name": "act_fc1.weight",
+      "shape": [
+        256,
+        412
+      ],
+      "dtype": "float16",
+      "byte_offset": 1477276,
+      "num_elements": 105472,
+      "num_bytes": 210944
+    },
+    {
+      "name": "res_blocks.0.fc1.weight",
+      "shape": [
+        640,
+        320
+      ],
+      "dtype": "float16",
+      "byte_offset": 1688220,
+      "num_elements": 204800,
+      "num_bytes": 409600
+    },
+    {
+      "name": "res_blocks.0.fc2.weight",
+      "shape": [
+        320,
+        640
+      ],
+      "dtype": "float16",
+      "byte_offset": 2097820,
+      "num_elements": 204800,
+      "num_bytes": 409600
+    },
+    {
+      "name": "res_blocks.1.fc1.weight",
+      "shape": [
+        640,
+        320
+      ],
+      "dtype": "float16",
+      "byte_offset": 2507420,
+      "num_elements": 204800,
+      "num_bytes": 409600
+    },
+    {
+      "name": "res_blocks.1.fc2.weight",
+      "shape": [
+        320,
+        640
+      ],
+      "dtype": "float16",
+      "byte_offset": 2917020,
+      "num_elements": 204800,
+      "num_bytes": 409600
+    },
+    {
+      "name": "res_blocks.2.fc1.weight",
+      "shape": [
+        640,
+        320
+      ],
+      "dtype": "float16",
+      "byte_offset": 3326620,
+      "num_elements": 204800,
+      "num_bytes": 409600
+    },
+    {
+      "name": "res_blocks.2.fc2.weight",
+      "shape": [
+        320,
+        640
+      ],
+      "dtype": "float16",
+      "byte_offset": 3736220,
+      "num_elements": 204800,
+      "num_bytes": 409600
+    },
+    {
+      "name": "res_blocks.3.fc1.weight",
+      "shape": [
+        640,
+        320
+      ],
+      "dtype": "float16",
+      "byte_offset": 4145820,
+      "num_elements": 204800,
+      "num_bytes": 409600
+    },
+    {
+      "name": "res_blocks.3.fc2.weight",
+      "shape": [
+        320,
+        640
+      ],
+      "dtype": "float16",
+      "byte_offset": 4555420,
+      "num_elements": 204800,
+      "num_bytes": 409600
+    }
+  ],
+  "source_checkpoint": "best.pt",
+  "val_metrics": {
+    "count": 648,
+    "win_rate": 0.3796,
+    "win_rate_by_difficulty": {
+      "expert": 0.2731,
+      "introductory": 0.5093,
+      "standard": 0.3565
+    },
+    "win_rate_by_players": {
+      "2p": 0.3636,
+      "3p": 0.4126,
+      "4p": 0.3649
+    },
+    "avg_gates_sealed": 2.502,
+    "avg_turns": 16.24,
+    "loss_reason_breakdown": {
+      "cthulhu_awakened": 0.3333,
+      "no_cultists_in_supply": 0.3358,
+      "player_deck_exhausted": 0.0995,
+      "all_investigators_insane": 0.2313
+    },
+    "win_prob_brier": 0.19623
+  }
+}

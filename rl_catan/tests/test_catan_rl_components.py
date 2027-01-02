@@ -303,7 +303,19 @@ def test_web_fp16_export_size_and_numpy_parity(tmp_path: Path) -> None:
 
 
 def test_gh200_suite_dry_run_plan(tmp_path: Path) -> None:
-    plan = run_catan_gh200_suite(output_root=tmp_path / "suite", preset="gh200", dry_run=True)
+    plan = run_catan_gh200_suite(
+        output_root=tmp_path / "suite",
+        preset="gh200",
+        stage1_wall_seconds=5400.0,
+        stage2_wall_seconds=720.0,
+        stage3_wall_seconds=3600.0,
+        eval_games_override=160,
+        dry_run=True,
+    )
     assert plan["dry_run"] is True
     assert plan["plan"]["stage1_flagship"]["mode"] == "flagship"
+    assert plan["plan"]["stage1_flagship"]["max_wall_seconds"] == 5400.0
+    assert plan["plan"]["stage2_distill"]["max_wall_seconds"] == 720.0
     assert plan["plan"]["stage3_student_solo"]["mode"] == "student_solo"
+    assert plan["plan"]["stage3_student_solo"]["max_wall_seconds"] == 3600.0
+    assert plan["plan"]["eval_games"] == 160
