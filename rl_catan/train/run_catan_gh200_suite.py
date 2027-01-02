@@ -46,6 +46,7 @@ def run_catan_gh200_suite(
     stage2_wall_seconds: float | None = None,
     stage3_wall_seconds: float | None = None,
     eval_games_override: int | None = None,
+    start_stage: int = 1,
     dry_run: bool = False,
 ) -> dict[str, Any]:
     """Run (or dry-run plan) the complete 4-stage Isles of Casco GH200 RL suite."""
@@ -139,11 +140,23 @@ def run_catan_gh200_suite(
 
         s3_raw = {**asdict(CatanPPOConfig()), **CATAN_PRESET_OVERRIDES["gh200_student_solo"]}
         s3_raw.update(
+            mode="student_polish",
             device=device,
             amp=amp,
             seed=seed + 200,
-            preset="gh200_student_solo",
+            preset="gh200_student_polish",
             init_actor=str(stage2_dir / "best.pt"),
+            init_critic=str(stage1_dir / "best.pt"),
+            teacher_ckpt=str(stage1_dir / "best.pt"),
+            kl_anchor_coef=0.03,
+            critic_warmup_updates=3,
+            lr_start=5.0e-5,
+            lr_end=5.0e-6,
+            target_kl=0.015,
+            ent_guard=0.45,
+            vp_shaping_start=0.015,
+            vp_shaping_end=0.005,
+            vp_shaping_zero_frac=0.85,
             output_dir=str(stage3_dir),
             metrics_path=str(stage3_dir / "metrics.jsonl"),
         )
@@ -169,14 +182,29 @@ def run_catan_gh200_suite(
     web_dir.mkdir(parents=True, exist_ok=True)
     t0 = time.perf_counter()
 
-    print("=== STAGE 1/4: Flagship Asymmetric Self-Play League PPO ===")
-    s1_res = train_catan_ppo(s1_cfg)
+    if start_stage <= 1:
+        print("=== STAGE 1/4: Flagship Asymmetric Self-Play League PPO ===")
+        s1_res = train_catan_ppo(s1_cfg)
+    else:
+        s1_sum = stage1_dir / "train_summary.json"
+        s1_res = json.loads(s1_sum.read_text(encoding="utf-8")) if s1_sum.exists() else {"reused": True}
+        print(f"=== STAGE 1/4: Reusing existing {stage1_dir / 'best.pt'} ===")
 
-    print("=== STAGE 2/4: On-Policy DAgger Distillation -> CatanCPUStudent ===")
-    s2_res = distill_catan(s2_cfg)
+    if start_stage <= 2:
+        print("=== STAGE 2/4: On-Policy DAgger Distillation -> CatanCPUStudent ===")
+        s2_res = distill_catan(s2_cfg)
+    else:
+        s2_sum = stage2_dir / "distill_summary.json"
+        s2_res = json.loads(s2_sum.read_text(encoding="utf-8")) if s2_sum.exists() else {"reused": True}
+        print(f"=== STAGE 2/4: Reusing existing {stage2_dir / 'best.pt'} ===")
 
-    print("=== STAGE 3/4: Untethered CatanCPUStudent Self-Play PPO Polish ===")
-    s3_res = train_catan_ppo(s3_cfg)
+    if start_stage <= 3:
+        print("=== STAGE 3/4: Untethered CatanCPUStudent Self-Play PPO Polish ===")
+        s3_res = train_catan_ppo(s3_cfg)
+    else:
+        s3_sum = stage3_dir / "train_summary.json"
+        s3_res = json.loads(s3_sum.read_text(encoding="utf-8")) if s3_sum.exists() else {"reused": True}
+        print(f"=== STAGE 3/4: Reusing existing {stage3_dir / 'best.pt'} ===")
 
     print("=== STAGE 4/4: Matched-Seed Strategy Analysis & Web/ONNX Export ===")
     flagship_best = stage1_dir / "best.pt"
@@ -227,6 +255,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--stage2-wall-seconds", type=float, default=None)
     p.add_argument("--stage3-wall-seconds", type=float, default=None)
     p.add_argument("--eval-games", type=int, default=None)
+    p.add_argument("--start-stage", type=int, default=1, choices=[1, 2, 3, 4])
     p.add_argument("--dry-run", action="store_true")
     return p.parse_args(argv)
 
@@ -244,6 +273,7 @@ if __name__ == "__main__":
         stage2_wall_seconds=a.stage2_wall_seconds,
         stage3_wall_seconds=a.stage3_wall_seconds,
         eval_games_override=a.eval_games,
+        start_stage=a.start_stage,
         dry_run=a.dry_run,
     )
     print(json.dumps(res, indent=2))

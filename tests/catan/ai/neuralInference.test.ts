@@ -9,7 +9,14 @@
  */
 
 import { afterEach, describe, expect, it } from 'vitest';
-import { applyAction, createCatanGame, getActingPlayerIndex, getLegalActions } from '../../../src/catan/engine';
+import {
+  DEFAULT_PLAYER_COLORS,
+  applyAction,
+  createCatanGame,
+  getActingPlayerIndex,
+  getLegalActions,
+  type PlayerIndex,
+} from '../../../src/catan/engine';
 import { redactGameStateForViewer } from '../../../src/catan/net';
 import {
   loadDefaultCatanCoachScorer,
@@ -398,5 +405,73 @@ describe('Isles of Casco Browser Neural Inference', () => {
     expect(gpuFallbackScorer.backend).toBe('neural_cpu');
     expect(gpuFallbackScorer.engineStatus).toBe('webgpu_unavailable');
     expect(gpuFallbackScorer.fallbackNotice).toContain('Fast CPU Coach');
+  });
+
+  it('loads and executes the real deployed GH200 CatanCPUStudent weights in public/ai/catan/', async () => {
+    const { readFileSync } = await import('node:fs');
+    const { resolve } = await import('node:path');
+
+    const baseDir = resolve(process.cwd(), 'public/ai/catan');
+    const manifestRaw = readFileSync(resolve(baseDir, 'catan_coach_manifest.json'), 'utf8');
+    const manifest = JSON.parse(manifestRaw) as CatanCpuStudentManifest;
+    const weightsBytes = (readFileSync as unknown as (p: string) => Uint8Array)(
+      resolve(baseDir, manifest.weightsFile),
+    );
+
+    expect(manifest.format).toBe('catan_cpu_student_v1');
+    expect(manifest.arch).toBe('cpu_student_catan');
+    expect(weightsBytes.byteLength).toBe(manifest.byteLength);
+    expect(weightsBytes.byteLength).toBeLessThan(4.5 * 1024 * 1024);
+
+    const arrayBuf = new ArrayBuffer(weightsBytes.byteLength);
+    new Uint8Array(arrayBuf).set(weightsBytes);
+
+    if (manifest.sha256) {
+      const digestBuf = await globalThis.crypto.subtle.digest('SHA-256', arrayBuf);
+      const actualSha = Array.from(new Uint8Array(digestBuf), (b) =>
+        b.toString(16).padStart(2, '0'),
+      ).join('');
+      expect(actualSha).toBe(manifest.sha256);
+    }
+
+    const loaded = parseCatanCpuStudentWeights(manifest, arrayBuf);
+    const scorer = createCatanCpuStudentScorer(loaded);
+
+    for (const playerCount of [3, 4] as const) {
+      let state = createCatanGame({
+        seed: 202700 + playerCount,
+        playerCount,
+        boardLayout: 'variable',
+        players: Array.from({ length: playerCount }, (_, i) => ({
+          seatIndex: i as PlayerIndex,
+          displayName: `Captain ${i + 1}`,
+          color: DEFAULT_PLAYER_COLORS[i]!,
+        })),
+      }).state;
+
+      // Advance past initial setup into main play so legal action counts are rich (K > 1)
+      for (let step = 0; step < 30 && state.outcome.status === 'ongoing'; step += 1) {
+        const legal = getLegalActions(state);
+        state = applyAction(state, legal[0]!).state;
+      }
+
+      const acting = getActingPlayerIndex(state);
+      const t0 = performance.now();
+      const ev = scorer.score(state, acting);
+      const dtMs = performance.now() - t0;
+
+      expect(ev.modelSource).toBe('neural');
+      expect(ev.ranked.length).toBe(getLegalActions(state).length);
+      expect(ev.winProb).toBeGreaterThan(0);
+      expect(ev.winProb).toBeLessThan(1);
+      expect(ev.winProbsBySeat).toHaveLength(playerCount);
+      const probSum = ev.ranked.reduce((acc, r) => acc + r.prob, 0);
+      expect(probSum).toBeCloseTo(1.0, 4);
+      for (const r of ev.ranked) {
+        expect(Number.isFinite(r.logit)).toBe(true);
+        expect(r.prob).toBeGreaterThanOrEqual(0);
+      }
+      expect(dtMs).toBeLessThan(100);
+    }
   });
 });

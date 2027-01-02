@@ -204,19 +204,23 @@ CATAN_PRESET_OVERRIDES: dict[str, dict[str, Any]] = {
         "total_steps": 120_000_000,
         "max_wall_seconds": 14_400.0,
         "max_episode_steps": 1800,
-        "ppo_epochs": 3,
+        "ppo_epochs": 2,
         "minibatch_size": 2048,
         "bc_warmup_iters": 20,
-        "bc_label_smoothing": 0.06,
+        "bc_label_smoothing": 0.05,
         "bc_lr": 4e-4,
-        "lr_start": 2.0e-4,
-        "lr_end": 1.0e-5,
-        "ent_coef_start": 0.00015,
-        "ent_coef_end": 0.00002,
-        "ent_guard": 0.55,
-        "vp_shaping_start": 0.02,
+        "critic_warmup_updates": 4,
+        "lr_start": 8.0e-5,
+        "lr_end": 8.0e-6,
+        "ent_coef_start": 0.00008,
+        "ent_coef_end": 0.00001,
+        "ent_guard": 0.50,
+        "vp_shaping_start": 0.025,
         "vp_shaping_end": 0.0,
-        "vp_shaping_zero_frac": 0.30,
+        "vp_shaping_zero_frac": 0.50,
+        "league_self_frac": 0.50,
+        "league_hist_frac": 0.20,
+        "league_heur_frac": 0.30,
         "league_snapshot_interval": 20,
         "log_interval": 5,
         "eval_interval": 25,
@@ -225,7 +229,7 @@ CATAN_PRESET_OVERRIDES: dict[str, dict[str, Any]] = {
         "output_dir": "rl_catan/checkpoints/gh200_flagship",
         "metrics_path": "rl_catan/checkpoints/gh200_flagship/metrics.jsonl",
     },
-    # GH200 Untethered high-speed CPUStudent self-play convergence
+    # GH200 Untethered high-speed CPUStudent self-play convergence (warm-started from DAgger)
     "gh200_student_solo": {
         "mode": "student_solo",
         "num_envs": 512,
@@ -233,20 +237,27 @@ CATAN_PRESET_OVERRIDES: dict[str, dict[str, Any]] = {
         "total_steps": 120_000_000,
         "max_wall_seconds": 5_400.0,
         "max_episode_steps": 1800,
-        "ppo_epochs": 3,
+        "ppo_epochs": 2,
         "minibatch_size": 2048,
         "bc_warmup_iters": 0,
-        "lr_start": 1.5e-4,
-        "lr_end": 1.0e-5,
-        "ent_coef_start": 0.00012,
-        "ent_coef_end": 0.00002,
-        "ent_guard": 0.55,
+        "critic_warmup_updates": 8,
+        "lr_start": 4.0e-5,
+        "lr_end": 4.0e-6,
+        "gamma_start": 0.998,
+        "gamma_end": 1.0,
+        "target_kl": 0.012,
+        "ent_coef_start": 0.00003,
+        "ent_coef_end": 0.000005,
+        "ent_guard": 0.45,
         "vp_shaping_start": 0.0,
         "vp_shaping_end": 0.0,
         "vp_shaping_zero_frac": 0.0,
+        "league_self_frac": 0.50,
+        "league_hist_frac": 0.20,
+        "league_heur_frac": 0.30,
         "league_snapshot_interval": 25,
         "log_interval": 10,
-        "eval_interval": 30,
+        "eval_interval": 25,
         "eval_games_per_mode": 96,
         "save_interval": 50,
         "output_dir": "rl_catan/checkpoints/gh200_student_solo",
@@ -649,6 +660,12 @@ def train_catan_ppo(
         league_pool.append(snap0)
     else:
         obs = env.reset(encode=True)
+        if cfg.init_actor:
+            # Anchor historical league pool immediately with the warm-started policy!
+            snap0 = copy.deepcopy(actor).eval()
+            for p in snap0.parameters():
+                p.requires_grad_(False)
+            league_pool.append(snap0)
     prev_vps = _snapshot_all_vps(env.bufs.state_i16)
 
     env_modes, env_learner_raw, env_pool_slots = _assign_league_modes(
@@ -673,18 +690,29 @@ def train_catan_ppo(
             f"4P_vs_Heur={ev4_h0['win_rate']*100:.1f}% (VP={ev4_h0['avg_learner_vp']:.2f}) | "
             f"3P_vs_Heur={ev3_h0['win_rate']*100:.1f}% | 4P_vs_Rand={ev4_r0['win_rate']*100:.1f}%"
         )
+        overall_heur0 = 0.5 * (ev4_h0["win_rate"] + ev3_h0["win_rate"])
+        init_eval = {
+            "eval_4p_heur_wr": ev4_h0["win_rate"],
+            "eval_3p_heur_wr": ev3_h0["win_rate"],
+            "eval_overall_heur_wr": overall_heur0,
+            "eval_4p_rand_wr": ev4_r0["win_rate"],
+            "eval_4p_heur_vp": ev4_h0["avg_learner_vp"],
+            "eval_4p_heur_turns": ev4_h0["avg_turns"],
+            "eval_4p_heur_brier": ev4_h0["brier"],
+        }
         append_jsonl(
             metrics_path,
             {
                 "update": 0,
                 "steps": 0,
                 "elapsed_sec": 0.0,
-                "eval_4p_heur_wr": ev4_h0["win_rate"],
-                "eval_3p_heur_wr": ev3_h0["win_rate"],
-                "eval_4p_rand_wr": ev4_r0["win_rate"],
-                "eval_4p_heur_vp": ev4_h0["avg_learner_vp"],
+                **init_eval,
             },
         )
+        if overall_heur0 > best_eval_wr:
+            best_eval_wr = overall_heur0
+            last_eval = init_eval
+            _save_checkpoint(out_dir / "best.pt", arch_name, model_cfg, actor, critic, cfg, 0, init_eval)
 
     t_start = time.perf_counter()
 
@@ -915,8 +943,12 @@ def train_catan_ppo(
                 mean_ent = entropy.mean()
                 eff_ent_coef = cur_ent if float(mean_ent.item()) < cfg.ent_guard else 0.0
 
-                # Critic warmup right after BC prevents noisy early advantages from destabilizing policy!
-                pg_weight = 0.0 if (cfg.bc_warmup_iters > 0 and update <= cfg.critic_warmup_updates) else 1.0
+                # Critic warmup right after BC or warm-start prevents value-distribution shock from destabilizing policy!
+                pg_weight = (
+                    0.0
+                    if ((cfg.bc_warmup_iters > 0 or bool(cfg.init_actor)) and update <= cfg.critic_warmup_updates)
+                    else 1.0
+                )
                 loss = (
                     pg_weight * pg_loss
                     + cfg.vf_coef * vf_loss

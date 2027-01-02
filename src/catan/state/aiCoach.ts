@@ -250,9 +250,10 @@ export async function pickCatanBotActionAsync(params: {
 }
 
 /**
- * Resolves the active Coach/Bot scorer: uses an injected custom loader or
- * registered GH200 neural scorer loader when available, falling back cleanly
- * to `heuristicCatanCoachScorer` with zero cold-load overhead.
+ * Resolves the active Coach/Bot scorer: uses an injected custom loader, a
+ * registered neural scorer loader, or lazily imports `src/catan/ai` on first
+ * demand (0 KB cold load while AI Coach and Bot seats are off), falling back
+ * cleanly to `heuristicCatanCoachScorer` when weights are unavailable.
  */
 export function loadDefaultCatanCoachScorer(
   customLoader?: (preference: CatanAiEnginePreference) => Promise<CatanCoachScorer | null>,
@@ -266,13 +267,14 @@ export function loadDefaultCatanCoachScorer(
   let cached = cachedScorerPromises.get(enginePreference);
   if (!cached) {
     cached = (async (): Promise<CatanCoachScorer> => {
-      if (registeredNeuralLoader) {
-        try {
-          const loaded = await registeredNeuralLoader(enginePreference);
-          if (loaded) return loaded;
-        } catch {
-          // Fall back cleanly to heuristic scorer.
-        }
+      try {
+        const loader: CatanNeuralScorerLoader =
+          registeredNeuralLoader ??
+          (await import('../ai')).createCatanNeuralScorerLoader();
+        const loaded = await loader(enginePreference);
+        if (loaded) return loaded;
+      } catch {
+        // Fall back cleanly to heuristic scorer.
       }
       return heuristicCatanCoachScorer;
     })();
